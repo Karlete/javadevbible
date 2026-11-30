@@ -52,6 +52,21 @@ Search does not work from `file://` (the index is fetched), so always test throu
 
 If you changed `mcp/` **or the search index / search algorithm**, also run `cd mcp && ./mvnw -q test`. `JavaBibleToolsTest` holds the ranking regressions (multi-word, plural, one-character words, sort order) against the real index. CI does not build `mcp/`.
 
+## Content review: one category at a time
+
+`verify.sh` proves the site is consistent with itself, not that it is correct. Content also ages, and the defence against that is simple: **each page says which versions and which date it speaks for.** No monitors, no scheduled checks, no later phrase-by-phrase hunt for outdated sentences.
+
+This is a knowledge resource. Spend the effort on pages with accurate information and good examples, and on translating them:
+
+1. Read the whole category and correct what is wrong. Check versions, dates and product behaviour against sources when in doubt.
+2. Where a statement depends on a version or a moment, say so in the text ("since Java 25", "supported until September 2026").
+3. Add the review stamp to each page, with the versions and that day's date.
+4. Translate the category, or retranslate the changed sentences (`tools/i18n/TRADUCIR.md`).
+
+**Do not execute or compile code to prove what a page says** (no `java`, `javac`, `jshell` or test harnesses), and do not add tooling, workflows or new checks around the content unless asked. `tools/verify.sh` (site integrity) still runs before a commit.
+
+**Review status:** a page without a stamp has not been reviewed, however recent its last edit. Reviewed: `fundamentals` (2026-11-30) and the `modern-stack` pages that carry a stamp. Next: `advanced`, reviewed and translated in the same session.
+
 ## Repository structure
 
 ```
@@ -182,7 +197,7 @@ Every topic page follows this structure. Deviating from it is a defect, not a st
 - Stylesheets: `main.css`, `syntax-highlighting.css`, `toc.css`. Every `css/` and `js/` reference carries `?v=<checksum>`; never type it by hand — copy the tag without it and run `bash tools/assets.sh`.
 - Scripts at the end of `<body>`: `navigation.js`, `toc.js` on topic pages. `index.html` additionally loads `search.js`, and loads `syntax-highlighting.css` for the diff in its hero. A page with an interactive demo (`<figure class="demo" data-demo="…" hidden>`, see `js/demos.js`: `n-plus-one` in `topics/databases/relationships.html`, `gc-generations` in `topics/advanced/jvm-internals.html`, `thread-states` in `topics/advanced/multithreading.html`) also loads `demos.js` last; without JS the placeholder stays hidden and the page reads as before. The home hero is deliberately static: no animated gradient, particles or typing effect (removed 2026-11-24 because they made the site read as a generic template).
 - TOC sidebar (`<aside class="toc-sidebar" id="toc-sidebar">`) — copy the exact markup from a reference page below. Do not hand-roll it.
-- **Review stamp** (optional, `verify.sh` check 16): `<p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="YYYY-MM-DD">Month YYYY</time></p>` right after the subtitle. Add or update it **only** when the page's content was actually checked against the versions it names, with that day's date. Never derive it from git: a footer edit touches every page. Copy it from `topics/modern-stack/docker.html`.
+- **Review stamp** (required on every reviewed page, `verify.sh` check 16): `<p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="YYYY-MM-DD">Month YYYY</time></p>` right after the subtitle. Add or update it **only** when the page's content was actually checked against the versions it names, with that day's date. Never derive it from git: a footer edit touches every page. Copy it from `topics/modern-stack/docker.html`.
 - **Code review comment** (optional, at most one per page): `<aside class="review-note" aria-label="Code review comment">` with a `<p class="review-note-label">Code review comment</p>`, a 2–4 line `<pre><code>` diff using `line-del`/`line-add`, and one `<p>` written as a reviewer would write it on a pull request: short, direct, with the reason. It describes a typical mistake, not a personal anecdote — never title it "Seen in code review" or imply the author witnessed it. Pilots: `topics/databases/relationships.html`, `topics/spring/rest.html`.
 - Tables need **no class**. `main.css` styles `<table>` globally. Use `<tr class="row-highlight">` to emphasise a row.
 - **Code blocks are hand-highlighted HTML.** There is no highlighter library. Inside `<pre><code>`, every literal `<`, `>` and `&` must be written `&lt;`, `&gt;`, `&amp;` — an unescaped `<pid>` or `List<Order>` is parsed as a tag and silently disappears from the page. Token classes are `keyword`, `class-name`, `annotation`, `comment`, `string`, `function`, `number`, `attribute`; every `<span>` must be closed on the line it means to end. `verify.sh` catches tags inside `<pre>` that are not `span`/`mark`/`b`/`strong`/`em`/`code`.
