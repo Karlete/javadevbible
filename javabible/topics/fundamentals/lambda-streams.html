@@ -79,6 +79,7 @@
             </nav>
             <h1>Lambda Expressions &amp; Streams</h1>
             <p class="topic-subtitle">Functional programming in Java — treat behaviour as data, process collections as pipelines</p>
+            <p class="reviewed-stamp">Checked against Java 25 — <time datetime="2026-11-30">November 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -190,9 +191,9 @@ x -&gt; x * x                              <span class="comment">// one param, p
 <span class="comment">// ❌ This breaks it:</span>
 multiplier = <span class="number">5</span>;  <span class="comment">// now NOT effectively final → compile error in lambda above</span>
 
-<span class="comment">// Why the restriction: the lambda may run on a different thread.
-// Capturing mutable state would require synchronisation or volatile.
-// Java chose the clean solution: capture only immutable data.</span>
+<span class="comment">// Why the restriction: the lambda captures the variable's VALUE and may run later,
+// or on another thread. A local that could still change would leave it with a stale
+// copy. (The object behind a captured reference can still be mutable.)</span>
 
 <span class="comment">// Workaround when you need mutation: use an AtomicInteger or collect results</span>
 <span class="class-name">AtomicInteger</span> counter = <span class="keyword">new</span> <span class="class-name">AtomicInteger</span>(<span class="number">0</span>);
@@ -229,8 +230,8 @@ isLong.negate().test(<span class="string">"hi"</span>);                  <span c
 saveCustomer.andThen(logCustomer).accept(newCustomer);  <span class="comment">// save then log</span>
 
 <span class="comment">// Supplier&lt;T&gt;: () → T — use for lazy/deferred creation</span>
-<span class="class-name">Supplier</span>&lt;<span class="class-name">Connection</span>&gt; lazyConn = dataSource::getConnection;
-<span class="comment">// Connection not opened until lazyConn.get() is called</span>
+<span class="class-name">Supplier</span>&lt;<span class="class-name">UUID</span>&gt; idGenerator = <span class="class-name">UUID</span>::randomUUID;
+<span class="comment">// No UUID is created until idGenerator.get() is called</span>
 
 <span class="comment">// Other useful types:</span>
 <span class="class-name">BiFunction</span>&lt;<span class="class-name">String</span>, <span class="class-name">Integer</span>, <span class="class-name">String</span>&gt; repeat = (<span class="class-name">String</span>::repeat);
@@ -250,7 +251,7 @@ saveCustomer.andThen(logCustomer).accept(newCustomer);  <span class="comment">//
 
 <span class="comment">// 4. Constructor:     ClassName::new</span>
 <span class="class-name">Function</span>&lt;<span class="class-name">String</span>, <span class="class-name">StringBuilder</span>&gt; build = <span class="class-name">StringBuilder</span>::<span class="keyword">new</span>;
-<span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; customers = names.stream().map(<span class="class-name">Customer</span>::<span class="keyword">new</span>).toList();</code></pre>
+<span class="class-name">List</span>&lt;<span class="class-name">BigDecimal</span>&gt; prices = <span class="class-name">Stream</span>.of(<span class="string">"39.90"</span>, <span class="string">"89.00"</span>).map(<span class="class-name">BigDecimal</span>::<span class="keyword">new</span>).toList();</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -261,7 +262,7 @@ saveCustomer.andThen(logCustomer).accept(newCustomer);  <span class="comment">//
                 <pre><code><span class="comment">/*
  *  SOURCE → INTERMEDIATE OPERATIONS (lazy) → TERMINAL OPERATION
  *
- *  List/Set/Map  filter()      collect()
+ *  Collection    filter()      collect()
  *  Array         map()         reduce()
  *  Stream.of()   flatMap()     forEach()
  *  IntStream     sorted()      count()
@@ -298,7 +299,7 @@ names.stream().mapToInt(<span class="class-name">String</span>::length).sum();  
                 <pre><code><span class="class-name">List</span>&lt;<span class="class-name">Integer</span>&gt; nums = <span class="class-name">List</span>.of(<span class="number">1</span>, <span class="number">2</span>, <span class="number">3</span>, <span class="number">4</span>, <span class="number">5</span>);
 
 <span class="comment">// Collect</span>
-nums.stream().collect(<span class="class-name">Collectors</span>.toList());   <span class="comment">// mutable list</span>
+nums.stream().collect(<span class="class-name">Collectors</span>.toList());   <span class="comment">// a List — mutability not guaranteed</span>
 nums.stream().toList();                         <span class="comment">// unmodifiable list (Java 16+)</span>
 nums.stream().collect(<span class="class-name">Collectors</span>.toSet());
 
@@ -399,7 +400,8 @@ catalog.stream().map(<span class="class-name">Product</span>::name)
 //   - Order matters AND you can't afford forEachOrdered() cost
 //   - Shared mutable state (race conditions)</span>
 
-<span class="comment">// Custom pool — avoid starving common pool with I/O</span>
+<span class="comment">// Custom pool — keeps heavy work out of the common pool. A parallel stream runs in
+// the pool that submits it: long-standing behaviour, but not a documented guarantee</span>
 <span class="class-name">ForkJoinPool</span> pool = <span class="keyword">new</span> <span class="class-name">ForkJoinPool</span>(<span class="number">4</span>);
 <span class="keyword">long</span> result = pool.submit(() -&gt;
     data.parallelStream().mapToLong(<span class="class-name">Item</span>::computeExpensive).sum()
@@ -481,12 +483,13 @@ names.stream()
         )
     ));
 
-<span class="comment">// High-value customers (total spent &gt; 1000)</span>
+<span class="comment">// High-value customers (total spent over 1000). Order::total is a BigDecimal:
+// add exactly, and compare with compareTo()</span>
 <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; whales = orders.stream()
     .collect(<span class="class-name">Collectors</span>.groupingBy(<span class="class-name">Order</span>::customerId,
-                                   <span class="class-name">Collectors</span>.summingDouble(<span class="class-name">Order</span>::total)))
+             <span class="class-name">Collectors</span>.reducing(<span class="class-name">BigDecimal</span>.ZERO, <span class="class-name">Order</span>::total, <span class="class-name">BigDecimal</span>::add)))
     .entrySet().stream()
-    .filter(e -&gt; e.getValue() &gt; <span class="number">1000</span>)
+    .filter(e -&gt; e.getValue().compareTo(<span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"1000"</span>)) &gt; <span class="number">0</span>)
     .map(<span class="class-name">Map.Entry</span>::getKey)
     .toList();</code></pre>
 
@@ -514,7 +517,7 @@ names.stream()
     .count();
 
 <span class="comment">// Short-circuit: stops as soon as result is found — never touches the rest</span>
-<span class="class-name">Optional</span>&lt;<span class="class-name">Integer</span>&gt; first = <span class="class-name">IntStream</span>.rangeClosed(<span class="number">1</span>, <span class="number">1_000_000</span>)
+<span class="class-name">OptionalInt</span> first = <span class="class-name">IntStream</span>.rangeClosed(<span class="number">1</span>, <span class="number">1_000_000</span>)
     .filter(n -&gt; n % <span class="number">17</span> == <span class="number">0</span>)
     .findFirst();  <span class="comment">// stops at 17 — doesn't process 999,983 more elements</span>
 
@@ -594,11 +597,11 @@ customers.stream()
                         <p>(1) <strong>I/O-bound work</strong>: blocking operations hold
                     <code>ForkJoinPool.commonPool()</code> threads, starving other parallel streams
                     across the JVM. Use a dedicated pool or virtual threads instead.
-                    (2) <strong>Small data</strong>: the cost of splitting + merging exceeds the
-                    gain — parallel streams break even at roughly 10,000+ elements for simple
-                    operations. (3) <strong>Ordering required</strong>: parallel streams process
-                    elements in arbitrary order — <code>forEachOrdered()</code> restores order
-                    but eliminates most of the parallelism benefit.
+                    (2) <strong>Small data</strong>: splitting and merging cost more than they save; a common rule of
+                    thumb is that the number of elements times the work per element should reach the tens of
+                    thousands before parallelism pays. (3) <strong>Order-sensitive pipelines</strong>:
+                    <code>limit()</code>, <code>findFirst()</code> or <code>forEachOrdered()</code> must respect
+                    encounter order, which cancels much of the speed-up (plain <code>forEach()</code> ignores it).
                     (4) <strong>Shared mutable state</strong>: race conditions. Always benchmark
                     before reaching for <code>parallelStream()</code>.</p>
                     </details>

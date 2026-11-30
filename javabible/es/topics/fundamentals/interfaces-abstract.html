@@ -79,6 +79,7 @@
             </nav>
             <h1>Interfaces frente a clases abstractas</h1>
             <p class="topic-subtitle">Contratos frente a plantillas, y cuándo es cada uno la herramienta adecuada</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 — <time datetime="2026-11-30">noviembre de 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Volver al índice</a>
         </div>
     </header>
@@ -180,7 +181,7 @@
                     </tr>
                     <tr>
                         <td><strong>Visibilidad de métodos</strong></td>
-                        <td>Implícitamente <code>public</code> (abstract/default)</td>
+                        <td><code>public</code> salvo que se declaren <code>private</code> (Java 9+)</td>
                         <td>Cualquier modificador de acceso</td>
                     </tr>
                     <tr>
@@ -229,7 +230,7 @@
         <span class="keyword">return</span> r != <span class="keyword">null</span> && !r.isBlank();
     }
 
-    <span class="comment">// Private method (Java 9+) — shared logic for default methods only</span>
+    <span class="comment">// Private method (Java 9+) — helper for default methods, invisible to implementors</span>
     <span class="keyword">private</span> <span class="class-name">String</span> <span class="function">truncate</span>(<span class="class-name">String</span> msg) {
         <span class="keyword">return</span> msg.length() &lt;= MAX_LENGTH ? msg : msg.substring(<span class="number">0</span>, MAX_LENGTH);
     }
@@ -300,7 +301,7 @@
         <span class="keyword">if</span> (name == <span class="keyword">null</span> || name.isBlank()) <span class="keyword">throw new</span> <span class="class-name">IllegalArgumentException</span>();
         <span class="keyword">this</span>.name = name;
         <span class="keyword">this</span>.age  = age;
-        <span class="keyword">this</span>.id   = <span class="string">"ANI-"</span> + <span class="class-name">System</span>.currentTimeMillis();
+        <span class="keyword">this</span>.id   = <span class="string">"ANI-"</span> + <span class="class-name">UUID</span>.randomUUID();
     }
 
     <span class="comment">// Abstract methods — subclasses MUST implement</span>
@@ -320,7 +321,7 @@
     <span class="keyword">private final</span> <span class="class-name">String</span> breed;
 
     <span class="keyword">public</span> <span class="function">Dog</span>(<span class="class-name">String</span> name, <span class="keyword">int</span> age, <span class="class-name">String</span> breed) {
-        <span class="keyword">super</span>(name, age);   <span class="comment">// MUST be first line — parent enforces its invariants</span>
+        <span class="keyword">super</span>(name, age);   <span class="comment">// the parent enforces its invariants</span>
         <span class="keyword">this</span>.breed = breed;
     }
 
@@ -374,7 +375,8 @@
  *  List&lt;E&gt; (interface)        — defines the contract: add, get, remove…
  *     └── AbstractList&lt;E&gt;     — provides iterator(), indexOf(), equals()…
  *           ├── ArrayList&lt;E&gt;  — array-backed, O(1) random access
- *           └── LinkedList&lt;E&gt; — node-backed, O(1) head/tail ops
+ *           └── AbstractSequentialList&lt;E&gt;
+ *                 └── LinkedList&lt;E&gt; — node-backed, O(1) head/tail ops
  */</span>
 
 <span class="comment">// Replicate the pattern for a notification system</span>
@@ -507,7 +509,8 @@
 }
 
 <span class="keyword">public class</span> <span class="class-name">Child</span> <span class="keyword">extends</span> <span class="class-name">Base</span> {
-    <span class="keyword">private final</span> <span class="class-name">String</span> value = <span class="string">"hello"</span>;
+    <span class="keyword">private final</span> <span class="class-name">String</span> value;
+    <span class="keyword">public</span> <span class="function">Child</span>() { <span class="keyword">super</span>(); value = <span class="string">"hello"</span>; }  <span class="comment">// runs after init()</span>
     <span class="annotation">@Override</span>
     <span class="keyword">protected void</span> <span class="function">init</span>() {
         <span class="class-name">System</span>.out.println(value);  <span class="comment">// prints null! value not yet initialised</span>
@@ -569,17 +572,17 @@
 
                     <details class="qa">
                         <summary>¿Por qué se añadieron los default methods en Java 8 y qué problema crean?</summary>
-                        <p>Se añadieron para que las API pudieran evolucionar sin romper las implementaciones existentes. Añadir <code>forEach()</code> a <code>Iterable</code> o <code>stream()</code> a <code>Collection</code> habría roto todas las clases que implementaban esas interfaces. Los default methods permiten al JDK añadir métodos nuevos manteniendo la compatibilidad hacia atrás. El problema que crean: si dos interfaces definen el mismo método default, las clases que las implementan deben sobrescribirlo para resolver la ambigüedad; el compilador rechaza la ambigüedad en silencio. Es la respuesta pragmática de Java al problema del diamante, no una respuesta limpia.</p>
+                        <p>Se añadieron para poder hacer evolucionar las APIs sin romper las implementaciones existentes. Añadir <code>forEach()</code> a <code>Iterable</code> o <code>stream()</code> a <code>Collection</code> habría roto todas las clases que implementan esas interfaces. Los default methods permiten al JDK añadir métodos nuevos manteniendo la compatibilidad hacia atrás. El problema que crean: si dos interfaces definen el mismo default method, la clase que las implementa tiene que sobrescribirlo para resolver la ambigüedad; si no lo hace, sencillamente no compila. Es la respuesta pragmática de Java al problema del diamante, no una respuesta limpia.</p>
                     </details>
 
                     <details class="qa">
-                        <summary>¿Cuándo elegirías una clase abstracta en lugar de una interfaz en 2026?</summary>
-                        <p>En la práctica: cuando necesitas (a) estado de instancia compartido en toda la jerarquía, (b) un constructor que imponga invariantes o (c) métodos no públicos (hooks <code>protected</code> para subclases). Con los default methods de Java 8+, las interfaces ya pueden compartir comportamiento, así que la vieja razón «necesito compartir la implementación de un método» ya no vale. En Spring, la tendencia es claramente usar interfaces para todo y composición para compartir código.</p>
+                        <summary>¿Cuándo elegirías una clase abstracta en vez de una interfaz?</summary>
+                        <p>En la práctica: cuando necesitas (a) estado de instancia compartido por toda la jerarquía, (b) un constructor que haga cumplir invariantes o (c) miembros que no sean públicos (métodos <code>protected</code> de extensión para las subclases). Con los default methods de Java 8+, las interfaces ya pueden compartir comportamiento, así que el viejo motivo «necesito la implementación de un método compartida» ya no vale. En Spring la tendencia va claramente hacia interfaces para todo y composición para compartir código.</p>
                     </details>
 
                     <details class="qa">
                         <summary>¿Qué es el Interface Segregation Principle y cómo se aplica aquí?</summary>
-                        <p>ISP (la I de SOLID): no se debe obligar a los clientes a depender de métodos que no usan. Aplicado al diseño de interfaces: mantén las interfaces pequeñas y específicas. Una interfaz <code>Printable</code> y una interfaz <code>Serializable</code> son mejores que una interfaz <code>DocumentOperations</code> que obliga a cada implementación a ofrecer las dos cosas. En la práctica: si te ves escribiendo <code>throw new UnsupportedOperationException()</code> en la implementación de una interfaz, estás incumpliendo ISP: divide la interfaz.</p>
+                        <p>ISP (la I de SOLID): no se debe obligar a los clientes a depender de métodos que no usan. Aplicado al diseño de interfaces: mantén las interfaces pequeñas y centradas. Una interfaz <code>Printable</code> y una interfaz <code>Exportable</code> son mejores que una interfaz <code>DocumentOperations</code> que obliga a cada implementación a ofrecer ambas cosas. En la práctica: si te ves escribiendo <code>throw new UnsupportedOperationException()</code> en la implementación de una interfaz, estás incumpliendo ISP: divide la interfaz.</p>
                     </details>
 
                     <details class="qa">

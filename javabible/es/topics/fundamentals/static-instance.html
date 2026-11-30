@@ -79,6 +79,7 @@
             </nav>
             <h1>Miembros static frente a miembros de instancia</h1>
             <p class="topic-subtitle">Qué pertenece a la clase y qué pertenece al objeto</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 — <time datetime="2026-11-30">noviembre de 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Volver al índice</a>
         </div>
     </header>
@@ -121,6 +122,9 @@
     <span class="keyword">public</span> <span class="function">Order</span>() {
         <span class="keyword">this</span>.number = nextNumber++;  <span class="comment">// reads and advances the ONE shared counter</span>
     }
+
+    <span class="keyword">public long</span>        <span class="function">getNumber</span>()      { <span class="keyword">return</span> number; }
+    <span class="keyword">public static long</span> <span class="function">peekNextNumber</span>() { <span class="keyword">return</span> nextNumber; }
 }
 
 <span class="class-name">Order</span> first  = <span class="keyword">new</span> <span class="class-name">Order</span>();
@@ -133,7 +137,7 @@ second.getNumber();  <span class="comment">// 1002</span>
 <span class="comment">// There is only ONE counter shared by everyone — static data</span>
 <span class="class-name">Order</span>.peekNextNumber();  <span class="comment">// 1003</span></code></pre>
 
-                <p>Los <strong>miembros static</strong> se cargan cuando la JVM hace referencia a la clase por primera vez, antes de que exista ningún objeto. Los <strong>miembros de instancia</strong> se crean de nuevo en cada llamada a <code>new</code> y viven en el heap junto al objeto. Entender esta distinción es imprescindible para escribir código Java correcto, thread-safe y testeable.</p>
+                <p>Los <strong>miembros static</strong> existen una sola vez por clase y se preparan cuando la clase se inicializa, en su primer uso real: al crear una instancia, llamar a un método static o leer un campo static que no sea una constante de compilación. Los <strong>campos de instancia</strong> se crean para cada objeto <code>new</code> y viven en el heap dentro del objeto. Entender esta distinción es imprescindible para escribir código Java correcto, thread-safe y testeable.</p>
 
                 <div class="info-box note">
                     <div class="info-box-title">La pregunta clave que debes hacerte</div>
@@ -172,12 +176,12 @@ second.getNumber();  <span class="comment">// 1002</span>
                     </tr>
                     <tr>
                         <td><strong>Se crea cuando</strong></td>
-                        <td>La JVM carga la clase</td>
+                        <td>Se inicializa la clase</td>
                         <td>Se crea el objeto (<code>new</code>)</td>
                     </tr>
                     <tr>
                         <td><strong>Ubicación en memoria</strong></td>
-                        <td>Metaspace (datos de clase)</td>
+                        <td>En el heap, dentro del objeto <code>Class</code> (HotSpot)</td>
                         <td>Heap</td>
                     </tr>
                     <tr>
@@ -193,7 +197,7 @@ second.getNumber();  <span class="comment">// 1002</span>
                 </table>
 
                 <pre><code><span class="keyword">public class</span> <span class="class-name">Invoice</span> {
-    <span class="comment">// STATIC — shared by ALL Invoice objects (one copy in class data)</span>
+    <span class="comment">// STATIC — shared by ALL Invoice objects (one copy for the class)</span>
     <span class="keyword">private static int</span>          issued = <span class="number">0</span>;
     <span class="keyword">public  static final</span> <span class="class-name">String</span> PREFIX = <span class="string">"INV-"</span>;
 
@@ -221,18 +225,20 @@ b.getNumber();          <span class="comment">// "INV-2"</span>
                 <pre><code><span class="comment">/*
  *  Memory layout:
  *
- *  Metaspace (class data)           Heap (objects)
- *  ──────────────────────           ──────────────
- *  Invoice.class                    a (Invoice)
- *    issued: 2                      │  number: "INV-1"
- *    PREFIX: "INV-"                 │  total: 129.90
- *    static methods                 └──────────────
- *    instance method templates      b (Invoice)
- *                                   │  number: "INV-2"
- *                                   │  total: 39.90
- *                                   └──────────────
+ *  Metaspace (class metadata)       Heap (objects)
+ *  ──────────────────────────       ──────────────
+ *  Invoice: method code and         Class object for Invoice
+ *  structure, static and              issued: 2
+ *  instance methods alike             PREFIX: "INV-"
  *
- *  ONE copy of static data. TWO separate objects on the heap.
+ *                                   a (Invoice)
+ *                                     number: "INV-1"
+ *                                     total: 129.90
+ *                                   b (Invoice)
+ *                                     number: "INV-2"
+ *                                     total: 39.90
+ *
+ *  ONE copy of the static data. TWO separate Invoice objects.
  */</span></code></pre>
             </section>
 
@@ -321,16 +327,17 @@ b.getNumber();          <span class="comment">// "INV-2"</span>
                 <pre><code><span class="keyword">public class</span> <span class="class-name">Config</span> {
     <span class="keyword">public static final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">String</span>&gt; DEFAULTS;
 
-    <span class="comment">// Runs ONCE when the class is first loaded — before any object is created</span>
+    <span class="comment">// Runs ONCE, when the class is initialised — before any object is created</span>
     <span class="keyword">static</span> {
-        DEFAULTS = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;();
-        DEFAULTS.put(<span class="string">"timeout"</span>, <span class="string">"30s"</span>);
-        DEFAULTS.put(<span class="string">"retries"</span>, <span class="string">"3"</span>);
-        DEFAULTS.put(<span class="string">"host"</span>,    <span class="string">"localhost"</span>);
-        <span class="comment">// Could also load from a file, register JDBC drivers, etc.</span>
+        <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">String</span>&gt; values = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;();
+        values.put(<span class="string">"timeout"</span>, <span class="string">"30s"</span>);
+        values.put(<span class="string">"retries"</span>, <span class="string">"3"</span>);
+        values.put(<span class="string">"host"</span>,    <span class="string">"localhost"</span>);
+        <span class="comment">// A public constant must not expose a map that callers can change</span>
+        DEFAULTS = <span class="class-name">Map</span>.copyOf(values);
     }
 }
-<span class="comment">// Triggered by first reference to the class:</span>
+<span class="comment">// Triggered by the first use of the class:</span>
 <span class="class-name">Config</span>.DEFAULTS.get(<span class="string">"timeout"</span>);</code></pre>
             </section>
 
@@ -363,7 +370,7 @@ cart.add(<span class="string">"LAMP-01"</span>).add(<span class="string">"DESK-0
     <span class="keyword">private final</span> <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; queryLog;
     <span class="keyword">private final</span> <span class="class-name">String</span>       url;
 
-    <span class="comment">// Instance initializer — runs before every constructor</span>
+    <span class="comment">// Instance initializer — runs in every constructor that calls super(), right after it</span>
     <span class="comment">// Useful when multiple constructors share initialization logic</span>
     {
         queryLog = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
@@ -393,11 +400,11 @@ cart.add(<span class="string">"LAMP-01"</span>).add(<span class="string">"DESK-0
     <span class="keyword">public static void</span> <span class="function">setConnection</span>(<span class="class-name">Connection</span> c) { connection = c; }
 }
 
-<span class="comment">// ✅ Inject dependencies — testable, thread-safe, explicit</span>
+<span class="comment">// ✅ Inject dependencies — testable and explicit</span>
 <span class="keyword">public class</span> <span class="class-name">CustomerService</span> {
-    <span class="keyword">private final</span> <span class="class-name">Connection</span> connection;  <span class="comment">// per-instance, injected</span>
+    <span class="keyword">private final</span> <span class="class-name">DataSource</span> dataSource;  <span class="comment">// each operation borrows its own connection</span>
 
-    <span class="keyword">public</span> <span class="function">CustomerService</span>(<span class="class-name">Connection</span> connection) { <span class="keyword">this</span>.connection = connection; }
+    <span class="keyword">public</span> <span class="function">CustomerService</span>(<span class="class-name">DataSource</span> dataSource) { <span class="keyword">this</span>.dataSource = dataSource; }
 }</code></pre>
                 </div>
 
@@ -462,17 +469,21 @@ p.describe(); <span class="comment">// "Child"  — instance, resolved by object
     <span class="keyword">public static void</span> <span class="function">increment</span>() { count++; }  <span class="comment">// two threads → lost updates</span>
 }
 
-<span class="comment">// ✅ AtomicInteger — lock-free, CAS-based, same performance as volatile in most cases</span>
+<span class="comment">// ✅ AtomicInteger — atomic increments without locks
+// (for heavily written counters, LongAdder scales better)</span>
 <span class="keyword">public class</span> <span class="class-name">Counter</span> {
     <span class="keyword">private static final</span> <span class="class-name">AtomicInteger</span> count = <span class="keyword">new</span> <span class="class-name">AtomicInteger</span>(<span class="number">0</span>);
     <span class="keyword">public static int</span> <span class="function">increment</span>() { <span class="keyword">return</span> count.incrementAndGet(); }
     <span class="keyword">public static int</span> <span class="function">get</span>()       { <span class="keyword">return</span> count.get(); }
 }
 
-<span class="comment">// ✅ For complex shared state: prefer ThreadLocal (per-thread isolation)</span>
-<span class="keyword">private static final</span> <span class="class-name">ThreadLocal</span>&lt;<span class="class-name">DateFormat</span>&gt; formatter =
-    <span class="class-name">ThreadLocal</span>.withInitial(() -&gt; <span class="keyword">new</span> <span class="class-name">SimpleDateFormat</span>(<span class="string">"yyyy-MM-dd"</span>));
-<span class="comment">// Each thread gets its own DateFormat instance — no sharing, no locking</span></code></pre>
+<span class="comment">// ✅ Best way to share a helper: make sure it is immutable</span>
+<span class="keyword">private static final</span> <span class="class-name">DateTimeFormatter</span> ISO_DAY =
+    <span class="class-name">DateTimeFormatter</span>.ofPattern(<span class="string">"yyyy-MM-dd"</span>);
+
+<span class="comment">// Only for legacy classes that are not thread-safe: one instance per thread</span>
+<span class="keyword">private static final</span> <span class="class-name">ThreadLocal</span>&lt;<span class="class-name">DateFormat</span>&gt; LEGACY_FORMAT =
+    <span class="class-name">ThreadLocal</span>.withInitial(() -&gt; <span class="keyword">new</span> <span class="class-name">SimpleDateFormat</span>(<span class="string">"yyyy-MM-dd"</span>));</code></pre>
 
                 <h3>Singleton thread-safe: double-checked locking</h3>
                 <pre><code><span class="comment">// The naive Singleton is NOT thread-safe:</span>
@@ -511,9 +522,8 @@ p.describe(); <span class="comment">// "Child"  — instance, resolved by object
     <span class="keyword">static</span> { <span class="class-name">System</span>.out.println(<span class="string">"static block 2: B="</span> + B); }
 
     <span class="comment">// Then for each new object:
-    // 3. Instance fields initialized
-    // 4. Instance initializer blocks run
-    // 5. Constructor body runs</span>
+    // 3. Instance field initializers and instance initializer blocks, in textual order
+    // 4. The rest of the constructor body</span>
 }
 <span class="comment">// Output when class first referenced:
 // static block 1: A=first
@@ -531,7 +541,7 @@ p.describe(); <span class="comment">// "Child"  — instance, resolved by object
 
                     <details class="qa">
                         <summary>¿Cuál es la diferencia entre miembros static y de instancia?</summary>
-                        <p>Los miembros static pertenecen a la clase: una única copia compartida que se carga cuando se carga la clase. Los miembros de instancia pertenecen a objetos concretos: cada <code>new</code> crea su propia copia. A los static se accede con <code>ClassName.member</code>; a los de instancia, con <code>objectRef.member</code>.</p>
+                        <p>Los miembros static pertenecen a la clase: una sola copia compartida, preparada cuando la clase se inicializa. Los miembros de instancia pertenecen a objetos individuales: cada <code>new</code> crea su propia copia. A los static se accede mediante <code>ClassName.member</code>; a los de instancia, mediante <code>objectRef.member</code>.</p>
                     </details>
 
                     <details class="qa">
@@ -540,8 +550,8 @@ p.describe(); <span class="comment">// "Child"  — instance, resolved by object
                     </details>
 
                     <details class="qa">
-                        <summary>¿Por qué <code>main()</code> es static?</summary>
-                        <p>La JVM tiene que llamar a <code>main()</code> antes de que exista ningún objeto. Si fuera un método de instancia, necesitarías un objeto para llamarlo, pero necesitas <code>main()</code> para crear objetos. Hacerlo static rompe esa dependencia del huevo y la gallina.</p>
+                        <summary>¿Tiene que ser static <code>main()</code>?</summary>
+                        <p>Ya no. <code>public static void main(String[] args)</code> permite a la JVM arrancar el programa sin crear ningún objeto, y sigue siendo la forma habitual en las aplicaciones. Desde Java 25, <code>main</code> también puede ser un método de instancia, incluso sin parámetros: el lanzador crea entonces el objeto con un constructor sin argumentos que no sea private y lo llama.</p>
                     </details>
 
                     <details class="qa">
@@ -560,12 +570,12 @@ p.describe(); <span class="comment">// "Child"  — instance, resolved by object
 
                     <details class="qa">
                         <summary>¿Qué es el patrón initialization-on-demand holder y por qué se prefiere?</summary>
-                        <p>Una clase anidada private static guarda la instancia singleton. La JVM garantiza que la inicialización de clases es thread-safe y que ocurre de forma diferida: solo cuando se accede por primera vez a la clase anidada. Sin la sobrecarga de <code>synchronized</code> en cada llamada, sin la complejidad del double-checked locking, y funciona correctamente en todas las implementaciones de la JVM. <em>Effective Java</em>, de Bloch, lo llama el enfoque preferido para Singleton (Item 83). El Singleton con enum es aún más sencillo y además resuelve automáticamente la serialización y los ataques por reflection.</p>
+                        <p>Una clase anidada static privada contiene la instancia singleton. La JVM garantiza que la inicialización de clases es thread-safe y ocurre de forma diferida: solo cuando se accede por primera vez a la clase anidada. Sin coste de <code>synchronized</code> en cada llamada, sin la complejidad del double-checked locking, y funciona correctamente en todas las implementaciones de la JVM. <em>Effective Java</em> presenta este idioma del holder en el Item 83, sobre inicialización diferida; para los singletons, el Item 3 prefiere un enum de un solo elemento, más sencillo aún y que además resuelve la serialización y los ataques por reflexión.</p>
                     </details>
 
                     <details class="qa">
                         <summary>¿Cuándo NO deberías usar static, ni siquiera en métodos con pinta de utilidad?</summary>
-                        <p>Cuando el método tiene que poder <em>mockearse</em> o <em>sobrescribirse</em> en los tests. Los métodos static no se pueden sobrescribir y la mayoría de los frameworks de mocking no pueden mockearlos sin manipular el bytecode (PowerMock, <code>mockStatic</code> de Mockito: ambos son pesados). Si un método «de utilidad» lee de una base de datos, llama a una API externa o accede al sistema de ficheros, conviértelo en un método de instancia de una interfaz inyectable. El test sustituye la implementación real por un mock. Static es solo para funciones puras.</p>
+                        <p>Cuando el método necesita poder <em>mockearse</em> o <em>sobrescribirse</em> en los tests. Los métodos static no se pueden sobrescribir, así que sustituir uno en un test requiere herramientas especiales como <code>mockStatic</code> de Mockito: una señal de problema de diseño cuando el método hace E/S. Si un método «de utilidad» lee de una base de datos, llama a una API externa o accede al sistema de ficheros, conviértelo en un método de instancia de una interfaz inyectable. El test sustituye la implementación real por un mock. static es solo para funciones puras.</p>
                     </details>
                 </div>
             </section>

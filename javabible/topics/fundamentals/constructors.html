@@ -82,6 +82,7 @@
             <h1>Constructors</h1>
             <p class="topic-subtitle">Enforcing valid object state from the moment of
                 creation</p>
+            <p class="reviewed-stamp">Checked against Java 25 — <time datetime="2026-11-30">November 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -170,7 +171,7 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>What is a Constructor?</h2>
-                <p>A constructor is a special method that runs automatically when you create an object
+                <p>A constructor is a special block of code that runs automatically when you create an object
                     with <code>new</code>. Its job: put the object into a <strong>valid state</strong>
                     before anyone can use it. An object should never exist in an invalid state —
                     constructors are the enforcement mechanism for that rule.</p>
@@ -231,12 +232,13 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
  *  1. JVM allocates memory on the heap
  *     All fields set to defaults first (null / 0 / false)
  *
- *  2. Instance initializer blocks run (in textual order)
+ *  2. The constructor calls the superclass constructor: super()
  *
- *  3. Constructor body executes
- *     Fields get their real values
+ *  3. Field initializers and instance blocks run, in textual order
  *
- *  4. Reference returned to the caller
+ *  4. The rest of the constructor body runs
+ *
+ *  5. Reference returned to the caller
  *     → myDog points to the fully-initialised object
  *
  *  In bytecode, new Dog("Buddy", 3) compiles to:
@@ -257,7 +259,7 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
     <span class="comment">// 2. Instance fields — per object, before constructor</span>
     <span class="keyword">private final</span> <span class="class-name">String</span> tag = <span class="string">"tag-"</span> + ++classCount;
 
-    <span class="comment">// 3. Instance initializer — per object, before constructor</span>
+    <span class="comment">// 3. Instance initializer — runs in textual order with the field initializers</span>
     { <span class="class-name">System</span>.out.println(<span class="string">"instance init, tag="</span> + tag); }
 
     <span class="comment">// 4. Constructor body</span>
@@ -314,7 +316,7 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
 
     <span class="comment">// Overload for the checkout that already has an address</span>
     <span class="keyword">public</span> <span class="function">Customer</span>(<span class="class-name">String</span> email, <span class="class-name">String</span> fullName, <span class="class-name">ShippingAddress</span> address) {
-        <span class="keyword">this</span>(email, fullName);  <span class="comment">// this() must be the first line: validation lives in one place</span>
+        <span class="keyword">this</span>(email, fullName);  <span class="comment">// delegate first: validation lives in one place</span>
         <span class="keyword">this</span>.shippingAddress = address;
     }
 }</code></pre>
@@ -347,8 +349,9 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
                 <h2>Constructor Chaining</h2>
                 <p><code>this()</code> calls another constructor in the same class.
                     <code>super()</code> calls a constructor in the parent class.
-                    Both must be the <strong>first statement</strong> in the constructor — you cannot
-                    have both in the same constructor.
+                    A constructor can contain one of the two, not both. Up to Java 24 that call had to be the
+                    <strong>first statement</strong>; since Java 25 statements may come before it, as long as they
+                    don't read the object being built — typically to validate or prepare arguments.
                 </p>
 
                 <h3>this() — delegate within the class</h3>
@@ -404,7 +407,7 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
     <span class="keyword">private final</span> <span class="class-name">String</span> breed;
 
     <span class="keyword">public</span> <span class="function">Dog</span>(<span class="class-name">String</span> name, <span class="keyword">int</span> age, <span class="class-name">String</span> breed) {
-        <span class="keyword">super</span>(name, age);   <span class="comment">// ← MUST be first; parent validates name/age</span>
+        <span class="keyword">super</span>(name, age);   <span class="comment">// ← parent validates name/age before Dog adds its state</span>
         <span class="keyword">this</span>.breed = breed;
     }
 }
@@ -413,9 +416,16 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
 //   Animal constructor runs first (validates + sets name, age)
 //   Dog constructor body continues (sets breed)</span>
 
-<span class="comment">// Multi-level: Animal → Mammal → Dog constructors run root-first</span>
+<span class="comment">// Multi-level: Animal → Mammal → Dog constructor bodies complete root-first</span>
 <span class="comment">// If Dog doesn't call super(), compiler inserts super() — and errors
-// if Animal has no no-arg constructor.</span></code></pre>
+// if Animal has no no-arg constructor.</span>
+
+<span class="comment">// Java 25 and later: validate BEFORE delegating to the parent
+//   public Dog(String name, int age, String breed) {
+//       if (breed == null) throw new IllegalArgumentException("Breed required");
+//       super(name, age);
+//       this.breed = breed;
+//   }</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -524,11 +534,12 @@ item.quantity = -<span class="number">3</span>;  <span class="comment">// perfec
 }
 
 <span class="keyword">public class</span> <span class="class-name">Child</span> <span class="keyword">extends</span> <span class="class-name">Base</span> {
-    <span class="keyword">private final</span> <span class="class-name">String</span> value = <span class="string">"hello"</span>;
+    <span class="keyword">private final</span> <span class="class-name">String</span> value;
+    <span class="keyword">public</span> <span class="function">Child</span>() { <span class="keyword">super</span>(); value = <span class="string">"hello"</span>; }  <span class="comment">// too late for init()</span>
     <span class="annotation">@Override</span>
     <span class="keyword">protected void</span> <span class="function">init</span>() {
         <span class="class-name">System</span>.out.println(value.toUpperCase()); <span class="comment">// NullPointerException!</span>
-    }                                             <span class="comment">// value is null here</span>
+    }                                             <span class="comment">// value is still null here</span>
 }
 
 <span class="comment">// ✅ Fix: use a factory method, or explicit initialise() called by caller</span>
@@ -655,8 +666,8 @@ m.currency();  <span class="comment">// accessor</span></code></pre>
 
                     <details class="qa">
                         <summary>What happens if you don't define any constructor?</summary>
-                        <p>The compiler generates a public no-arg constructor equivalent to
-                        <code>public MyClass() { super(); }</code>. As soon as you define any
+                        <p>The compiler generates a no-arg constructor with the same access level as the class; for a
+                        public class, <code>public MyClass() { super(); }</code>. As soon as you define any
                         constructor yourself, the generated one disappears — a frequent source of
                         "no suitable constructor" errors when frameworks try to call the no-arg one.</p>
                     </details>
@@ -672,11 +683,10 @@ m.currency();  <span class="comment">// accessor</span></code></pre>
 
                     <details class="qa">
                         <summary>What is the initialization order when creating an object?</summary>
-                        <p>(1) Static fields + static blocks, once per class load.
-                        (2) Instance field initializers.
-                        (3) Instance initializer blocks.
-                        (4) Constructor body.
-                        For inheritance, the parent's steps 2-4 run before the child's.</p>
+                        <p>(1) Static field initializers and static blocks, once, when the class is initialised, parent
+                        class first. Then, for each object: (2) the superclass constructor runs, (3) this class's field
+                        initializers and instance blocks run in textual order, (4) the rest of the constructor body
+                        runs.</p>
                     </details>
                 </div>
 
@@ -699,9 +709,11 @@ m.currency();  <span class="comment">// accessor</span></code></pre>
                         <p>When <code>new Child()</code> runs, the JVM first calls the <code>Base</code>
                         constructor. If that constructor calls <code>init()</code>, which is overridden
                         in <code>Child</code>, the <code>Child.init()</code> executes before
-                        <code>Child</code>'s own constructor body — meaning all of Child's
-                        <code>final</code> fields are still at their defaults (<code>null</code>, 0).
-                        The result is NPE on a field that looks initialised in the source. Rule:
+                        <code>Child</code>'s own constructor body, when none of Child's fields has been assigned yet:
+                        <code>final</code> or not, they are still at their defaults (<code>null</code>, 0). Only
+                        compile-time constants, which <code>javac</code> inlines, already show their value.
+                        The result is a <code>NullPointerException</code>, or silently wrong data, on a field that looks
+                        initialised in the source. Rule:
                         never call overridable (<code>non-final</code>, <code>non-private</code>)
                         methods from constructors.</p>
                     </details>
@@ -712,8 +724,8 @@ m.currency();  <span class="comment">// accessor</span></code></pre>
                         or of the same type (easy to swap accidentally). Builder gives named parameters,
                         default values, and multi-step validation in <code>build()</code>. It also
                         allows the final object to be immutable (all fields <code>final</code>) while
-                        the builder is mutable during construction. Lombok's <code>@Builder</code> and
-                        records eliminate the boilerplate in modern Java.</p>
+                        the builder is mutable during construction. Lombok's <code>@Builder</code> removes the
+                        boilerplate; a record gives you the immutable carrier, but no builder.</p>
                     </details>
 
                     <details class="qa">

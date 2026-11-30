@@ -79,6 +79,7 @@
             </nav>
             <h1>Generics</h1>
             <p class="topic-subtitle">Write once, use safely with any type — and understand what the compiler actually does</p>
+            <p class="reviewed-stamp">Checked against Java 25 — <time datetime="2026-11-30">November 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -107,7 +108,7 @@
                     work with <em>any type</em> while keeping full compile-time type safety. Instead
                     of writing separate <code>StringBox</code>, <code>IntegerBox</code>, and
                     <code>CustomerBox</code> classes, you write one <code>Box&lt;T&gt;</code> and the
-                    compiler generates a type-safe version for each use.</p>
+                    compiler checks every use of it for type safety.</p>
 
                 <p>The problem they solve: before Java 5, collections stored raw
                     <code>Object</code> references. You could put anything in a list — then crash
@@ -140,8 +141,8 @@ names.add(<span class="number">42</span>);            <span class="comment">// c
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Generic Classes</h2>
-                <p>Declare type parameters in angle brackets after the class name. Every use of
-                    <code>T</code> in the class is replaced by the actual type at the call site.</p>
+                <p>Declare type parameters in angle brackets after the class name. Inside the class,
+                    <code>T</code> stands for whatever type each use supplies.</p>
 
                 <pre><code><span class="comment">// A reusable container for any type — one class, infinite uses</span>
 <span class="keyword">public class</span> <span class="class-name">Box</span>&lt;<span class="class-name">T</span>&gt; {
@@ -363,10 +364,11 @@ copy(dest, src);  <span class="comment">// ✅</span>
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Type Erasure — What the Compiler Actually Does</h2>
-                <p>Java generics are implemented entirely at compile time via <strong>type erasure</strong>.
-                    The compiler checks your generic types, then strips them — the bytecode contains
-                    no generic information. This was a deliberate design choice for backward
-                    compatibility with pre-Java 5 bytecode.</p>
+                <p>Java generics are checked at compile time and implemented by <strong>type erasure</strong>: in
+                    compiled code, type parameters are replaced by their bounds, so an object doesn't know its type
+                    arguments at runtime. Declarations do keep generic signatures in the class file, which reflection
+                    can read — that is how Spring and Jackson see a <code>List&lt;Customer&gt;</code> field. Erasure
+                    was a deliberate choice for compatibility with pre-Java 5 code.</p>
 
                 <pre><code><span class="comment">/*
  *  YOUR CODE                      AFTER ERASURE (bytecode)
@@ -386,8 +388,8 @@ copy(dest, src);  <span class="comment">// ✅</span>
 <span class="class-name">List</span>&lt;<span class="class-name">Integer</span>&gt; integers = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
 strings.getClass() == integers.getClass();  <span class="comment">// true — both are ArrayList</span>
 
-<span class="comment">// Consequence 2: instanceof with parameterized types is illegal</span>
-<span class="comment">// if (obj instanceof List&lt;String&gt;) {}   // compile error</span>
+<span class="comment">// Consequence 2: instanceof can't test type arguments it has no way to verify</span>
+<span class="comment">// if (obj instanceof List&lt;String&gt;) {}   // compile error when obj is an Object</span>
 <span class="keyword">if</span> (obj <span class="keyword">instanceof</span> <span class="class-name">List</span>&lt;?&gt;) {}          <span class="comment">// ✅ wildcard works</span>
 
 <span class="comment">// Consequence 3: cannot create instances or arrays of type parameters</span>
@@ -400,7 +402,7 @@ strings.getClass() == integers.getClass();  <span class="comment">// true — bo
 }
 <span class="comment">// Or better: pass a Supplier&lt;T&gt; factory</span>
 <span class="keyword">public static</span> &lt;<span class="class-name">T</span>&gt; <span class="class-name">T</span> <span class="function">create</span>(<span class="class-name">Supplier</span>&lt;<span class="class-name">T</span>&gt; factory) { <span class="keyword">return</span> factory.get(); }
-<span class="class-name">Customer</span> u = create(<span class="class-name">Customer</span>::<span class="keyword">new</span>);</code></pre>
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = create(<span class="class-name">ArrayList</span>::<span class="keyword">new</span>);</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -426,13 +428,13 @@ raw.add(<span class="number">42</span>);          <span class="comment">// no co
                     <pre><code><span class="comment">// ❌ Heap pollution: a variable of parameterized type holds wrong-typed data
 // Happens when you mix raw types and generics with unchecked casts</span>
 <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; strings = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
-<span class="class-name">List</span> raw = strings;    <span class="comment">// raw alias — no warning here</span>
-raw.add(<span class="number">42</span>);           <span class="comment">// ← heap pollution: Integer in a List&lt;String&gt;</span>
+<span class="class-name">List</span> raw = strings;    <span class="comment">// raw alias — only -Xlint:rawtypes warns here</span>
+raw.add(<span class="number">42</span>);           <span class="comment">// ← unchecked warning: Integer in a List&lt;String&gt;</span>
 
 <span class="class-name">String</span> s = strings.get(<span class="number">0</span>);  <span class="comment">// ClassCastException at runtime — far from the cause</span>
 
 <span class="comment">// Lesson: never assign a raw type alias to a parameterized variable.
-// Enable -Xlint:unchecked in your build to catch all raw type warnings.</span></code></pre>
+// Enable -Xlint:rawtypes,unchecked in your build to see both warnings.</span></code></pre>
                 </div>
 
                 <div class="info-box warning">
@@ -487,9 +489,10 @@ raw.add(<span class="number">42</span>);           <span class="comment">// ← 
 
                     <details class="qa">
                         <summary>What is type erasure and what are its practical consequences?</summary>
-                        <p>The compiler checks generic types then removes them from the bytecode —
-                    replacing type parameters with their bounds (<code>Object</code> if unbounded,
-                    the bound class otherwise) and inserting casts where needed. Consequences:
+                        <p>The compiler checks generic types and then erases them: in compiled code type parameters
+                    become their bounds (<code>Object</code> if unbounded) and casts are inserted where needed.
+                    Declarations keep signature metadata for reflection, but instances carry no type arguments.
+                    Consequences:
                     (1) <code>List&lt;String&gt;</code> and <code>List&lt;Integer&gt;</code> are
                     the same class at runtime; (2) you cannot use <code>instanceof</code> with
                     parameterised types; (3) you cannot create <code>new T()</code> or

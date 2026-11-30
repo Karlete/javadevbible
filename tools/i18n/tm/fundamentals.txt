@@ -3055,3 +3055,315 @@ Sigue tu camino por Java con estos temas:
 @@ ecf2c416e0
 <a href="variables-datatypes.html" class="related-link"> <span class="related-icon">📦</span>Variables y tipos de datos </a> <a href="methods.html" class="related-link"> <span class="related-icon">⚙️</span>Métodos y funciones </a> <a href="oop-principles.html" class="related-link"> <span class="related-icon">🧩</span>Principios de la POO </a> <a href="../java-versions/jdk-jre-jvm.html" class="related-link"> <span class="related-icon">🔍</span>JDK frente a JRE frente a JVM </a> <a href="../java-versions/version-history.html" class="related-link"> <span class="related-icon">📅</span>Historial de versiones de Java </a> <a href="../tools/ides.html" class="related-link"> <span class="related-icon">🛠️</span>IDEs (IntelliJ, Eclipse) </a> <a href="../build-tools/maven.html" class="related-link"> <span class="related-icon">📦</span>Maven </a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
 
+
+@@ 1669494017
+<em>* Desde una subclase de otro paquete, el acceso protected solo funciona a través de una referencia cuyo tipo sea esa subclase (o una de sus subclases), incluidas <code>this</code> y <code>super</code>; no a través de una instancia cualquiera de la clase padre.</em>
+
+@@ d3ce426657
+Comprobado con Java 25 — <time datetime="2026-11-30">noviembre de 2026</time>
+
+@@ f01602158b
+Clases de nivel superior: solo <code>public</code> o package-private. Una clase de nivel superior private sería completamente inalcanzable: el compilador la rechaza.<br> Clases anidadas, constructores, métodos y campos: los cuatro modificadores.<br> Métodos de interfaz: <code>public</code> salvo que se declaren <code>private</code> (los métodos privados de interfaz llegaron en Java 9).
+
+@@ d0612433df
+No hace falta ninguna palabra clave: basta con omitir el modificador. Es útil para clases de implementación que colaboran dentro de un mismo paquete y no deben formar parte de su API pública.
+
+@@ dbe7d15b07
+<code>protected</code> significa acceso desde el mismo paquete MÁS las subclases de cualquier paquete. El matiz clave: desde otro paquete, una subclase solo llega a un miembro heredado a través de una referencia de su propio tipo, no a través de una instancia cualquiera de la clase padre.
+
+@@ 7602e70ee5
+Sin módulos (y sin security manager), <code>setAccessible(true)</code> podía abrir cualquier miembro, algo útil para los frameworks (Spring, Hibernate) que necesitan llegar a campos privados. Entre módulos con nombre esto está cerrado por defecto: un módulo debe declarar que abre un paquete con <code>opens</code> para permitir la reflexión profunda, así que una aplicación modular abre al framework sus paquetes de entidades y beans. El interior del propio JDK está fuertemente encapsulado desde Java 17; <code>--add-opens</code> es la vía de escape desde la línea de comandos.
+
+@@ 09592af054
+En una subclase de otro paquete, solo puedes acceder a un miembro protected a través de una referencia del tipo de esa subclase (<code>this</code>, <code>super</code> u otra instancia suya), no a través de una referencia cualquiera a la clase padre. Ejemplo: dentro de <code>Dog extends Animal</code>, <code>this.name</code> y <code>otherDog.name</code> compilan, pero <code>someAnimal.name</code> no. La especificación del lenguaje Java lo establece explícitamente.
+
+@@ 169f29d85c
+Los módulos añaden una capa por encima de los paquetes: incluso las clases <code>public</code> de paquetes no exportados son inaccesibles para otros módulos. Este modelo cerrado por defecto es la razón de que <code>setAccessible(true)</code> esté restringido entre módulos: un módulo debe abrir explícitamente un paquete con <code>opens</code> para la reflexión profunda. Las librerías que accedían al interior del JDK solo recibían avisos de Java 9 a 15 y dejaron de funcionar cuando la encapsulación pasó a ser el comportamiento por defecto en Java 16 y obligatoria en 17, motivo por el que muchas aplicaciones añadieron flags <code>--add-opens</code> como solución temporal.
+
+@@ 4f4e79351c
+El problema que resuelve: los arrays tienen tamaño fijo y apenas ofrecen operaciones integradas. Antes del Collections Framework (añadido en Java 1.2), el JDK ofrecía poco más que arrays, <code>Vector</code> y <code>Hashtable</code>, sin interfaces comunes entre ellos. El framework aporta una API común, de modo que cualquier código que acepte una <code>List</code> funciona con <code>ArrayList</code>, <code>LinkedList</code> o cualquier otra implementación, sin cambios.
+
+@@ df551d079d
+✅ Sí
+
+@@ ad82409cb1
+<code>Map</code> no es una <code>Collection</code>, pero es una pieza central del framework. Asocia claves únicas con valores, como un diccionario. Las claves deben ser únicas; los valores pueden repetirse. <code>HashMap</code> y <code>LinkedHashMap</code> admiten valores <code>null</code> y una clave <code>null</code>; <code>ConcurrentHashMap</code> y <code>Map.of()</code> no admiten ninguna de las dos cosas.
+
+@@ c40bedf754
+Lecturas sin bloqueo y bloqueo de grano fino en las escrituras: escala mucho mejor que <code>Hashtable</code>.
+
+@@ 66c58d1342
+List.of() y Map.of() no se pueden modificar
+
+@@ 773137f1cf
+Las claves cuyos hashes caen en el mismo bucket se encadenan en una lista enlazada. Desde Java 8, cuando un bucket supera las 8 entradas y la tabla tiene al menos 64 posiciones, se convierte en un árbol rojo-negro, así que buscar en ese bucket pasa de O(n) a O(log n). El árbol funciona bien cuando las claves son <code>Comparable</code>, como lo es <code>String</code>; las claves que comparten hash y no se pueden ordenar aún pueden degradarse hacia O(n). Provocar colisiones a propósito es un ataque de denegación de servicio (HashDoS), y los buckets en forma de árbol son la defensa del JDK.
+
+@@ ba50ef84a2
+<code>Collections.synchronizedMap()</code> protege todos los métodos con un único lock sobre el mapa entero, así que todas las operaciones se serializan y el lock se convierte en un cuello de botella cuando hay contención. <code>ConcurrentHashMap</code> lee sin bloquear y, al escribir, bloquea solo el bucket afectado (un bucket vacío se rellena con un compare-and-swap), de modo que quienes escriben en buckets distintos avanzan en paralelo. Las llamadas sueltas como <code>putIfAbsent()</code> o <code>merge()</code> son atómicas en ambos; una secuencia de llamadas no lo es en ninguno. Para iterar un mapa sincronizado tienes que tomar tú su lock, mientras que los iteradores de <code>ConcurrentHashMap</code> son débilmente consistentes y nunca lanzan <code>ConcurrentModificationException</code>.
+
+@@ 74165c9969
+Un constructor es un bloque de código especial que se ejecuta automáticamente cuando creas un objeto con <code>new</code>. Su trabajo: dejar el objeto en un <strong>estado válido</strong> antes de que nadie pueda usarlo. Un objeto no debería existir nunca en un estado inválido; los constructores son el mecanismo que hace cumplir esa regla.
+
+@@ 84568b7ce7
+<code>this()</code> llama a otro constructor de la misma clase. <code>super()</code> llama a un constructor de la clase padre. Un constructor puede contener una de las dos llamadas, no ambas. Hasta Java 24 esa llamada tenía que ser la <strong>primera sentencia</strong>; desde Java 25 puede haber sentencias antes, siempre que no lean el objeto que se está construyendo, normalmente para validar o preparar argumentos.
+
+@@ f8eee386b4
+El compilador genera un constructor sin argumentos con el mismo nivel de acceso que la clase; en una clase pública, <code>public MyClass() { super(); }</code>. En cuanto defines tú cualquier constructor, el generado desaparece: una fuente habitual de errores «no suitable constructor» cuando un framework intenta llamar al constructor sin argumentos.
+
+@@ 19ef39b6e7
+(1) Inicializadores de campos static y bloques static, una sola vez, cuando se inicializa la clase, primero la clase padre. Después, para cada objeto: (2) se ejecuta el constructor de la superclase, (3) los inicializadores de campos y los bloques de instancia de esta clase se ejecutan en orden textual, (4) se ejecuta el resto del cuerpo del constructor.
+
+@@ 4fb0934e14
+Cuando se ejecuta <code>new Child()</code>, la JVM llama primero al constructor de <code>Base</code>. Si ese constructor llama a <code>init()</code>, que está sobrescrito en <code>Child</code>, <code>Child.init()</code> se ejecuta antes que el cuerpo del constructor de <code>Child</code>, cuando aún no se ha asignado ninguno de los campos de Child: sean <code>final</code> o no, siguen con sus valores por defecto (<code>null</code>, 0). Solo las constantes de compilación, que <code>javac</code> incrusta, muestran ya su valor. El resultado es una <code>NullPointerException</code>, o datos erróneos sin ningún aviso, en un campo que en el código fuente parece inicializado. Regla: nunca llames desde un constructor a métodos sobrescribibles (<code>non-final</code>, <code>non-private</code>).
+
+@@ 4fafcb53b6
+Cuando la clase tiene más de 3-4 parámetros, sobre todo si varios son opcionales o del mismo tipo (fáciles de intercambiar sin querer). El Builder aporta parámetros con nombre, valores por defecto y validación en varios pasos en <code>build()</code>. Además permite que el objeto final sea inmutable (todos los campos <code>final</code>) mientras el builder es mutable durante la construcción. <code>@Builder</code> de Lombok elimina el código repetitivo; un record te da el contenedor inmutable, pero no un builder.
+
+@@ 1b3e2dd1fa
+Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-11-30">noviembre de 2026</time>
+
+@@ 6afd580bd7
+Excepciones checked frente a unchecked
+
+@@ 344d5220a9
+Es uno de los grandes debates de Java. La intención original: checked para situaciones recuperables que el llamante debe tratar. En la práctica, la mayoría de los frameworks y librerías modernos (Spring, Hibernate) prefieren unchecked porque las excepciones checked contaminan las firmas de los métodos (cada capa intermedia tiene que declararlas o envolverlas), rompen las lambdas (las interfaces funcionales no declaran excepciones checked) y el argumento de que obligan a tratarlas es débil: los llamantes suelen tragarse las excepciones checked con catch vacíos. <em>Effective Java</em> lo plantea en dos puntos: usa excepciones checked para condiciones recuperables y excepciones de runtime para errores de programación (Item 70), y evita las excepciones checked innecesarias (Item 71).
+
+@@ 063b9591ec
+Un bloque <code>catch</code> vacío (o uno que solo escribe en el log sin relanzar ni corregir nada) absorbe el error en silencio. El sistema entra en un estado desconocido sin rastro de lo ocurrido. Herramientas: SpotBugs (<code>DE_MIGHT_IGNORE</code>), PMD (<code>EmptyCatchBlock</code>) y SonarQube (<code>java:S108</code>, bloques vacíos) lo señalan, y también debería hacerlo la code review. La regla: si capturas una excepción y no puedes tratarla del todo, relánzala (tal cual o envuelta).
+
+@@ cfde9ee47e
+No puedes: los métodos de las interfaces funcionales no declaran excepciones checked, así que el compilador las rechaza. Opciones: (1) envolverla en una unchecked dentro de la lambda, verboso pero explícito; (2) crear un método de utilidad <code>wrap()</code> que convierta cualquier <code>CheckedFunction</code> en <code>Function</code>; (3) usar <code>UncheckedIOException</code> para <code>IOException</code> en concreto, un envoltorio estándar del JDK. <code>@SneakyThrows</code> de Lombok y librerías como Vavr eliminan el código repetitivo, a cambio de que el fallo se vea menos.
+
+@@ b93ab6a973
+Los <strong>generics</strong> te permiten escribir clases, interfaces y métodos que funcionan con <em>cualquier tipo</em> sin perder la seguridad de tipos en compilación. En vez de escribir clases separadas <code>StringBox</code>, <code>IntegerBox</code> y <code>CustomerBox</code>, escribes una sola <code>Box&lt;T&gt;</code> y el compilador comprueba la seguridad de tipos en cada uso.
+
+@@ 705ef9716a
+Declara los parámetros de tipo entre ángulos tras el nombre de la clase. Dentro de la clase, <code>T</code> representa el tipo que aporte cada uso.
+
+@@ 18f4554a79
+Los generics de Java se comprueban en compilación y se implementan mediante <strong>type erasure</strong>: en el código compilado, los parámetros de tipo se sustituyen por sus límites, así que un objeto no conoce sus argumentos de tipo en ejecución. Las declaraciones sí conservan en el fichero de clase las firmas genéricas, que la reflexión puede leer: así es como Spring y Jackson ven un campo <code>List&lt;Customer&gt;</code>. El borrado fue una decisión deliberada para mantener la compatibilidad con el código anterior a Java 5.
+
+@@ 7663df983a
+El compilador comprueba los tipos genéricos y después los borra: en el código compilado, los parámetros de tipo pasan a ser sus límites (<code>Object</code> si no tienen) y se insertan casts donde hacen falta. Las declaraciones conservan metadatos de firma para la reflexión, pero las instancias no llevan argumentos de tipo. Consecuencias: (1) <code>List&lt;String&gt;</code> y <code>List&lt;Integer&gt;</code> son la misma clase en ejecución; (2) no puedes usar <code>instanceof</code> con tipos parametrizados; (3) no puedes crear <code>new T()</code> ni <code>new T[]</code>; (4) no puedes sobrecargar métodos que solo se diferencien en parámetros de tipo genéricos, porque se borran a la misma firma.
+
+@@ 4d14842cc6
+<code>public</code> salvo que se declaren <code>private</code> (Java 9+)
+
+@@ 87b62d10bb
+Se añadieron para poder hacer evolucionar las APIs sin romper las implementaciones existentes. Añadir <code>forEach()</code> a <code>Iterable</code> o <code>stream()</code> a <code>Collection</code> habría roto todas las clases que implementan esas interfaces. Los default methods permiten al JDK añadir métodos nuevos manteniendo la compatibilidad hacia atrás. El problema que crean: si dos interfaces definen el mismo default method, la clase que las implementa tiene que sobrescribirlo para resolver la ambigüedad; si no lo hace, sencillamente no compila. Es la respuesta pragmática de Java al problema del diamante, no una respuesta limpia.
+
+@@ a26b78c523
+¿Cuándo elegirías una clase abstracta en vez de una interfaz?
+
+@@ cc3de97eca
+En la práctica: cuando necesitas (a) estado de instancia compartido por toda la jerarquía, (b) un constructor que haga cumplir invariantes o (c) miembros que no sean públicos (métodos <code>protected</code> de extensión para las subclases). Con los default methods de Java 8+, las interfaces ya pueden compartir comportamiento, así que el viejo motivo «necesito la implementación de un método compartida» ya no vale. En Spring la tendencia va claramente hacia interfaces para todo y composición para compartir código.
+
+@@ 650b3ee949
+ISP (la I de SOLID): no se debe obligar a los clientes a depender de métodos que no usan. Aplicado al diseño de interfaces: mantén las interfaces pequeñas y centradas. Una interfaz <code>Printable</code> y una interfaz <code>Exportable</code> son mejores que una interfaz <code>DocumentOperations</code> que obliga a cada implementación a ofrecer ambas cosas. En la práctica: si te ves escribiendo <code>throw new UnsupportedOperationException()</code> en la implementación de una interfaz, estás incumpliendo ISP: divide la interfaz.
+
+@@ 09496daa33
+(1) <strong>Trabajo limitado por E/S</strong>: las operaciones bloqueantes retienen hilos de <code>ForkJoinPool.commonPool()</code> y dejan sin recursos a otros parallel streams de toda la JVM. Usa un pool dedicado o hilos virtuales. (2) <strong>Pocos datos</strong>: dividir y combinar cuesta más de lo que ahorra; una regla práctica habitual es que el número de elementos por el trabajo de cada elemento debería llegar a las decenas de miles para que el paralelismo compense. (3) <strong>Pipelines sensibles al orden</strong>: <code>limit()</code>, <code>findFirst()</code> o <code>forEachOrdered()</code> tienen que respetar el orden de encuentro, lo que anula buena parte de la mejora de velocidad (<code>forEach()</code> a secas lo ignora). (4) <strong>Estado mutable compartido</strong>: condiciones de carrera. Mide siempre antes de recurrir a <code>parallelStream()</code>.
+
+@@ 2218c3b71b
+Los métodos son además la unidad de <strong>testing</strong>. Puedes escribir un test que llame a <code>applyVat(new BigDecimal("100.00"))</code> y compruebe que el resultado es <code>121.00</code>, con independencia del resto del programa. Eso solo es posible porque la lógica está aislada en un método con una entrada y una salida claras.
+
+@@ f514296c61
+Java es ante todo orientado a objetos: todo método y todo campo pertenece a una clase, incluso en los ficheros fuente compactos de Java 25, donde la clase es implícita. No hay funciones sueltas ni variables globales. Los cuatro principios fundamentales que hacen que la POO funcione (encapsulación, herencia, polimorfismo y abstracción) no son solo conceptos teóricos. Son las reglas de diseño que separan el código de producción mantenible de un código que nadie quiere tocar.
+
+@@ 77e6cd56d0
+La POO organiza el código en torno a <strong>objetos</strong>: entidades que agrupan estado (campos) y comportamiento (métodos). Java es ante todo orientado a objetos: todo método y todo campo pertenece a una clase, y los miembros <code>static</code> cubren lo que no pertenece a ningún objeto concreto.
+
+@@ 5544261112
+Para objetos que transportan datos sin lógica de negocio, un <code>record</code> (Java 16+) te da encapsulación sin esfuerzo: los campos son privados y final, los accesores se generan y el record es superficialmente inmutable (un componente mutable aún puede cambiar):
+
+@@ b53339ae7b
+Las sealed classes restringen qué clases pueden extender o implementar un tipo. Combinadas con pattern matching en switch (Java 21), recuperan el supuesto de mundo cerrado que la POO perdió con las jerarquías de herencia abiertas. Cuando el compilador conoce todos los subtipos posibles, puede verificar que el switch es exhaustivo sin rama <code>default</code>: añade un subtipo y deja de compilar todo switch que no lo trate, mientras que una cadena de <code>instanceof</code> se saltaría el caso sin avisar.
+
+@@ f5311d21af
+Haz explícita la ausencia y corta la NullPointerException de raíz
+
+@@ 31d8311886
+El problema que resuelve: cuando un método devuelve <code>null</code> para indicar «no encontrado», quien llama no tiene forma de saberlo por la firma del método. Nada en el sistema de tipos le recuerda comprobarlo. El resultado es la <code>NullPointerException</code>, uno de los errores de ejecución más comunes de Java, que aparece lejos del código que la causó.
+
+@@ 3f02aa9f3c
+Como <strong>campo</strong>: Optional no es <code>Serializable</code> y JPA no tiene forma de mapearlo, así que rompe todo lo que dependa de cualquiera de las dos cosas (Jackson 3 sí puede serializarlo, lo que resuelve solo el JSON). Guarda campos que admitan null y expón Optional en los getters. Como <strong>parámetro</strong>: obliga a cada llamante a envolver explícitamente los argumentos en un Optional incluso cuando tiene un valor concreto: <code>createCustomer("Bob", Optional.of("555-0100"))</code>. La sobrecarga de métodos o un builder son más limpios. Brian Goetz, arquitecto del lenguaje Java, ha descrito la intención como un mecanismo limitado para los tipos de retorno de métodos de librería que necesitan expresar con claridad «no hay resultado».
+
+@@ 4e7bfbdbf5
+Un Optional con valor es un objeto más en el heap, aunque a menudo el JIT puede eliminar esa asignación al optimizar. En la mayor parte del código de aplicación (métodos de servicio, controladores REST) es despreciable. Importa en las rutas críticas: bucles ajustados sobre millones de elementos o métodos llamados miles de veces por segundo. Soluciones: <code>OptionalInt</code>, <code>OptionalLong</code>, <code>OptionalDouble</code> para primitivos (sin boxing); devolver null internamente y envolver solo en los límites públicos; o usar anotaciones <code>@Nullable</code> + comprobaciones de null en el código realmente crítico para el rendimiento. Mide antes de optimizar.
+
+@@ 2d9345d4e2
+Los <strong>miembros static</strong> existen una sola vez por clase y se preparan cuando la clase se inicializa, en su primer uso real: al crear una instancia, llamar a un método static o leer un campo static que no sea una constante de compilación. Los <strong>campos de instancia</strong> se crean para cada objeto <code>new</code> y viven en el heap dentro del objeto. Entender esta distinción es imprescindible para escribir código Java correcto, thread-safe y testeable.
+
+@@ d8cd093bf6
+Se inicializa la clase
+
+@@ 8762637bab
+En el heap, dentro del objeto <code>Class</code> (HotSpot)
+
+@@ fc6d83521c
+Los miembros static pertenecen a la clase: una sola copia compartida, preparada cuando la clase se inicializa. Los miembros de instancia pertenecen a objetos individuales: cada <code>new</code> crea su propia copia. A los static se accede mediante <code>ClassName.member</code>; a los de instancia, mediante <code>objectRef.member</code>.
+
+@@ 26a929833b
+¿Tiene que ser static <code>main()</code>?
+
+@@ 8272109b98
+Ya no. <code>public static void main(String[] args)</code> permite a la JVM arrancar el programa sin crear ningún objeto, y sigue siendo la forma habitual en las aplicaciones. Desde Java 25, <code>main</code> también puede ser un método de instancia, incluso sin parámetros: el lanzador crea entonces el objeto con un constructor sin argumentos que no sea private y lo llama.
+
+@@ 82dd7b5fdd
+Una clase anidada static privada contiene la instancia singleton. La JVM garantiza que la inicialización de clases es thread-safe y ocurre de forma diferida: solo cuando se accede por primera vez a la clase anidada. Sin coste de <code>synchronized</code> en cada llamada, sin la complejidad del double-checked locking, y funciona correctamente en todas las implementaciones de la JVM. <em>Effective Java</em> presenta este idioma del holder en el Item 83, sobre inicialización diferida; para los singletons, el Item 3 prefiere un enum de un solo elemento, más sencillo aún y que además resuelve la serialización y los ataques por reflexión.
+
+@@ 700d59eec8
+Cuando el método necesita poder <em>mockearse</em> o <em>sobrescribirse</em> en los tests. Los métodos static no se pueden sobrescribir, así que sustituir uno en un test requiere herramientas especiales como <code>mockStatic</code> de Mockito: una señal de problema de diseño cuando el método hace E/S. Si un método «de utilidad» lee de una base de datos, llama a una API externa o accede al sistema de ficheros, conviértelo en un método de instancia de una interfaz inyectable. El test sustituye la implementación real por un mock. static es solo para funciones puras.
+
+@@ 9968a5dfe6
+<strong>Tipos primitivos</strong>: 8 tipos integrados (<code>int</code>, <code>boolean</code>, <code>double</code>…). Guardan el valor en sí. No pueden ser <code>null</code>. Uno local pertenece al marco de pila del método; un campo vive dentro de su objeto, en el heap.
+
+@@ af2fe3eb9d
+<strong>Tipos de referencia</strong>: todo lo demás (clases, arrays, interfaces). Guardan una referencia a un objeto del heap. Pueden ser <code>null</code>.
+
+@@ df45671429
+Una unidad de código UTF-16 (un emoji necesita dos)
+
+@@ 0af10b67cb
+Sin definir con precisión
+
+@@ 6424e49c76
+<code>String</code> es inmutable: cada «modificación» crea un objeto nuevo. Los literales de String se internan en el String Pool (que también forma parte del heap); <code>new String(...)</code> crea siempre un objeto aparte, fuera del pool.
+
+@@ ff08872dc4
+<strong>Usa var</strong> cuando el tipo es evidente por el inicializador: <code>var customers = new ArrayList&lt;Customer&gt;();</code>
+
+@@ 288036592c
+<strong>Evita var</strong> cuando el tipo no es evidente: <code>var result = calculate();</code> — ¿qué tipo es? Dificulta la code review en equipo. El IDE muestra el tipo inferido al pasar el ratón, pero el diff de un pull request no.
+
+@@ 2144eaac2e
+Ampliación (implícita)
+
+@@ fb25c789ac
+<code>int</code> = 4 bytes. <code>Integer</code> = normalmente 16 bytes en el heap (cabecera del objeto + valor) más la referencia que apunta a él, por lo general 4 bytes. Un <code>int[1000]</code> cuesta ~4 KB. Un <code>Integer[1000]</code> de objetos distintos cuesta ~20 KB. Para arrays grandes en código sensible a la memoria (cachés, pipelines de procesamiento), usa arrays de primitivos o librerías como Eclipse Collections, que ofrecen colecciones de primitivos de forma nativa.
+
+@@ cf5b3b605e
+Cuando necesites un contenedor de datos tipado, prefiere un <code>record</code> a una clase con campos. Los records son superficialmente inmutables (sus campos son final), generan <code>equals()</code>, <code>hashCode()</code> y <code>toString()</code> automáticamente y dejan clara la intención.
+
+@@ 96d9c7ec98
+Una variable primitiva contiene el valor en sí; no puede ser null y no tiene métodos. Una variable de referencia contiene una referencia a un objeto del heap; puede ser null y a través de ella llamas a métodos. Asignar un primitivo copia el valor; asignar una referencia copia el puntero, y a partir de ahí ambas variables apuntan al mismo objeto.
+
+@@ 2e2a278006
+El boxing reutiliza instancias de <code>Integer</code> en caché para los valores de -128 a 127 (el límite superior se puede subir con <code>-XX:AutoBoxCacheMax</code>). <code>Integer a = 127; Integer b = 127; a == b</code> es <code>true</code> (la misma instancia en caché). Con 128 y la configuración por defecto es <code>false</code>. Por eso nunca debes usar <code>==</code> para comparar objetos envoltorio: el resultado depende del límite de la caché.
+
+@@ 6c6296adf0
+Usa por defecto <code>long</code> para las claves primarias de base de datos y los IDs numéricos externos: a escala, los IDs <code>int</code> autoincrementales se desbordan en torno a los 2.1 mil millones, y cambiar más tarde el tipo de una clave primaria es una migración penosa. Los IDs de estilo Snowflake son de 64 bits y necesitan un <code>long</code>; un UUID tiene 128 bits y no cabe en uno. El envoltorio <code>Long</code> es el tipo habitual para un <code>@Id</code> generado de JPA, porque <code>null</code> significa «aún sin guardar».
+
+@@ 1595eb2ca4
+<code>String</code> es inmutable, así que cada <code>+=</code> en un bucle crea un <code>String</code> nuevo y copia todo lo acumulado hasta entonces: O(n²) caracteres copiados. Usa <code>StringBuilder</code> en los bucles. Una única expresión como <code>first + " " + last</code> no es problema: desde Java 9, <code>javac</code> deja que el runtime la construya de forma eficiente, y una expresión formada solo por constantes se resuelve en compilación.
+
+@@ 4d0931dd8c
+Solo que la referencia no se puede reasignar; no dice nada sobre el objeto. <code>final List&lt;String&gt; list = new ArrayList&lt;&gt;(); list.add("x");</code> es válido. La inmutabilidad tiene que venir del objeto: un <code>String</code>, una lista creada con <code>List.copyOf()</code> o un record cuyos componentes también sean inmutables. <code>Collections.unmodifiableList()</code> es solo una vista de lectura de una lista que aún puede cambiar.
+
+@@ ebf227c8f0
+Qué es Java: el lenguaje, la plataforma JVM y el bytecode que se escribe una vez y corre en todas partes, y por qué aún mueve tanto backend.
+
+@@ 7d214b982d
+El lenguaje, la plataforma y por qué sigue importando
+
+@@ 694a210ac1
+Publicado en 1995 por Sun Microsystems, Java sigue siendo uno de los lenguajes más usados para backend y software empresarial. Empresas como LinkedIn, Netflix y Uber lo ejecutan en producción, igual que buena parte del sector bancario.
+
+@@ d41ad968a5
+<strong>Compatibilidad hacia atrás</strong>: el código antiguo suele ejecutarse en las JVM nuevas con pocos cambios o ninguno. Lo que sí se rompe, sobre todo APIs eliminadas e interiores del JDK cerrados, suele anunciarse con varias versiones de antelación, y es lo que convierte algunas actualizaciones en trabajo de verdad.
+
+@@ 324dbfa5eb
+Java publica una feature release cada 6 meses, pero solo las versiones <strong>LTS (Long-Term Support)</strong> reciben parches durante años. Las demás también son versiones finales, listas para producción; lo que cambia es la ventana de soporte, que termina cuando sale la siguiente. Desde Java 17 ha llegado una LTS cada dos años.
+
+@@ f32d5a3b17
+Soporte
+
+@@ 2a96632308
+Aún presente en sistemas legacy
+
+@@ d07ece22bd
+HTTP Client y nuevos métodos de String (<code>var</code> llegó en Java 10)
+
+@@ dc0dc2f91b
+Legacy; el Premier Support de Oracle terminó en 2023
+
+@@ a48a150fa2
+Primera LTS con records, sealed classes, patrones con <code>instanceof</code> y text blocks
+
+@@ 16f9a0d149
+Mínimo para Spring Boot 4; el Premier Support de Oracle terminó en septiembre de 2026 y el Extended Support llega hasta 2029
+
+@@ 7affdbdc2d
+Premier Support de Oracle hasta septiembre de 2028
+
+@@ e77aa05d39
+Scoped Values, ficheros fuente compactos, flexible constructor bodies, AOT method profiling, Generational Shenandoah (función de producto)
+
+@@ 60633b15b8
+✅ Premier Support de Oracle hasta septiembre de 2030
+
+@@ a628df0d5a
+<strong>Proyecto nuevo:</strong> la LTS más reciente que admitan tu framework y tus librerías, y no anterior a Java 25.<br> <strong>Proyecto existente en 8 u 11:</strong> planifica la migración a 17 como mínimo y después a una LTS más nueva. <code>jdeprscan</code> y los avisos del compilador listan las APIs obsoletas de las que dependes.<br> <strong>Proyecto existente en 17 o 21:</strong> no es una emergencia, pero consulta las fechas de soporte del proveedor de tu JDK y programa la actualización antes de que se acaben.<br> <strong>Para aprender:</strong> usa la LTS más reciente para aprender la sintaxis moderna (records, var, text blocks, hilos virtuales) desde el primer día. No aprendas con 8 salvo que mantengas código legacy que lo exija.
+
+@@ 313d9135b7
+Feature releases y versiones LTS
+
+@@ 6416e38ffd
+Java 26 (marzo de 2026) y Java 27 (septiembre de 2026) son feature releases: cada una recibe actualizaciones solo hasta que sale su sucesora, y ninguna sustituye a Java 25 como destino a largo plazo. La hoja de ruta de Oracle prevé la siguiente LTS, Java 29, para septiembre de 2027. «La versión más nueva» y «la versión que ejecutar en producción» son preguntas distintas, y confundirlas es un error típico de junior en las entrevistas.
+
+@@ 990b255f5a
+Go arranca en milisegundos de forma nativa; GraalVM native image y las funciones ahead-of-time del JDK reducen la distancia de Java
+
+@@ 2c3f120d6f
+Soporte oficial desde 2017 y «Kotlin-first» desde 2019. Java sigue funcionando, pero las nuevas APIs de Android se dirigen primero a Kotlin.
+
+@@ 28413b7a85
+El stack empresarial estándar
+
+@@ 5cc26078e8
+<strong>Spring Boot 4</strong>: el framework dominante. Autoconfiguración, Tomcat embebido (o Netty en aplicaciones reactivas) y endpoints de Actuator listos para producción. Requiere Java 17 o posterior.
+
+@@ 99ca5a0bcd
+<strong>Spring Data JPA + Hibernate</strong>: la capa ORM. Conoce el problema N+1, las trampas del lazy loading y cuándo bajar a consultas nativas o jOOQ.
+
+@@ 704ed782fe
+<strong>Spring Security + OAuth2/JWT</strong>: la forma habitual de proteger una API de Spring. Conoce la cadena de filtros, no solo las anotaciones.
+
+@@ f3dc63f9a1
+<strong>Apache Kafka</strong>: comunicación asíncrona entre servicios y un requisito frecuente en sistemas orientados a eventos.
+
+@@ 106e319e44
+<strong>Docker + Kubernetes</strong>: las aplicaciones Java corren en contenedores. Saber dimensionar la memoria de la JVM en un contenedor es parte del trabajo.
+
+@@ 0555ed48d8
+<strong>Maven o Gradle</strong>: conoce el que use tu equipo. Maven es declarativo y uniforme; Gradle añade builds incrementales y un DSL de Kotlin con seguridad de tipos.
+
+@@ 34205f0060
+Un hilo de plataforma envuelve un hilo del sistema operativo y reserva su propia pila fuera del heap de Java (normalmente 1 MB de memoria virtual en Linux de 64 bits), así que los servidores de un hilo por petición limitan sus pools, a menudo a unos pocos cientos. Un hilo virtual guarda su pila en el heap, empieza pequeña y se desmonta de su hilo portador mientras está bloqueado en E/S: puedes ejecutar <strong>millones a la vez</strong>, y el código bloqueante vuelve a escalar.
+
+@@ ba9e1f71e0
+Esto elimina el principal motivo de escalabilidad para adoptar programación reactiva (WebFlux/Reactor) en la mayoría de los servicios de petición/respuesta. El código imperativo sigue siendo legible y testeable.
+
+@@ 6b42e851d4
+<strong>La función que acompaña en Java 25:</strong> los Scoped Values (JEP 506, definitivos en 25) comparten datos inmutables con todo el código llamado dentro de un ámbito delimitado, sin pasarlos como parámetro. Para contexto en un solo sentido, como un ID de petición, son más seguros y baratos que <code>ThreadLocal</code>, sobre todo con muchos hilos virtuales. <code>ThreadLocal</code> sigue ahí para el estado mutable por hilo.
+
+@@ 9627d534ed
+La JVM ejecuta bytecode. El JRE es la JVM más las librerías estándar: suficiente para ejecutar un programa. El JDK añade <code>javac</code> y las herramientas de desarrollo. Desde Java 11, Oracle ya no distribuye un JRE aparte: las imágenes de producción usan un JDK, un JRE compilado por algún proveedor, como el de Eclipse Temurin, o un runtime a medida creado con <code>jlink</code>.
+
+@@ 06920d67f4
+<code>==</code> compara valores primitivos; en objetos pregunta si ambas referencias apuntan al mismo objeto. <code>.equals()</code> usa lo que la clase defina como igualdad, y una clase que no lo sobrescriba se comporta como <code>==</code>. Usa <code>.equals()</code> para los Strings y los value objects; <code>==</code> es correcto para primitivos y constantes de enum.
+
+@@ 3e85a6f167
+Las versiones LTS (Long-Term Support), 8, 11, 17, 21 y 25, reciben años de parches de Oracle y de otros proveedores. Cada 6 meses sale una feature release, y las que no son LTS reciben actualizaciones solo hasta la siguiente versión. Tienen calidad de producción, pero la mayoría de los equipos se estandarizan en LTS por la ventana de soporte.
+
+@@ 0e1fe75fdb
+¿Dónde viven en memoria los objetos y los valores primitivos?
+
+@@ b80f608c54
+Los objetos viven en el heap, gestionados por el GC, y eso incluye sus campos primitivos y los elementos de los arrays. Las variables locales de un método (valores primitivos y referencias) pertenecen a su marco en la pila del hilo, aunque el JIT puede mantenerlas en registros o incluso evitar por completo una asignación. Los metadatos de clase viven en Metaspace (memoria nativa, sin límite por defecto), que sustituyó a PermGen en Java 8; una generación intensiva de clases en ejecución (proxies CGLIB, scripts Groovy) puede hacerlo crecer sin límite. No lo confundas con el «Java Memory Model», que define cómo ve cada hilo las escrituras de los demás.
+
+@@ fae936b36b
+G1: generacional, basado en regiones, un buen recolector de propósito general con objetivos de pausa configurables (<code>-XX:MaxGCPauseMillis</code>); es el predeterminado desde Java 9 en máquinas de clase servidor y en todas partes desde Java 27. ZGC (en producción desde Java 15): concurrente, con pausas por debajo del milisegundo sea cual sea el tamaño del heap, y solo generacional desde Java 24. Shenandoah (nacido en Red Hat, no incluido en las builds de Oracle): el mismo objetivo de pausas bajas con otro algoritmo; su modo generacional pasó a ser función de producto en Java 25. Para la mayoría de las APIs REST basta con G1. Con objetivos de latencia estrictos, compara ZGC y Shenandoah con tu carga real en vez de dar por hecho que uno siempre es mejor.
+
+@@ a33d14ce81
+Los hilos virtuales resuelven el cuello de botella de un hilo por petición: un hilo de plataforma bloqueado en E/S mantiene ocupados un hilo del sistema operativo y su pila. Un hilo virtual se desmonta de su portador mientras está bloqueado, lo que hace viable un número muy grande de operaciones bloqueantes concurrentes. NO ayudan en el trabajo limitado por CPU; para el cómputo en paralelo, <code>ForkJoinPool</code> o los parallel streams siguen siendo la herramienta adecuada. También encarecieron el uso intensivo de <code>ThreadLocal</code>; los Scoped Values (JEP 506, definitivos en Java 25) son la alternativa inmutable para pasar contexto por el árbol de llamadas.

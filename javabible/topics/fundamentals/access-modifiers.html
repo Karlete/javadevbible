@@ -82,6 +82,7 @@
             <h1>Access Modifiers</h1>
             <p class="topic-subtitle">Controlling visibility — and why getting it wrong
                 costs you</p>
+            <p class="reviewed-stamp">Checked against Java 25 — <time datetime="2026-11-30">November 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -201,18 +202,17 @@
                         <td>✅</td>
                     </tr>
                 </table>
-                <p><em>* Protected access in a subclass from a different package only works through
-                        inheritance (<code>this</code>/<code>super</code>), not on arbitrary instances of the
-                        parent class.</em></p>
+                <p><em>* From a subclass in a different package, protected access works only through a reference
+                        whose type is that subclass (or one of its subclasses), including <code>this</code> and
+                        <code>super</code> — not through an arbitrary instance of the parent class.</em></p>
 
                 <div class="info-box note">
                     <div class="info-box-title">What can have each modifier</div>
                     <p>Top-level classes: only <code>public</code> or package-private. A private top-level
                         class would be completely unreachable — the compiler rejects it.<br>
                         Nested classes, constructors, methods, fields: all four modifiers.<br>
-                        Interface methods: implicitly <code>public</code> (unless <code>default</code>,
-                        <code>static</code>, or <code>private</code> — private interface methods added
-                        in Java 9).
+                        Interface methods: <code>public</code> unless declared <code>private</code> (private interface methods
+                        arrived in Java 9).
                     </p>
                 </div>
             </section>
@@ -251,7 +251,7 @@
 
                 <h3>package-private (no modifier) — internal implementation</h3>
                 <p>No keyword needed — just omit the modifier. Useful for implementation classes that
-                    belong to a module but shouldn't be part of its public API.</p>
+                    collaborate inside one package and shouldn't be part of its public API.</p>
                 <pre><code><span class="comment">// com/javadevbible/shop/customer/CustomerRepository.java</span>
 <span class="keyword">package</span> com.javadevbible.shop.customer;
 
@@ -268,22 +268,22 @@
                 <div class="info-box tip">
                     <div class="info-box-title">Package structure as an API boundary</div>
                     <pre><code><span class="comment">/*
- *  com.mylib
- *  ├── api/           ← public classes only — this IS your API
- *  │   ├── CustomerService.java   (public)
- *  │   └── Customer.java          (public)
- *  └── internal/      ← package-private classes — implementation detail
- *      ├── CustomerRepository.java   (package-private)
- *      └── CacheManager.java     (package-private)
+ *  com.mylib.customer          ← one package
+ *  ├── CustomerService.java        (public)           ┐ the API
+ *  ├── Customer.java               (public)           ┘
+ *  ├── CustomerRepository.java     (package-private)  ┐ implementation
+ *  └── CustomerCache.java          (package-private)  ┘
  *
- *  Library customers can only see api/. You can refactor internal/ freely.
+ *  Code in other packages sees only the public types. A sub-package such as
+ *  com.mylib.customer.internal is a DIFFERENT package: CustomerService could
+ *  not use package-private classes placed there.
  */</span></code></pre>
                 </div>
 
                 <h3>protected — for inheritance extension points</h3>
                 <p><code>protected</code> means same-package access PLUS subclasses in any package.
-                    The key nuance: subclass access only works via <code>this</code>/<code>super</code>,
-                    not on an arbitrary parent instance.</p>
+                    The key nuance: from another package, a subclass reaches an inherited member only through a
+                    reference of its own type, not through an arbitrary parent instance.</p>
                 <pre><code><span class="comment">// package: com.app.model</span>
 <span class="keyword">public class</span> <span class="class-name">Animal</span> {
     <span class="keyword">protected</span> <span class="class-name">String</span> name;      <span class="comment">// accessible in subclasses</span>
@@ -373,26 +373,26 @@
 
                 <h3>Defensive copies for mutable fields</h3>
                 <pre><code><span class="comment">// ❌ BAD: caller can mutate your internal state</span>
-<span class="keyword">public class</span> <span class="class-name">Team</span> {
-    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">Player</span>&gt; players = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+<span class="keyword">public class</span> <span class="class-name">Order</span> {
+    <span class="keyword">private final</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; items = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
 
-    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Player</span>&gt; <span class="function">getPlayers</span>() { <span class="keyword">return</span> players; }
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; <span class="function">getItems</span>() { <span class="keyword">return</span> items; }
 }
-team.getPlayers().clear();  <span class="comment">// 💥 wipes the team's roster</span>
+order.getItems().clear();  <span class="comment">// 💥 empties the order behind its back</span>
 
-<span class="comment">// ✅ GOOD option 1: unmodifiable view (no copy overhead)</span>
-<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Player</span>&gt; <span class="function">getPlayers</span>() {
-    <span class="keyword">return</span> <span class="class-name">Collections</span>.unmodifiableList(players);
-}
-
-<span class="comment">// ✅ GOOD option 2: defensive copy (caller gets independent list)</span>
-<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Player</span>&gt; <span class="function">getPlayers</span>() {
-    <span class="keyword">return new</span> <span class="class-name">ArrayList</span>&lt;&gt;(players);
+<span class="comment">// ✅ GOOD option 1: unmodifiable view (no copy; still reflects later changes)</span>
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; <span class="function">getItems</span>() {
+    <span class="keyword">return</span> <span class="class-name">Collections</span>.unmodifiableList(items);
 }
 
-<span class="comment">// ✅ MODERN: return immutable copy (Java 10+)</span>
-<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Player</span>&gt; <span class="function">getPlayers</span>() {
-    <span class="keyword">return</span> <span class="class-name">List</span>.copyOf(players);
+<span class="comment">// ✅ GOOD option 2: defensive copy (caller gets an independent, mutable list)</span>
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; <span class="function">getItems</span>() {
+    <span class="keyword">return new</span> <span class="class-name">ArrayList</span>&lt;&gt;(items);
+}
+
+<span class="comment">// ✅ MODERN: unmodifiable copy (Java 10+)</span>
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; <span class="function">getItems</span>() {
+    <span class="keyword">return</span> <span class="class-name">List</span>.copyOf(items);
 }</code></pre>
 
                 <h3>The principle of least privilege — applied</h3>
@@ -467,12 +467,12 @@ team.getPlayers().clear();  <span class="comment">// 💥 wipes the team's roste
 
                 <div class="info-box note">
                     <div class="info-box-title">Reflection and modules</div>
-                    <p>Pre-Java 9, <code>setAccessible(true)</code> could bypass any access modifier —
-                        useful for frameworks (Spring, Hibernate) that need to inject fields or proxy classes.
-                        With modules, this is restricted by default: a module must explicitly
-                        <code>opens</code> a package to allow deep reflection. This is why Spring Boot
-                        and Hibernate require specific <code>--add-opens</code> JVM flags or
-                        <code>opens</code> declarations when used in a modular application.
+                    <p>Without modules (and without a security manager), <code>setAccessible(true)</code> could open
+                        any member — useful for frameworks (Spring, Hibernate) that need to reach private fields.
+                        Between named modules this is closed by default: a module must declare that it
+                        <code>opens</code> a package to allow deep reflection, so a modular application opens its
+                        entity and bean packages to the framework. The JDK's own internals have been strongly
+                        encapsulated since Java 17; <code>--add-opens</code> is the command-line escape hatch.
                     </p>
                 </div>
             </section>
@@ -515,10 +515,11 @@ team.getPlayers().clear();  <span class="comment">// 💥 wipes the team's roste
                     <details class="qa">
                         <summary>What is the protected access nuance that trips people up?</summary>
                         <p>In a subclass from a different package, you can access a protected member only
-                        through <code>this</code> or <code>super</code> — not through an arbitrary reference
-                        to the parent class. Example: inside <code>Dog extends Animal</code>, you can
-                        read <code>this.name</code> but not <code>someOtherAnimal.name</code>, even though
-                        both are <code>Animal</code>. This is the spec — the JLS specifies it explicitly.</p>
+                        through a reference of that subclass type (<code>this</code>, <code>super</code>, or another
+                        instance of it) — not through an arbitrary reference to the parent class. Example: inside
+                        <code>Dog extends Animal</code>, <code>this.name</code> and <code>otherDog.name</code> compile,
+                        but <code>someAnimal.name</code> does not. The Java Language Specification states it
+                        explicitly.</p>
                     </details>
 
                     <details class="qa">
@@ -533,9 +534,10 @@ team.getPlayers().clear();  <span class="comment">// 💥 wipes the team's roste
                         <summary>How does the Java 9 module system change access control?</summary>
                         <p>Modules add a layer above packages: even <code>public</code> classes in unexported
                         packages are inaccessible to other modules. This closed-by-default model is why
-                        <code>setAccessible(true)</code> via reflection is now restricted — a module must
-                        explicitly <code>opens</code> a package for deep reflection. This broke many
-                        frameworks (Spring, Hibernate, Jackson) during the Java 9 migration, requiring
+                        <code>setAccessible(true)</code> across modules is restricted — a module must
+                        explicitly <code>opens</code> a package for deep reflection. Libraries that reached into JDK
+                        internals only got warnings on Java 9 to 15 and broke when encapsulation became the default
+                        in Java 16 and mandatory in 17, which is why many applications added
                         <code>--add-opens</code> flags as a temporary bridge.</p>
                     </details>
 

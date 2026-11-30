@@ -77,6 +77,7 @@
             </nav>
             <h1>Gestión de excepciones</h1>
             <p class="topic-subtitle">La jerarquía de excepciones, checked frente a unchecked, y cómo gestionar bien los errores</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-11-30">noviembre de 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Volver al índice</a>
         </div>
     </header>
@@ -142,7 +143,7 @@
     <span class="comment">// decide: fix it, log it, re-throw it, show a message to the user...</span>
 }</code></pre>
 
-                <h3>Excepciones de ejecución frente a excepciones de compilación</h3>
+                <h3>Excepciones checked frente a unchecked</h3>
                 <p>Java distingue dos tipos:</p>
                 <ul>
                     <li><strong>Excepciones checked</strong>: el compilador sabe que esta operación puede fallar y te <em>obliga</em> a ocuparte de ello. Tienes que capturarla o declararla con <code>throws</code> en la firma del método. Ejemplos: leer un fichero (<code>IOException</code>), consultar una base de datos (<code>SQLException</code>). La idea: son fallos externos <em>recuperables</em> de los que quien llama debe ser consciente.</li>
@@ -252,7 +253,7 @@
 
 } <span class="keyword">finally</span> {
     <span class="comment">// ALWAYS runs — with or without exception, even with return in try/catch</span>
-    <span class="comment">// Only exception: System.exit() or JVM crash</span>
+    <span class="comment">// Only skipped if the JVM stops first: System.exit(), a crash, or a daemon thread at shutdown</span>
     cleanup();
 }</code></pre>
 
@@ -583,7 +584,8 @@ e.getCause();           <span class="comment">// direct cause</span>
     })
     .toList();
 
-<span class="comment">// Option 2: extract to a helper that wraps (reusable)</span>
+<span class="comment">// Option 2: extract to a helper that wraps (reusable). CheckedFunction is your own:
+// interface CheckedFunction&lt;T, R&gt; { R apply(T t) throws Exception; }</span>
 <span class="keyword">private static</span> &lt;<span class="class-name">T</span>, <span class="class-name">R</span>&gt; <span class="class-name">Function</span>&lt;<span class="class-name">T</span>, <span class="class-name">R</span>&gt; <span class="function">wrap</span>(<span class="class-name">CheckedFunction</span>&lt;<span class="class-name">T</span>, <span class="class-name">R</span>&gt; fn) {
     <span class="keyword">return</span> t -&gt; {
         <span class="keyword">try</span> { <span class="keyword">return</span> fn.apply(t); }
@@ -592,7 +594,7 @@ e.getCause();           <span class="comment">// direct cause</span>
 }
 <span class="comment">// Usage: paths.stream().map(wrap(Files::readString)).toList();</span>
 
-<span class="comment">// Option 3 (Java 21+): use vavr or Result types for functional error handling</span></code></pre>
+<span class="comment">// Option 3: return the failure as a value, with a sealed Result type or a library like Vavr</span></code></pre>
 
                 <h3>Excepciones suprimidas en try-with-resources</h3>
                 <pre><code><span class="comment">// If both the try body AND close() throw, close()'s exception is "suppressed"
@@ -617,7 +619,10 @@ e.getCause();           <span class="comment">// direct cause</span>
                 <pre><code><span class="comment">// Instead of try-catch in every controller, centralise with @RestControllerAdvice.
 // ProblemDetail (RFC 9457) is the standard error body: no hand-rolled ErrorResponse.</span>
 <span class="annotation">@RestControllerAdvice</span>
-<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span> {
+<span class="comment">// The base class keeps Spring MVC's own errors (404, 405, validation…) with their
+// correct status; without it the Exception.class handler below turns them into 500s</span>
+<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span>
+        <span class="keyword">extends</span> <span class="class-name">ResponseEntityExceptionHandler</span> {
 
     <span class="annotation">@ExceptionHandler</span>(<span class="class-name">InsufficientStockException</span>.<span class="keyword">class</span>)
     <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handle</span>(<span class="class-name">InsufficientStockException</span> e) {
@@ -672,12 +677,12 @@ e.getCause();           <span class="comment">// direct cause</span>
 
                     <details class="qa">
                         <summary>¿Deberías usar excepciones checked o unchecked para los errores de dominio?</summary>
-                        <p>Es uno de los grandes debates de Java. La intención original: checked para situaciones recuperables que quien llama debe gestionar. En la práctica, la mayoría de los frameworks y librerías modernos (Spring, Hibernate, JUnit) prefieren unchecked porque las checked contaminan las pilas de llamadas (cada capa intermedia tiene que declararlas o envolverlas), rompen las lambdas (las interfaces funcionales no declaran excepciones checked) y el argumento de que imponen un contrato es débil: quien llama a menudo se las traga con un catch vacío. Effective Java, Item 71: "use unchecked exceptions for programming errors; consider checked for recoverable conditions only when the caller can reasonably be expected to handle them."</p>
+                        <p>Es uno de los grandes debates de Java. La intención original: checked para situaciones recuperables que el llamante debe tratar. En la práctica, la mayoría de los frameworks y librerías modernos (Spring, Hibernate) prefieren unchecked porque las excepciones checked contaminan las firmas de los métodos (cada capa intermedia tiene que declararlas o envolverlas), rompen las lambdas (las interfaces funcionales no declaran excepciones checked) y el argumento de que obligan a tratarlas es débil: los llamantes suelen tragarse las excepciones checked con catch vacíos. <em>Effective Java</em> lo plantea en dos puntos: usa excepciones checked para condiciones recuperables y excepciones de runtime para errores de programación (Item 70), y evita las excepciones checked innecesarias (Item 71).</p>
                     </details>
 
                     <details class="qa">
                         <summary>¿Por qué es peligroso tragarse excepciones y cómo se detecta?</summary>
-                        <p>Un bloque <code>catch</code> vacío (o uno que solo registra en el log sin relanzar ni corregir nada) absorbe el error en silencio. El sistema queda en un estado desconocido sin rastro de lo que pasó. Herramientas: SpotBugs / PMD marcan los catch vacíos; reglas de SonarQube DE_MIGHT_IGNORE y REC_CATCH_EXCEPTION; code review. La regla: si capturas una excepción y no puedes gestionarla del todo, relánzala (tal cual o envuelta).</p>
+                        <p>Un bloque <code>catch</code> vacío (o uno que solo escribe en el log sin relanzar ni corregir nada) absorbe el error en silencio. El sistema entra en un estado desconocido sin rastro de lo ocurrido. Herramientas: SpotBugs (<code>DE_MIGHT_IGNORE</code>), PMD (<code>EmptyCatchBlock</code>) y SonarQube (<code>java:S108</code>, bloques vacíos) lo señalan, y también debería hacerlo la code review. La regla: si capturas una excepción y no puedes tratarla del todo, relánzala (tal cual o envuelta).</p>
                     </details>
 
                     <details class="qa">
@@ -687,7 +692,7 @@ e.getCause();           <span class="comment">// direct cause</span>
 
                     <details class="qa">
                         <summary>¿Cómo gestionas las excepciones checked en expresiones lambda?</summary>
-                        <p>No puedes: los métodos de las interfaces funcionales no declaran excepciones checked, así que el compilador las rechaza. Opciones: (1) envolverlas en una unchecked dentro de la lambda, verboso pero explícito; (2) crear un método de utilidad <code>wrap()</code> que convierta cualquier <code>CheckedFunction</code> en <code>Function</code>; (3) usar <code>UncheckedIOException</code> en el caso concreto de <code>IOException</code>: es un envoltorio estándar del JDK. Librerías como Vavr y <code>@SneakyThrows</code> de Lombok ofrecen soluciones más elegantes.</p>
+                        <p>No puedes: los métodos de las interfaces funcionales no declaran excepciones checked, así que el compilador las rechaza. Opciones: (1) envolverla en una unchecked dentro de la lambda, verboso pero explícito; (2) crear un método de utilidad <code>wrap()</code> que convierta cualquier <code>CheckedFunction</code> en <code>Function</code>; (3) usar <code>UncheckedIOException</code> para <code>IOException</code> en concreto, un envoltorio estándar del JDK. <code>@SneakyThrows</code> de Lombok y librerías como Vavr eliminan el código repetitivo, a cambio de que el fallo se vea menos.</p>
                     </details>
                 </div>
             </section>

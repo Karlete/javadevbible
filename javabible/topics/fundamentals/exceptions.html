@@ -79,6 +79,7 @@
             </nav>
             <h1>Exception Handling</h1>
             <p class="topic-subtitle">The exception hierarchy, checked vs unchecked, and how to handle errors correctly</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-11-30">November 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -155,7 +156,7 @@
     <span class="comment">// decide: fix it, log it, re-throw it, show a message to the user...</span>
 }</code></pre>
 
-                <h3>Runtime exceptions vs compile-time exceptions</h3>
+                <h3>Checked vs unchecked exceptions</h3>
                 <p>Java distinguishes two kinds:</p>
                 <ul>
                     <li><strong>Checked exceptions</strong> — the compiler knows this operation can
@@ -280,7 +281,7 @@
 
 } <span class="keyword">finally</span> {
     <span class="comment">// ALWAYS runs — with or without exception, even with return in try/catch</span>
-    <span class="comment">// Only exception: System.exit() or JVM crash</span>
+    <span class="comment">// Only skipped if the JVM stops first: System.exit(), a crash, or a daemon thread at shutdown</span>
     cleanup();
 }</code></pre>
 
@@ -618,7 +619,8 @@ e.getCause();           <span class="comment">// direct cause</span>
     })
     .toList();
 
-<span class="comment">// Option 2: extract to a helper that wraps (reusable)</span>
+<span class="comment">// Option 2: extract to a helper that wraps (reusable). CheckedFunction is your own:
+// interface CheckedFunction&lt;T, R&gt; { R apply(T t) throws Exception; }</span>
 <span class="keyword">private static</span> &lt;<span class="class-name">T</span>, <span class="class-name">R</span>&gt; <span class="class-name">Function</span>&lt;<span class="class-name">T</span>, <span class="class-name">R</span>&gt; <span class="function">wrap</span>(<span class="class-name">CheckedFunction</span>&lt;<span class="class-name">T</span>, <span class="class-name">R</span>&gt; fn) {
     <span class="keyword">return</span> t -&gt; {
         <span class="keyword">try</span> { <span class="keyword">return</span> fn.apply(t); }
@@ -627,7 +629,7 @@ e.getCause();           <span class="comment">// direct cause</span>
 }
 <span class="comment">// Usage: paths.stream().map(wrap(Files::readString)).toList();</span>
 
-<span class="comment">// Option 3 (Java 21+): use vavr or Result types for functional error handling</span></code></pre>
+<span class="comment">// Option 3: return the failure as a value, with a sealed Result type or a library like Vavr</span></code></pre>
 
                 <h3>Suppressed exceptions in try-with-resources</h3>
                 <pre><code><span class="comment">// If both the try body AND close() throw, close()'s exception is "suppressed"
@@ -652,7 +654,10 @@ e.getCause();           <span class="comment">// direct cause</span>
                 <pre><code><span class="comment">// Instead of try-catch in every controller, centralise with @RestControllerAdvice.
 // ProblemDetail (RFC 9457) is the standard error body: no hand-rolled ErrorResponse.</span>
 <span class="annotation">@RestControllerAdvice</span>
-<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span> {
+<span class="comment">// The base class keeps Spring MVC's own errors (404, 405, validation…) with their
+// correct status; without it the Exception.class handler below turns them into 500s</span>
+<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span>
+        <span class="keyword">extends</span> <span class="class-name">ResponseEntityExceptionHandler</span> {
 
     <span class="annotation">@ExceptionHandler</span>(<span class="class-name">InsufficientStockException</span>.<span class="keyword">class</span>)
     <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handle</span>(<span class="class-name">InsufficientStockException</span> e) {
@@ -720,21 +725,22 @@ e.getCause();           <span class="comment">// direct cause</span>
                         <summary>Should you use checked or unchecked exceptions for domain errors?</summary>
                         <p>This is one of Java's great debates. The original intent: checked for recoverable
                     situations the caller must handle. In practice, most modern frameworks and libraries
-                    (Spring, Hibernate, JUnit) prefer unchecked because checked exceptions pollute
-                    call stacks (every intermediate layer must declare or wrap them), break lambdas
+                    (Spring, Hibernate) prefer unchecked because checked exceptions pollute
+                    method signatures (every intermediate layer must declare or wrap them), break lambdas
                     (functional interfaces don't declare checked exceptions), and the contract
                     enforcement argument is weak — callers often swallow checked exceptions with empty
-                    catches. Effective Java Item 71: "use unchecked exceptions for programming errors;
-                    consider checked for recoverable conditions only when the caller can reasonably
-                    be expected to handle them."</p>
+                    catches. <em>Effective Java</em> frames it in two items: use checked exceptions for recoverable
+                    conditions and runtime exceptions for programming errors (Item 70), and avoid unnecessary checked
+                    exceptions (Item 71).</p>
                     </details>
 
                     <details class="qa">
                         <summary>Why is exception swallowing dangerous and how do you detect it?</summary>
                         <p>An empty <code>catch</code> block (or one that only logs without re-throwing or
                     taking corrective action) silently absorbs the error. The system enters an unknown
-                    state with no trace of what happened. Tools: SpotBugs / PMD flag empty catches;
-                    SonarQube rules DE_MIGHT_IGNORE and REC_CATCH_EXCEPTION; code review. The rule:
+                    state with no trace of what happened. Tools: SpotBugs (<code>DE_MIGHT_IGNORE</code>), PMD
+                    (<code>EmptyCatchBlock</code>) and SonarQube (<code>java:S108</code>, empty blocks) flag it, and so
+                    should code review. The rule:
                     if you catch an exception and can't fully handle it, re-throw it (as-is, or wrapped).</p>
                     </details>
 
@@ -755,8 +761,8 @@ e.getCause();           <span class="comment">// direct cause</span>
                     verbose but explicit; (2) create a utility <code>wrap()</code> method that converts
                     any <code>CheckedFunction</code> to <code>Function</code>; (3) use
                     <code>UncheckedIOException</code> for <code>IOException</code> specifically —
-                    it's a standard JDK wrapper. Libraries like Vavr and Lombok's
-                    <code>@SneakyThrows</code> provide more elegant solutions.</p>
+                    it's a standard JDK wrapper. Lombok's <code>@SneakyThrows</code> and libraries such as Vavr remove
+                    the boilerplate, at the price of making the failure less visible.</p>
                     </details>
                 </div>
             </section>

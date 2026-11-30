@@ -76,7 +76,8 @@
                 <a href="../../index.html">Inicio</a> / <a href="../../index.html#fundamentals">Fundamentos de Java</a> / La clase Optional
             </nav>
             <h1>La clase Optional</h1>
-            <p class="topic-subtitle">Haz explícita la ausencia: elimina NullPointerException desde el diseño</p>
+            <p class="topic-subtitle">Haz explícita la ausencia y corta la NullPointerException de raíz</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-11-30">noviembre de 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Volver al índice</a>
         </div>
     </header>
@@ -103,7 +104,7 @@
                 <h2>¿Qué es Optional y por qué existe?</h2>
                 <p><code>java.util.Optional&lt;T&gt;</code>, introducido en <strong>Java 8</strong>, es un contenedor que o bien tiene un valor o bien está vacío. Su propósito no es sustituir todos los campos que admiten null en Java: está diseñado específicamente como <strong>tipo de retorno</strong> para que la posibilidad de ausencia sea explícita en el contrato de un método.</p>
 
-                <p>El problema que resuelve: cuando un método devuelve <code>null</code> para indicar «no encontrado», quien llama no tiene forma de saberlo a partir de la firma del método. Nada en el sistema de tipos le recuerda que lo compruebe. El resultado es <code>NullPointerException</code>, el error de ejecución más común en Java, que aparece lejos del código que lo causó.</p>
+                <p>El problema que resuelve: cuando un método devuelve <code>null</code> para indicar «no encontrado», quien llama no tiene forma de saberlo por la firma del método. Nada en el sistema de tipos le recuerda comprobarlo. El resultado es la <code>NullPointerException</code>, uno de los errores de ejecución más comunes de Java, que aparece lejos del código que la causó.</p>
 
                 <pre><code><span class="comment">// ❌ null return: absence invisible in the signature, NPE risk</span>
 <span class="keyword">public</span> <span class="class-name">Customer</span> <span class="function">findById</span>(<span class="keyword">long</span> id) {
@@ -120,7 +121,7 @@ customer.getEmail();  <span class="comment">// 💥 NullPointerException if cust
 
 findById(<span class="number">123</span>)
     .map(<span class="class-name">Customer</span>::getEmail)
-    .ifPresent(emailService::sendWelcome);  <span class="comment">// safe — no NPE possible</span></code></pre>
+    .ifPresent(emailService::sendWelcome);  <span class="comment">// a missing customer can't cause an NPE here</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">Lo que Optional NO es</div>
@@ -284,11 +285,11 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
             .orElse(<span class="string">"Anonymous"</span>);
     }
 
-    <span class="comment">// Conditional action — only act if found AND has email</span>
-    <span class="keyword">public void</span> <span class="function">sendWelcome</span>(<span class="class-name">Long</span> id) {
+    <span class="comment">// Conditional action — only act if found AND has a phone number</span>
+    <span class="keyword">public void</span> <span class="function">textWelcome</span>(<span class="class-name">Long</span> id) {
         repo.findById(id)
-            .flatMap(<span class="class-name">Customer</span>::getEmail)
-            .ifPresent(emailService::sendWelcome);
+            .flatMap(<span class="class-name">Customer</span>::getPhone)   <span class="comment">// getPhone returns Optional&lt;String&gt;</span>
+            .ifPresent(smsService::sendWelcome);
     }
 }</code></pre>
 
@@ -330,7 +331,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Optional como campo: rompe la serialización</div>
-                    <pre><code><span class="comment">// ❌ Optional is not Serializable — breaks JPA, Jackson, caching</span>
+                    <pre><code><span class="comment">// ❌ Optional is not Serializable, and JPA cannot map it</span>
 <span class="keyword">public class</span> <span class="class-name">Customer</span> {
     <span class="keyword">private</span> <span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt; middleName;  <span class="comment">// never do this</span>
 }
@@ -371,10 +372,10 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
                 <div class="info-box warning">
                     <div class="info-box-title">Optional anidado: usa flatMap</div>
                     <pre><code><span class="comment">// ❌ Optional&lt;Optional&lt;String&gt;&gt; — always wrong</span>
-<span class="class-name">Optional</span>&lt;<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt;&gt; nested = customer.map(<span class="class-name">Customer</span>::getEmail);  <span class="comment">// getEmail returns Optional</span>
+<span class="class-name">Optional</span>&lt;<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt;&gt; nested = customer.map(<span class="class-name">Customer</span>::getPhone);  <span class="comment">// getPhone returns Optional</span>
 
 <span class="comment">// ✅ flatMap flattens the nesting</span>
-<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt; email = customer.flatMap(<span class="class-name">Customer</span>::getEmail);</code></pre>
+<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt; phone = customer.flatMap(<span class="class-name">Customer</span>::getPhone);</code></pre>
                 </div>
             </section>
 
@@ -388,12 +389,11 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
                 <pre><code><span class="comment">// Optional wraps a value in an object on the heap.
 // In hot paths (tight loops, high-throughput processing) this matters.
 
-// ❌ Optional in a loop over millions of elements: millions of allocations</span>
-<span class="keyword">long</span> count = items.stream()
+// ❌ An Optional for each of millions of elements, created only to be unwrapped</span>
+<span class="keyword">long</span> priced = items.stream()
     .map(item -&gt; findPrice(item))  <span class="comment">// findPrice returns Optional&lt;BigDecimal&gt;</span>
     .filter(<span class="class-name">Optional</span>::isPresent)
-    .mapToLong(opt -&gt; opt.get().longValue())
-    .sum();
+    .count();
 
 <span class="comment">// ✅ For primitives: OptionalInt/Long/Double — no boxing overhead</span>
 <span class="class-name">OptionalInt</span>  optInt    = <span class="class-name">OptionalInt</span>.of(<span class="number">42</span>);
@@ -408,10 +408,10 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
                 <pre><code><span class="comment">// Spring Data automatically generates Optional-returning methods</span>
 <span class="keyword">public interface</span> <span class="class-name">CustomerRepository</span> <span class="keyword">extends</span> <span class="class-name">JpaRepository</span>&lt;<span class="class-name">Customer</span>, <span class="class-name">Long</span>&gt; {
     <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByEmail</span>(<span class="class-name">String</span> email);
-    <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByUsernameAndActive</span>(<span class="class-name">String</span> username, <span class="keyword">boolean</span> active);
+    <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByEmailAndActive</span>(<span class="class-name">String</span> email, <span class="keyword">boolean</span> active);
 }
 
-<span class="comment">// JpaRepository.findById() returns Optional&lt;T&gt; — idiomatic since Spring 5</span>
+<span class="comment">// JpaRepository.findById() returns Optional&lt;T&gt; — since Spring Data 2.0</span>
 <span class="class-name">Customer</span> customer = customerRepository.findById(id)
     .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">ResponseStatusException</span>(
         <span class="class-name">HttpStatus</span>.NOT_FOUND, <span class="string">"Customer "</span> + id + <span class="string">" not found"</span>));</code></pre>
@@ -435,7 +435,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 <span class="comment">// Service — translates Optional to exception based on business rule</span>
 <span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">getOrderForShipping</span>(<span class="keyword">long</span> id) {
     <span class="keyword">return</span> orderRepo.findById(id)
-        .filter(o -&gt; o.getStatus() == <span class="class-name">PENDING</span>)
+        .filter(o -&gt; o.getStatus() == <span class="class-name">OrderStatus</span>.PAID)  <span class="comment">// only a paid order ships</span>
         .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">OrderNotShippableException</span>(id));
 }</code></pre>
             </section>
@@ -475,7 +475,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 
                     <details class="qa">
                         <summary>¿Por qué no se debería usar Optional como campo o como parámetro de método?</summary>
-                        <p>Como <strong>campo</strong>: Optional no es <code>Serializable</code>, lo que rompe la serialización de entidades JPA, el mapeo JSON de Jackson, los frameworks de caché y RMI. Guarda campos que admitan null y expón Optional solo en los getters. Como <strong>parámetro</strong>: obliga a todo el que llama a envolver explícitamente los argumentos en Optional aunque tenga un valor concreto: <code>createCustomer("Bob", Optional.of("email"))</code>. La sobrecarga de métodos o un builder son más limpios. Brian Goetz (arquitecto del lenguaje Java) ha declarado que Optional se diseñó exclusivamente como tipo de retorno.</p>
+                        <p>Como <strong>campo</strong>: Optional no es <code>Serializable</code> y JPA no tiene forma de mapearlo, así que rompe todo lo que dependa de cualquiera de las dos cosas (Jackson 3 sí puede serializarlo, lo que resuelve solo el JSON). Guarda campos que admitan null y expón Optional en los getters. Como <strong>parámetro</strong>: obliga a cada llamante a envolver explícitamente los argumentos en un Optional incluso cuando tiene un valor concreto: <code>createCustomer("Bob", Optional.of("555-0100"))</code>. La sobrecarga de métodos o un builder son más limpios. Brian Goetz, arquitecto del lenguaje Java, ha descrito la intención como un mecanismo limitado para los tipos de retorno de métodos de librería que necesitan expresar con claridad «no hay resultado».</p>
                     </details>
 
                     <details class="qa">
@@ -485,7 +485,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 
                     <details class="qa">
                         <summary>¿Qué coste de rendimiento tiene Optional y cuándo importa?</summary>
-                        <p>Optional reserva un objeto envoltorio en el heap en cada llamada. En la mayor parte del código de una aplicación (métodos de servicio, controllers REST) es despreciable. Importa en las rutas críticas: bucles ajustados sobre millones de elementos o métodos llamados miles de veces por segundo. Soluciones: <code>OptionalInt</code>, <code>OptionalLong</code> y <code>OptionalDouble</code> para primitivos (sin boxing); devolver null internamente y envolver solo en las fronteras públicas; o usar anotaciones <code>@Nullable</code> + comprobaciones de null en código de rendimiento realmente crítico. Haz profiling antes de optimizar.</p>
+                        <p>Un Optional con valor es un objeto más en el heap, aunque a menudo el JIT puede eliminar esa asignación al optimizar. En la mayor parte del código de aplicación (métodos de servicio, controladores REST) es despreciable. Importa en las rutas críticas: bucles ajustados sobre millones de elementos o métodos llamados miles de veces por segundo. Soluciones: <code>OptionalInt</code>, <code>OptionalLong</code>, <code>OptionalDouble</code> para primitivos (sin boxing); devolver null internamente y envolver solo en los límites públicos; o usar anotaciones <code>@Nullable</code> + comprobaciones de null en el código realmente crítico para el rendimiento. Mide antes de optimizar.</p>
                     </details>
 
                     <details class="qa">

@@ -78,7 +78,8 @@
                 Optional Class
             </nav>
             <h1>Optional Class</h1>
-            <p class="topic-subtitle">Make absence explicit — eliminate NullPointerException by design</p>
+            <p class="topic-subtitle">Make absence explicit — and stop NullPointerException at the source</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-11-30">November 2026</time></p>
             <a href="../../index.html#fundamentals" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -112,7 +113,7 @@
                 <p>The problem it solves: when a method returns <code>null</code> to signal
                     "not found", the caller has no way of knowing this from the method signature.
                     Nothing in the type system reminds them to check. The result is
-                    <code>NullPointerException</code> — Java's most common runtime error —
+                    <code>NullPointerException</code> — one of Java's most common runtime errors —
                     appearing far from the code that caused it.</p>
 
                 <pre><code><span class="comment">// ❌ null return: absence invisible in the signature, NPE risk</span>
@@ -130,7 +131,7 @@ customer.getEmail();  <span class="comment">// 💥 NullPointerException if cust
 
 findById(<span class="number">123</span>)
     .map(<span class="class-name">Customer</span>::getEmail)
-    .ifPresent(emailService::sendWelcome);  <span class="comment">// safe — no NPE possible</span></code></pre>
+    .ifPresent(emailService::sendWelcome);  <span class="comment">// a missing customer can't cause an NPE here</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">What Optional is NOT</div>
@@ -302,11 +303,11 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
             .orElse(<span class="string">"Anonymous"</span>);
     }
 
-    <span class="comment">// Conditional action — only act if found AND has email</span>
-    <span class="keyword">public void</span> <span class="function">sendWelcome</span>(<span class="class-name">Long</span> id) {
+    <span class="comment">// Conditional action — only act if found AND has a phone number</span>
+    <span class="keyword">public void</span> <span class="function">textWelcome</span>(<span class="class-name">Long</span> id) {
         repo.findById(id)
-            .flatMap(<span class="class-name">Customer</span>::getEmail)
-            .ifPresent(emailService::sendWelcome);
+            .flatMap(<span class="class-name">Customer</span>::getPhone)   <span class="comment">// getPhone returns Optional&lt;String&gt;</span>
+            .ifPresent(smsService::sendWelcome);
     }
 }</code></pre>
 
@@ -348,7 +349,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Optional as a field — breaks Serialization</div>
-                    <pre><code><span class="comment">// ❌ Optional is not Serializable — breaks JPA, Jackson, caching</span>
+                    <pre><code><span class="comment">// ❌ Optional is not Serializable, and JPA cannot map it</span>
 <span class="keyword">public class</span> <span class="class-name">Customer</span> {
     <span class="keyword">private</span> <span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt; middleName;  <span class="comment">// never do this</span>
 }
@@ -389,10 +390,10 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
                 <div class="info-box warning">
                     <div class="info-box-title">Nested Optional — use flatMap</div>
                     <pre><code><span class="comment">// ❌ Optional&lt;Optional&lt;String&gt;&gt; — always wrong</span>
-<span class="class-name">Optional</span>&lt;<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt;&gt; nested = customer.map(<span class="class-name">Customer</span>::getEmail);  <span class="comment">// getEmail returns Optional</span>
+<span class="class-name">Optional</span>&lt;<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt;&gt; nested = customer.map(<span class="class-name">Customer</span>::getPhone);  <span class="comment">// getPhone returns Optional</span>
 
 <span class="comment">// ✅ flatMap flattens the nesting</span>
-<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt; email = customer.flatMap(<span class="class-name">Customer</span>::getEmail);</code></pre>
+<span class="class-name">Optional</span>&lt;<span class="class-name">String</span>&gt; phone = customer.flatMap(<span class="class-name">Customer</span>::getPhone);</code></pre>
                 </div>
             </section>
 
@@ -406,12 +407,11 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
                 <pre><code><span class="comment">// Optional wraps a value in an object on the heap.
 // In hot paths (tight loops, high-throughput processing) this matters.
 
-// ❌ Optional in a loop over millions of elements: millions of allocations</span>
-<span class="keyword">long</span> count = items.stream()
+// ❌ An Optional for each of millions of elements, created only to be unwrapped</span>
+<span class="keyword">long</span> priced = items.stream()
     .map(item -&gt; findPrice(item))  <span class="comment">// findPrice returns Optional&lt;BigDecimal&gt;</span>
     .filter(<span class="class-name">Optional</span>::isPresent)
-    .mapToLong(opt -&gt; opt.get().longValue())
-    .sum();
+    .count();
 
 <span class="comment">// ✅ For primitives: OptionalInt/Long/Double — no boxing overhead</span>
 <span class="class-name">OptionalInt</span>  optInt    = <span class="class-name">OptionalInt</span>.of(<span class="number">42</span>);
@@ -426,10 +426,10 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
                 <pre><code><span class="comment">// Spring Data automatically generates Optional-returning methods</span>
 <span class="keyword">public interface</span> <span class="class-name">CustomerRepository</span> <span class="keyword">extends</span> <span class="class-name">JpaRepository</span>&lt;<span class="class-name">Customer</span>, <span class="class-name">Long</span>&gt; {
     <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByEmail</span>(<span class="class-name">String</span> email);
-    <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByUsernameAndActive</span>(<span class="class-name">String</span> username, <span class="keyword">boolean</span> active);
+    <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByEmailAndActive</span>(<span class="class-name">String</span> email, <span class="keyword">boolean</span> active);
 }
 
-<span class="comment">// JpaRepository.findById() returns Optional&lt;T&gt; — idiomatic since Spring 5</span>
+<span class="comment">// JpaRepository.findById() returns Optional&lt;T&gt; — since Spring Data 2.0</span>
 <span class="class-name">Customer</span> customer = customerRepository.findById(id)
     .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">ResponseStatusException</span>(
         <span class="class-name">HttpStatus</span>.NOT_FOUND, <span class="string">"Customer "</span> + id + <span class="string">" not found"</span>));</code></pre>
@@ -453,7 +453,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 <span class="comment">// Service — translates Optional to exception based on business rule</span>
 <span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">getOrderForShipping</span>(<span class="keyword">long</span> id) {
     <span class="keyword">return</span> orderRepo.findById(id)
-        .filter(o -&gt; o.getStatus() == <span class="class-name">PENDING</span>)
+        .filter(o -&gt; o.getStatus() == <span class="class-name">OrderStatus</span>.PAID)  <span class="comment">// only a paid order ships</span>
         .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">OrderNotShippableException</span>(id));
 }</code></pre>
             </section>
@@ -508,14 +508,14 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 
                     <details class="qa">
                         <summary>Why shouldn't Optional be used as a field or method parameter?</summary>
-                        <p>As a <strong>field</strong>: Optional is not <code>Serializable</code>, which
-                    breaks JPA entity serialization, Jackson JSON mapping, caching frameworks,
-                    and RMI. Store nullable fields, expose Optional only in getters. As a
+                        <p>As a <strong>field</strong>: Optional is not <code>Serializable</code> and JPA has no mapping
+                    for it, so it breaks anything that relies on either (Jackson 3 can serialise it, which solves only
+                    JSON). Store nullable fields and expose Optional in getters. As a
                     <strong>parameter</strong>: it forces every caller to explicitly wrap arguments
                     in Optional even when they have a concrete value — <code>createCustomer("Bob",
-                    Optional.of("email"))</code>. Method overloading or a builder are cleaner.
-                    Brian Goetz (Java language architect) has stated Optional was designed
-                    exclusively as a return type.</p>
+                    Optional.of("555-0100"))</code>. Method overloading or a builder are cleaner.
+                    Brian Goetz, Java's language architect, has described the intent as a limited mechanism for library
+                    method return types that need a clear way to say "no result".</p>
                     </details>
 
                     <details class="qa">
@@ -531,7 +531,7 @@ opt.ifPresent(<span class="keyword">this</span>::process);</code></pre>
 
                     <details class="qa">
                         <summary>What is the performance cost of Optional and when does it matter?</summary>
-                        <p>Optional allocates a wrapper object on the heap for every call. In most
+                        <p>A present Optional is an extra object on the heap, although the JIT can often optimise it away. In most
                     application code (service methods, REST controllers) this is negligible.
                     It matters in hot paths: tight loops over millions of elements, or methods
                     called thousands of times per second. Solutions: <code>OptionalInt</code>,
