@@ -67,6 +67,15 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | Code review comment | Comentario de code review |
 | Home / Back to Index / About | Inicio / Volver al índice / Acerca de |
 | Fix 1: … (como título de solución) | Solución 1: … |
+| overloading / overriding | sobrecarga / sobrescritura |
+| static / dynamic dispatch | despacho estático / dinámico |
+| call stack / heap | pila de llamadas, pila / heap |
+| pass-by-value | paso por valor |
+| constructor injection / field injection | inyección por constructor / en campos |
+| library / I/O | librería / E/S |
+| checked, unchecked, wildcard, type erasure, record, default method, effectively final, legacy | igual (en inglés) |
+| X vs Y (en prosa y títulos) | X frente a Y |
+| Senior Topics: … | Temas senior: … |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 
