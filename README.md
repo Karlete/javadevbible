@@ -32,7 +32,8 @@ The baseline is Spring Boot 4.x and Java 17–25. Java 25 is the current LTS.
 | Java Versions | JDK/JRE/JVM, Version History (Java 8 → 25), Compatibility |
 | Tools & Ecosystem | IDEs, Git, CI/CD, Logging, Testing, Jackson, Code Quality |
 | Best Practices | SOLID, Clean Code, Error Handling, Performance, Security |
-| **AI & Java** *(new)* | LLM Integration, RAG & Embeddings, Tool Calling & MCP, Testing AI Systems |
+| AI & Java | LLM Integration, RAG & Embeddings, Tool Calling & MCP, Testing AI Systems |
+| Modern Spring Stack | Docker, Kubernetes, Kafka, React and Angular clients, Microservices, Resilience4j, Observability, Testcontainers, Flyway, OpenAPI, Redis caching |
 
 ---
 
@@ -57,7 +58,7 @@ $ bash tools/verify.sh
 JavaDev Bible — integrity check
 
 1. Internal links
-  ✓ 1392 links checked, all resolve
+  ✓ 1835 links checked, all resolve
 
 2. Search index
   ✓ index and disk agree (106 pages)
@@ -91,7 +92,7 @@ JavaDev Bible — integrity check
   ✓ every topic page is linked from a category card
 
 12. SEO head
-  ✓ every page has a self-referencing canonical and Open Graph tags
+  ✓ canonical, Open Graph, titles, JSON-LD breadcrumbs and Search Console file all in place
 
 13. Sitemap
   ✓ sitemap.xml lists exactly the 109 pages on disk
@@ -102,7 +103,13 @@ JavaDev Bible — integrity check
 15. Interview questions
   ✓ every page has junior and senior questions as <details class="qa">
 
-✓ 16/16 checks passed.
+16. Review stamp
+  ✓ 12 page(s) stamped as reviewed; every stamp well formed
+
+17. Asset versions
+  ✓ 542 stylesheet/script references, all versioned with the current checksum
+
+✓ 17/17 checks passed.
 ```
 
 [`tools/verify.sh`](tools/verify.sh) walks every `href` in every page and resolves it against the filesystem; diffs the search index, the sitemap and the index-page category cards against what is on disk; catches the UTF-8 BOM that Windows editors reintroduce silently; fails on any `console.log` in production JS; checks that every CSS class used is defined somewhere (a dead class once styled nothing on 78 tables for months); parses every hand-highlighted code block for unbalanced `<span>`s and unescaped tags (an unescaped `<pid>` once vanished from a `jmap` command); rejects inline styles, side-by-side ASCII diagrams that break on phones and `@Autowired` field injection in sample code; checks every meta description and canonical URL; and fails when a hand-typed "N topics" or "N categories" in the site or the docs disagrees with what is on disk.
@@ -176,7 +183,17 @@ See [`mcp/README.md`](mcp/README.md) for troubleshooting.
 
 **Search results are real anchors.** They were `<div onclick="location.href=...">`, which is not focusable, not openable in a new tab, and not announced as a link by a screen reader. They are `<a href>` now, built with `createElement` and `textContent` rather than `innerHTML`, so index content cannot be interpreted as markup — there is nothing left to escape.
 
-**Motion is minimal and opt-out.** The home hero is static. The only animations are the category card flashing when you land on it and small hover transitions; under `prefers-reduced-motion` they are reduced to a single instant frame.
+**A visual identity instead of a documentation template.** The first version looked like every generated docs site: system fonts, a cyan-and-teal palette on navy, a grid of identical rounded cards, a stat row with middle dots. Readable, and indistinguishable from a thousand others. The redesign (November 2026) makes each choice for a reason that belongs to *this* subject:
+
+- **Java's own colours.** The blue and the orange of the coffee-cup logo, on a blue-black ink rather than a neutral near-black. Orange marks things (rules, focus, the progress bar, the active TOC entry); blue is for navigation. On light backgrounds orange is used for lines and fills only, never text — `#E76F00` on white is 3:1, below WCAG AA.
+- **Three typefaces, three jobs.** *Newsreader* for page and section titles, so the site reads as a reference book. *IBM Plex Sans* for prose, drawn for technical documentation, with distinct `I`, `l` and `1` on pages full of identifiers. *JetBrains Mono* for code, the face of IntelliJ IDEA, so code here looks like code in the reader's editor.
+- **A code theme of its own.** Blocks sit on the same ink as the header instead of VS Code's `#1E1E1E`, and token colours follow what Java developers read every day in IntelliJ: orange keywords, green strings, a warm yellow for methods. Every colour clears 7:1 except comments (5:1), which should recede.
+- **The home page as a table of contents.** Categories are rows, not identical cards: name and scope on the left, pages flowing into columns on the right. Spring takes more height instead of stretching its neighbours. The hero shows a real code review comment from the JPA page, the site's method in one look, instead of a decorative illustration.
+- **Topic pages as one chapter.** Sections used to be a stack of identical white cards. Now they sit directly on the page, separated by space and a rule. Frames are kept for code, tables and demos, so a frame means "this is an artefact". Prose stops at about 75 characters per line; code and tables use the full width.
+
+**Fonts are files, not a dependency.** The four faces are self-hosted WOFF2 files in `javabible/fonts/` (latin subset, SIL Open Font License, see `fonts/OFL.txt`), not loaded from a font CDN. There is no third-party request, nothing to install, and the site still works offline. `font-display: swap` shows the fallback at once, so a slow connection never hides text. The cost is about 310 KB on the first visit, cached afterwards.
+
+**Motion is minimal and opt-out.** The home hero is static. The only animations are the category row flashing when you land on it, the reading progress bar, and small hover transitions; under `prefers-reduced-motion` they are reduced to a single instant frame.
 
 **A meta description on every page, but no SEO strategy.** This project does not chase search rankings — a personal portfolio with no backlinks and no domain authority is not going to outrank Baeldung, and trying would be effort spent on the wrong problem. The meta description exists because Lighthouse scores it and because a shared link should preview cleanly.
 
@@ -212,8 +229,10 @@ bash tools/verify.sh --full   # do not truncate long failure lists
 javabible/
 ├── index.html              category navigation and search
 ├── topics/{category}/      106 topic pages across 14 categories
-├── css/                    main, syntax-highlighting, toc
-├── js/                     search, navigation, toc
+├── css/                    main (design tokens, layout), syntax-highlighting (code theme), toc
+├── js/                     search, navigation, toc, demos
+├── fonts/                  self-hosted Newsreader, IBM Plex Sans, JetBrains Mono + OFL.txt
+├── img/                    og-card.jpg, the share image
 └── data/
     └── search-index.json   verified in CI against disk, both directions
 
