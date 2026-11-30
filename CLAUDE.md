@@ -80,6 +80,8 @@ If you changed `mcp/` **or the search index / search algorithm**, also run `cd m
 /tools/verify.sh                   integrity checker
 /tools/sitemap.sh                  regenerates javabible/sitemap.xml with git-based <lastmod>
 /tools/assets.sh                   stamps every css/ and js/ reference with ?v=<CRC of the file> (cache busting)
+/tools/i18n/                       Spanish mirror pipeline (Node): extract/check/build.js, translation memory tm/,
+                                   TRADUCIR.md (workflow + glossary). Output: javabible/es/
 /.github/workflows/verify.yml      runs it on every push and PR
 /mcp/                              optional MCP server (see "MCP server" below)
 /docs/                             architecture map (architecture.html / architecture.json)
@@ -247,6 +249,8 @@ Every topic page follows this structure. Deviating from it is a defect, not a st
 6. **Run `bash tools/verify.sh` before declaring anything done.**
 
 7. **Do not commit scratch or audit files.** Check `git status` before committing; commit or push only when asked.
+
+8. **Spanish mirror (`javabible/es/`).** It is generated, never hand-edited: same paths as the English site, built from a translation memory by `tools/i18n/build.js` (Node, author-side only, like a text editor: the site itself and `verify.sh` stay dependency-free). The translation memory `tools/i18n/tm/*.txt` is the real asset — never delete it. After changing the content of an English page that has a Spanish version, run `node tools/i18n/extract.js <category>` (lists only the changed sentences), translate them following `tools/i18n/TRADUCIR.md`, then `build.js`. `build.js` also writes the `hreflang` pair into both pages, and `navigation.js` builds the language switch from it. UI strings in `js/` have both versions behind `const ES = document.documentElement.lang === 'es'`: a new user-visible string needs its Spanish text too. Check 18 of `verify.sh` guards the pairing.
 
 ## Adding a topic page — the full checklist
 

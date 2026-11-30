@@ -1,0 +1,93 @@
+# Sesión de traducción EN → ES (JavaDevBible)
+
+Plan completo (privado, gitignorado): `javabible/features/plan-traduccion-es.md`. Este fichero es lo único que necesita leer una sesión de traducción.
+
+## Comandos (desde `tools/i18n/`)
+
+```bash
+node extract.js --status          # qué está traducido, por categoría
+node extract.js <categoría>       # genera todo/<categoría>.txt con SOLO los segmentos que faltan
+node check.js <categoría>         # revisión mecánica (no gasta tokens)
+node build.js                     # regenera javabible/es/ entero
+```
+Categorías = nombres de carpeta de `topics/` (`fundamentals`, `spring`, `databases`…); `root` = index, about y project.
+
+## Flujo de una sesión (una categoría)
+
+1. `node extract.js <categoría>`
+2. Leer `todo/<categoría>.txt`. **No abrir ningún HTML**: el texto ya está en ese fichero.
+3. Escribir `tm/<categoría>.txt` con los **mismos `@@ hash`** y solo el texto en castellano debajo,
+   una línea por segmento. Si el fichero ya existe, añadir al final.
+4. `node check.js <categoría>` → corregir lo que salga en `tm/` (por hash).
+5. `node build.js`, después desde la raíz del repo `bash tools/sitemap.sh` y `bash tools/verify.sh`.
+   Borrar `todo/<categoría>.txt`.
+6. Si la categoría tiene una demo (`data-demo` en el HTML), traducir sus textos en `js/demos.js`
+   con el patrón `ES ? '…' : '…'` que ya usa la demo `n-plus-one`, y ejecutar `bash tools/assets.sh`
+   antes de `build.js`. Pendientes: `gc-generations` y `thread-states` (las dos en `advanced`).
+
+Un `verify.sh` con «no lastmod» en páginas de `es/` es normal antes del commit: desaparece al
+commitear y volver a ejecutar `tools/sitemap.sh`.
+
+## Reglas de traducción
+
+- **Fiel, frase por frase.** Decir exactamente lo mismo que el inglés: no resumir, no añadir, no explicar,
+  no suavizar ni endurecer, no cambiar ejemplos. Si el inglés es seco, el castellano también.
+- Que suene escrito en castellano: reordena la frase lo que haga falta, pero sin cambiar el contenido.
+- Castellano de España. **Tuteo siempre, nunca usted.**
+- **Marcado inline intacto:** `<code>…</code>` (contenido incluido), `href`, clases, `<span class="code-path">`
+  y emojis de cabecera se copian tal cual. Solo se traduce el texto que los rodea.
+- **Los nombres de cosas en inglés se quedan en inglés:** tecnologías, anotaciones, clases, patrones,
+  productos, nombres de clase del dominio (`Order`, `Customer`…), valores como `LAZY`/`EAGER`.
+- Las rutas de fichero no se tocan. Lo que va detrás de la ruta en un `code-path` («— the ORM manages
+  the join») sí se traduce.
+- Números, versiones y unidades: idénticos.
+- `<title>`: 70 caracteres como máximo, terminando en ` - JavaDev Bible`. La meta description entre 70 y 160.
+- Sin analogías y sin emojis en la prosa (reglas del sitio).
+- Las comillas rectas `"…"` del original se mantienen como `"…"`.
+
+## Glosario (cerrado el 2026-11-30)
+
+| EN | ES |
+|---|---|
+| bean, servlet, endpoint, framework, commit, deploy, proxy, join, fetch, cascade, lazy loading, bytecode enhancement, soft delete, code review, e-commerce | igual (en inglés) |
+| thread / thread pool | hilo / pool de hilos |
+| lazy / eager (adjetivo suelto) | carga diferida / anticipada; «se carga de forma anticipada» |
+| foreign key / primary key | clave foránea / clave primaria (FK / PK se quedan) |
+| owning side / inverse side | lado propietario / lado inverso |
+| join table | tabla de unión |
+| garbage collector | recolector de basura (GC) |
+| query | consulta |
+| best practices / common pitfalls | buenas prácticas / errores comunes |
+| ✅ Do / ❌ Don't | ✅ Haz / ❌ No hagas |
+| 🎓 Junior level / 🔥 Senior level | 🎓 Nivel junior / 🔥 Nivel senior |
+| Interview Questions | Preguntas de entrevista |
+| Related Topics / Continue your Java journey: | Temas relacionados / Sigue tu camino por Java: |
+| On this page | En esta página |
+| Before / After / Fix | Antes / Después / Corrección |
+| Code review comment | Comentario de code review |
+| Home / Back to Index / About | Inicio / Volver al índice / Acerca de |
+| Fix 1: … (como título de solución) | Solución 1: … |
+
+Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
+
+## Nombres de las categorías (para breadcrumbs y JSON-LD)
+
+Fijados en `tm/root.txt` (portada). Los títulos de las páginas también están ahí: el `<h1>` de cada página
+debe coincidir con su nombre en la portada.
+
+| EN | ES |
+|---|---|
+| Java Fundamentals | Fundamentos de Java |
+| Advanced Java Concepts | Conceptos avanzados de Java |
+| Build Tools & Project Management | Herramientas de build y gestión de proyectos |
+| Spring Framework | Spring Framework |
+| Jakarta EE & Enterprise Java | Jakarta EE y Java empresarial |
+| Web Concepts & Architecture | Conceptos web y arquitectura |
+| Databases & Persistence | Bases de datos y persistencia |
+| Security & Authentication | Seguridad y autenticación |
+| Application Servers & Deployment | Servidores de aplicaciones y despliegue |
+| Java Versions & Compatibility | Versiones de Java y compatibilidad |
+| Tools & Ecosystem | Herramientas y ecosistema |
+| Best Practices | Buenas prácticas |
+| AI & Java | IA y Java |
+| Modern Spring Stack | Stack moderno de Spring |

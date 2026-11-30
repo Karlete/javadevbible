@@ -29,6 +29,9 @@
     // slow first load; avoiding that entirely would need a script in <head>.
     // No stored choice = follow the operating system (CSS color-scheme).
 
+    // Spanish mirror (es/): pages declare <html lang="es">; every UI string has both versions.
+    const ES = document.documentElement.lang === 'es';
+
     const THEME_KEY = 'javadevbible-theme';
     const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -67,8 +70,10 @@
         function render() {
             const dark = effectiveTheme() === 'dark';
             icon.textContent = dark ? '☀' : '☾';    // ☀ / ☾
-            label.textContent = dark ? 'Light' : 'Dark';
-            button.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+            label.textContent = dark ? (ES ? 'Claro' : 'Light') : (ES ? 'Oscuro' : 'Dark');
+            button.setAttribute('aria-label', dark
+                ? (ES ? 'Cambiar al tema claro' : 'Switch to light theme')
+                : (ES ? 'Cambiar al tema oscuro' : 'Switch to dark theme'));
         }
 
         button.addEventListener('click', function () {
@@ -85,13 +90,49 @@
         });
 
         render();
-        band.appendChild(button);
+        headerControls(band).appendChild(button);
+    }
+
+    // Theme toggle and language switch share one container in the top corner.
+    function headerControls(band) {
+        let controls = band.querySelector('.header-controls');
+        if (!controls) {
+            controls = document.createElement('div');
+            controls.className = 'header-controls';
+            band.appendChild(controls);
+        }
+        return controls;
+    }
+
+    // ── Language switch ─────────────────────────────────────────────────────
+    // Shown only on pages that declare a translation with <link rel="alternate"
+    // hreflang>. Those URLs are absolute (production); the link is made relative
+    // from the canonical so it also works on a local server.
+    function initializeLanguageSwitch() {
+        const band = document.querySelector('.hero-section, .topic-header');
+        const other = document.querySelector('link[rel="alternate"][hreflang="' + (ES ? 'en' : 'es') + '"]');
+        const canonical = document.querySelector('link[rel="canonical"]');
+        if (!band || !other || !canonical) return;
+        const marker = '/javabible/';
+        const here = canonical.href.split(marker)[1];
+        const there = other.href.split(marker)[1];
+        if (here === undefined || there === undefined) return;
+
+        const link = document.createElement('a');
+        link.className = 'lang-switch';
+        link.href = '../'.repeat(here.split('/').length - 1) + there;
+        link.hreflang = ES ? 'en' : 'es';
+        link.lang = ES ? 'en' : 'es';
+        link.textContent = ES ? 'English' : 'Español';
+        link.setAttribute('aria-label', ES ? 'Read this page in English' : 'Lee esta página en español');
+        headerControls(band).insertBefore(link, headerControls(band).firstChild);
     }
 
     const COPY_RESET_MS = 2000;
 
     document.addEventListener('DOMContentLoaded', function () {
         initializeThemeToggle();
+        initializeLanguageSwitch();
         initializeCopyButtons();
         initializeInterviewAnswers();
     });
@@ -116,7 +157,9 @@
 
             function sync() {
                 const allOpen = Array.prototype.every.call(items, function (d) { return d.open; });
-                button.textContent = allOpen ? 'Hide all answers' : 'Show all answers';
+                button.textContent = allOpen
+                    ? (ES ? 'Ocultar todas las respuestas' : 'Hide all answers')
+                    : (ES ? 'Mostrar todas las respuestas' : 'Show all answers');
                 button.setAttribute('aria-pressed', String(allOpen));
             }
 
@@ -171,17 +214,17 @@
             const copyBtn = document.createElement('button');
             copyBtn.type = 'button';
             copyBtn.className = 'copy-btn';
-            copyBtn.textContent = 'Copy';
-            copyBtn.setAttribute('aria-label', 'Copy code to clipboard');
+            copyBtn.textContent = ES ? 'Copiar' : 'Copy';
+            copyBtn.setAttribute('aria-label', ES ? 'Copiar el código al portapapeles' : 'Copy code to clipboard');
             (caption || pre).appendChild(copyBtn);
 
             let resetTimer = null;
 
             copyBtn.addEventListener('click', function () {
                 navigator.clipboard.writeText(copyableText(codeBlock)).then(function () {
-                    show(copyBtn, 'Copied!', 'copied');
+                    show(copyBtn, ES ? '¡Copiado!' : 'Copied!', 'copied');
                 }, function () {
-                    show(copyBtn, 'Failed', 'failed');
+                    show(copyBtn, ES ? 'Error' : 'Failed', 'failed');
                 });
             });
 
@@ -191,7 +234,7 @@
                 btn.textContent = text;
                 btn.classList.add(cls);
                 resetTimer = setTimeout(function () {
-                    btn.textContent = 'Copy';
+                    btn.textContent = ES ? 'Copiar' : 'Copy';
                     btn.classList.remove(cls);
                 }, COPY_RESET_MS);
             }
@@ -247,12 +290,14 @@
         const link = document.createElement('a');
         link.className = 'header-search-link';
         link.href = href;
-        link.appendChild(document.createTextNode('Search'));
+        link.appendChild(document.createTextNode(ES ? 'Buscar' : 'Search'));
         const hint = document.createElement('kbd');
         hint.textContent = '/';
         hint.setAttribute('aria-hidden', 'true');
         link.appendChild(hint);
-        link.setAttribute('aria-label', 'Search all topics (shortcut: slash or Control K)');
+        link.setAttribute('aria-label', ES
+            ? 'Buscar en todos los temas (atajo: barra o Control K)'
+            : 'Search all topics (shortcut: slash or Control K)');
         back.insertAdjacentElement('afterend', link);
     }
 

@@ -23,6 +23,9 @@
 (function () {
     'use strict';
 
+    // Spanish mirror (es/): pages declare <html lang="es">.
+    const ES = document.documentElement.lang === 'es';
+
     const INDEX_URL   = 'data/search-index.json';
     const MIN_QUERY   = 2;      // below this, searching is noise
     const DEBOUNCE_MS = 200;
@@ -324,7 +327,9 @@
 
         if (indexError) {
             panel.appendChild(
-                message('Search is unavailable — the index could not be loaded.')
+                message(ES
+                    ? 'La búsqueda no está disponible: no se ha podido cargar el índice.'
+                    : 'Search is unavailable — the index could not be loaded.')
             );
             open();
             return;
@@ -332,8 +337,11 @@
 
         if (results.length === 0) {
             panel.appendChild(
-                message('No results for “' + query + '”. Try a different term, ' +
-                        'or browse the categories below.')
+                message(ES
+                    ? 'No hay resultados para “' + query + '”. Prueba con otro término ' +
+                      'o explora las categorías de abajo.'
+                    : 'No results for “' + query + '”. Try a different term, ' +
+                      'or browse the categories below.')
             );
             open();
             return;
@@ -348,8 +356,9 @@
         if (results.length > shown.length) {
             const more = document.createElement('p');
             more.className = 'search-result-more';
-            more.textContent = '+' + (results.length - shown.length) +
-                               ' more result(s). Refine your search to narrow them down.';
+            more.textContent = '+' + (results.length - shown.length) + (ES
+                ? ' resultado(s) más. Afina la búsqueda para acotarlos.'
+                : ' more result(s). Refine your search to narrow them down.');
             panel.appendChild(more);
         }
 

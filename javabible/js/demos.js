@@ -25,6 +25,9 @@
 (function () {
     'use strict';
 
+    // Spanish mirror (es/): pages declare <html lang="es">. SQL stays in English.
+    const ES = document.documentElement.lang === 'es';
+
     const STEP_MS = 140;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -53,46 +56,52 @@
     // persistence context without one.
     const STRATEGIES = {
         lazy: {
-            label: 'Lazy association (N+1)',
+            label: ES ? 'Asociación lazy (N+1)' : 'Lazy association (N+1)',
             rows: function () {
-                const rows = [{ sql: ORDERS_SQL, note: '10 rows; each order.customer is an uninitialised proxy' }];
+                const rows = [{ sql: ORDERS_SQL, note: ES ? '10 filas; cada order.customer es un proxy sin inicializar' : '10 rows; each order.customer is an uninitialised proxy' }];
                 const loaded = [];
                 ORDERS.forEach(function (o) {
                     if (loaded.indexOf(o.customer) !== -1) {
                         rows.push({
                             cached: true,
                             sql: 'order ' + o.id + ' → customer ' + o.customer,
-                            note: 'already in the persistence context: no query'
+                            note: ES ? 'ya está en el contexto de persistencia: sin consulta' : 'already in the persistence context: no query'
                         });
                         return;
                     }
                     loaded.push(o.customer);
                     rows.push({
                         sql: 'SELECT c.id, c.email FROM customers c WHERE c.id = ' + o.customer,
-                        note: 'order ' + o.id + ': first call to getCustomer().getEmail()'
+                        note: (ES ? 'pedido ' : 'order ') + o.id + (ES ? ': primera llamada a getCustomer().getEmail()' : ': first call to getCustomer().getEmail()')
                     });
                 });
                 return rows;
             },
             summary: function (queries) {
-                return queries + ' queries for 10 orders: 1 for the orders + 1 per distinct customer (' +
-                    distinctCustomers().length + '). With 1,000 orders from 900 customers: 901 queries.';
+                return ES
+                    ? queries + ' consultas para 10 pedidos: 1 para los pedidos + 1 por cada cliente distinto (' +
+                      distinctCustomers().length + '). Con 1.000 pedidos de 900 clientes: 901 consultas.'
+                    : queries + ' queries for 10 orders: 1 for the orders + 1 per distinct customer (' +
+                      distinctCustomers().length + '). With 1,000 orders from 900 customers: 901 queries.';
             }
         },
         batch: {
             label: 'Batch fetching',
             rows: function () {
                 return [
-                    { sql: ORDERS_SQL, note: '10 rows; customers are proxies' },
+                    { sql: ORDERS_SQL, note: ES ? '10 filas; los clientes son proxies' : '10 rows; customers are proxies' },
                     {
                         sql: 'SELECT c.id, c.email FROM customers c WHERE c.id IN (' + distinctCustomers().join(', ') + ')',
-                        note: 'first getCustomer(): Hibernate initialises up to 16 pending proxies at once'
+                        note: ES ? 'primer getCustomer(): Hibernate inicializa de una vez hasta 16 proxies pendientes' : 'first getCustomer(): Hibernate initialises up to 16 pending proxies at once'
                     }
                 ];
             },
             summary: function (queries) {
-                return queries + ' queries with default_batch_fetch_size = 16. With 1,000 orders from 900 ' +
-                    'customers: 1 + ⌈900 / 16⌉ = 58. A safety net, not a substitute for fetching what the use case needs.';
+                return ES
+                    ? queries + ' consultas con default_batch_fetch_size = 16. Con 1.000 pedidos de 900 ' +
+                      'clientes: 1 + ⌈900 / 16⌉ = 58. Una red de seguridad, no un sustituto de cargar lo que necesita el caso de uso.'
+                    : queries + ' queries with default_batch_fetch_size = 16. With 1,000 orders from 900 ' +
+                      'customers: 1 + ⌈900 / 16⌉ = 58. A safety net, not a substitute for fetching what the use case needs.';
             }
         },
         join: {
@@ -100,24 +109,29 @@
             rows: function () {
                 return [{
                     sql: 'SELECT o.id, o.status, c.id, c.email FROM orders o JOIN customers c ON c.id = o.customer_id',
-                    note: '10 rows; every order arrives with its customer already initialised'
+                    note: ES ? '10 filas; cada pedido llega con su cliente ya inicializado' : '10 rows; every order arrives with its customer already initialised'
                 }];
             },
             summary: function (queries) {
-                return queries + ' query, however many orders: the customers come in the same result set. ' +
-                    'The cost moves to wider rows — the right trade for a page that always shows the email.';
+                return ES
+                    ? queries + ' consulta, haya los pedidos que haya: los clientes llegan en el mismo result set. ' +
+                      'El coste pasa a filas más anchas, el intercambio correcto para una página que siempre muestra el email.'
+                    : queries + ' query, however many orders: the customers come in the same result set. ' +
+                      'The cost moves to wider rows — the right trade for a page that always shows the email.';
             }
         }
     };
 
     function initNPlusOne(figure) {
         const caption = document.createElement('figcaption');
-        caption.textContent = 'Run it: list 10 orders with each customer’s email';
+        caption.textContent = ES
+            ? 'Pruébalo: lista 10 pedidos con el email de cada cliente'
+            : 'Run it: list 10 orders with each customer’s email';
 
         const controls = document.createElement('div');
         controls.className = 'demo-controls';
         controls.setAttribute('role', 'group');
-        controls.setAttribute('aria-label', 'Fetch strategy');
+        controls.setAttribute('aria-label', ES ? 'Estrategia de fetch' : 'Fetch strategy');
 
         const counter = document.createElement('p');
         counter.className = 'demo-counter';
@@ -138,7 +152,7 @@
         }
 
         function setCounter(queries) {
-            counter.textContent = 'Queries sent: ' + queries;
+            counter.textContent = (ES ? 'Consultas enviadas: ' : 'Queries sent: ') + queries;
         }
 
         function run(key) {
@@ -197,7 +211,9 @@
         figure.appendChild(counter);
         figure.appendChild(log);
         figure.appendChild(summary);
-        summary.textContent = 'Pick a strategy to see the SQL that the same loop sends.';
+        summary.textContent = ES
+            ? 'Elige una estrategia para ver el SQL que envía el mismo bucle.'
+            : 'Pick a strategy to see the SQL that the same loop sends.';
         setCounter(0);
         figure.hidden = false;
     }

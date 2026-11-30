@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relaciones entre entidades JPA: mappedBy y N+1 - JavaDev Bible</title>
+    <meta name="description" content="Cómo mapea JPA las claves foráneas a objetos Java: las reglas de propiedad, las trampas de cascade y el problema N+1 que te encontrarás en producción">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/relationships.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/relationships.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/relationships.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/relationships.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Relaciones entre entidades JPA: mappedBy y N+1">
+    <meta property="og:description" content="Cómo mapea JPA las claves foráneas a objetos Java: las reglas de propiedad, las trampas de cascade y el problema N+1 que te encontrarás en producción">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/databases/relationships.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=90f87b07">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Relaciones entre entidades",
+              "name": "Relaciones entre entidades JPA: mappedBy y N+1",
+              "description": "Cómo mapea JPA las claves foráneas a objetos Java: las reglas de propiedad, las trampas de cascade y el problema N+1 que te encontrarás en producción",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/databases/relationships.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Bases de datos y persistencia",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Bases de datos y persistencia",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#databases"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Relaciones entre entidades",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/databases/relationships.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / Relaciones entre entidades
+            </nav>
+            <h1>Relaciones entre entidades</h1>
+            <p class="topic-subtitle">Cómo mapea JPA las claves foráneas a objetos Java: las reglas de propiedad, las trampas de cascade y el problema N+1 que te encontrarás en producción</p>
+            <a href="../../index.html#databases" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué son las relaciones entre entidades y qué problema resuelven?</h2>
+                <p>En una base de datos relacional, las tablas se enlazan mediante claves foráneas. En JPA, esos enlaces se convierten en referencias entre objetos Java: un objeto <code>Order</code> contiene una referencia a un objeto <code>Customer</code>, no solo un <code>customerId</code> de tipo long. Las anotaciones de relación de JPA le dicen al ORM cómo traducir entre esas dos representaciones.</p>
+
+                <p>Equivocarse con las relaciones es la causa más habitual de problemas de rendimiento en producción con JPA. Las estrategias de fetch, las opciones de cascade y las reglas de propiedad tienen consecuencias directas en el SQL que se ejecuta. Entender la mecánica, y no solo las anotaciones, es lo que separa lo correcto de lo que funciona por casualidad.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/OrderRow.java — la clave foránea es un simple long</span></figcaption>
+                    <pre><code><span class="keyword">public record</span> <span class="class-name">OrderRow</span>(<span class="keyword">long</span> id, <span class="keyword">long</span> customerId, <span class="class-name">String</span> status) {}
+
+<span class="comment">// Every caller that needs the customer has to remember this second lookup</span>
+<span class="keyword">public</span> <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">getCustomer</span>(<span class="class-name">OrderRow</span> order) {
+    <span class="keyword">return</span> customerRepo.findById(order.customerId());   <span class="comment">// separate query every time</span>
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/Order.java — el ORM gestiona el join</span></figcaption>
+                    <pre><code><span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Order</span> {
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="keyword">private</span> <span class="class-name">Customer</span> customer;   <span class="comment">// loaded on demand, or joined with JOIN FETCH</span>
+}</code></pre>
+                </figure>
+
+                <table>
+                    <tr><th>Anotación</th><th>Cardinalidad</th><th>Ejemplo de e-commerce</th><th>Fetch por defecto</th></tr>
+                    <tr><td><code>@ManyToOne</code></td><td>Muchos → Uno</td><td>Order → Customer</td><td>EAGER (cámbialo a LAZY)</td></tr>
+                    <tr><td><code>@OneToMany</code></td><td>Uno → Muchos</td><td>Customer → Orders</td><td>LAZY</td></tr>
+                    <tr><td><code>@OneToOne</code></td><td>Uno → Uno</td><td>Customer → ShippingAddress</td><td>EAGER (cámbialo a LAZY)</td></tr>
+                    <tr><td><code>@ManyToMany</code></td><td>Muchos → Muchos</td><td>Order ↔ Product (a través de OrderItem)</td><td>LAZY, pero mejor una entidad intermedia</td></tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — OWNERSHIP AND mappedBy
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El lado propietario y <code>mappedBy</code>: la regla que todo el mundo entiende mal</h2>
+                <p>En toda relación bidireccional hay un <strong>lado propietario</strong> (la entidad que contiene la columna de clave foránea) y un <strong>lado inverso</strong> (declarado con <code>mappedBy</code>). JPA solo mira el lado propietario para decidir qué SQL escribir. Si solo actualizas el lado inverso, el cambio no se persiste.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">order/Order.java · customer/Customer.java</span></figcaption>
+                    <pre><code><span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Order</span> {
+    <span class="annotation">@Id</span> <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="annotation">@JoinColumn</span>(name = <span class="string">"customer_id"</span>)   <span class="comment">// owning side — holds the FK column</span>
+    <span class="keyword">private</span> <span class="class-name">Customer</span> customer;
+}
+
+<span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Customer</span> {
+    <span class="annotation">@Id</span> <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="annotation">@OneToMany</span>(mappedBy = <span class="string">"customer"</span>)   <span class="comment">// inverse side — mappedBy = field name in Order</span>
+    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+}</code></pre>
+                </figure>
+
+                <p>Asignar un pedido a un cliente desde el lado inverso parece correcto y, sin avisar, no hace nada. La solución es asignar el lado propietario y, para que el grafo en memoria siga siendo coherente, también la colección:</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-label">Corrección</span> <span class="code-path">order/OrderService.java</span></figcaption>
+                    <pre><code><span class="line-del">customer.getOrders().add(order);     <span class="comment">// inverse side only: Hibernate issues no SQL UPDATE</span></span>
+<span class="line-add">order.setCustomer(customer);         <span class="comment">// owning side: UPDATE orders SET customer_id = ? WHERE id = ?</span></span>
+<span class="line-add">customer.getOrders().add(order);     <span class="comment">// keeps the loaded collection accurate without a DB roundtrip</span></span></code></pre>
+                </figure>
+
+                <div class="info-box important">
+                    <div class="info-box-title">La regla: <code>mappedBy</code> = "yo no soy el propietario; mira allí"</div>
+                    <p>El valor de <code>mappedBy</code> es el <em>nombre del campo</em> en la entidad propietaria, no el nombre de la columna ni el de la tabla. Si escribes <code>mappedBy = "customer_id"</code> (el nombre de la columna) en lugar de <code>mappedBy = "customer"</code> (el nombre del campo), JPA lanzará una excepción de mapeo al arrancar. Es la errata más frecuente al declarar relaciones bidireccionales.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — @ManyToOne AND @OneToMany
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>@ManyToOne y @OneToMany: el núcleo del e-commerce</h2>
+                <p>La pareja <code>@ManyToOne</code> / <code>@OneToMany</code> es la relación más común en cualquier aplicación real. En e-commerce: muchos pedidos pertenecen a un cliente; un cliente tiene muchos pedidos. La columna FK <code>customer_id</code> está en la tabla <code>orders</code>, y por eso <code>Order</code> es el lado propietario.</p>
+
+                <pre><code><span class="annotation">@Entity</span>
+<span class="annotation">@Table</span>(name = <span class="string">"customers"</span>)
+<span class="keyword">public class</span> <span class="class-name">Customer</span> {
+
+    <span class="annotation">@Id</span>
+    <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="keyword">private</span> <span class="class-name">String</span> email;
+    <span class="keyword">private</span> <span class="class-name">String</span> fullName;
+
+    <span class="annotation">@OneToMany</span>(
+        mappedBy = <span class="string">"customer"</span>,
+        cascade = {<span class="class-name">CascadeType</span>.PERSIST, <span class="class-name">CascadeType</span>.MERGE},
+        <span class="comment">// NOTE: CascadeType.REMOVE is intentionally absent.
+        // Deleting a customer should not cascade-delete their orders —
+        // orders are financial records that must be retained.
+        // orphanRemoval is also absent for the same reason.</span>
+        fetch = <span class="class-name">FetchType</span>.LAZY
+    )
+    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+
+    <span class="comment">// Bidirectional helper — keeps both sides of the in-memory graph consistent</span>
+    <span class="keyword">public void</span> <span class="function">addOrder</span>(<span class="class-name">Order</span> order) {
+        orders.add(order);
+        order.setCustomer(<span class="keyword">this</span>);
+    }
+
+    <span class="keyword">public void</span> <span class="function">removeOrder</span>(<span class="class-name">Order</span> order) {
+        orders.remove(order);
+        order.setCustomer(<span class="keyword">null</span>);
+    }
+}
+
+<span class="annotation">@Entity</span>
+<span class="annotation">@Table</span>(name = <span class="string">"orders"</span>)
+<span class="keyword">public class</span> <span class="class-name">Order</span> {
+
+    <span class="annotation">@Id</span>
+    <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)   <span class="comment">// always LAZY — override the EAGER default</span>
+    <span class="annotation">@JoinColumn</span>(name = <span class="string">"customer_id"</span>, nullable = <span class="keyword">false</span>)
+    <span class="keyword">private</span> <span class="class-name">Customer</span> customer;          <span class="comment">// owning side: holds the FK column</span>
+
+    <span class="annotation">@Enumerated</span>(<span class="class-name">EnumType</span>.STRING)
+    <span class="keyword">private</span> <span class="class-name">OrderStatus</span> status = <span class="class-name">OrderStatus</span>.PENDING;
+
+    <span class="annotation">@OneToMany</span>(
+        mappedBy = <span class="string">"order"</span>,
+        cascade = <span class="class-name">CascadeType</span>.ALL,    <span class="comment">// ALL is correct here — items are children of the order</span>
+        orphanRemoval = <span class="keyword">true</span>          <span class="comment">// removing an item from the collection deletes it from the DB</span>
+    )
+    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; items = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+
+    <span class="keyword">public void</span> <span class="function">addItem</span>(<span class="class-name">OrderItem</span> item) {
+        items.add(item);
+        item.setOrder(<span class="keyword">this</span>);
+    }
+}
+
+<span class="annotation">@Entity</span>
+<span class="annotation">@Table</span>(name = <span class="string">"order_items"</span>)
+<span class="keyword">public class</span> <span class="class-name">OrderItem</span> {
+
+    <span class="annotation">@Id</span>
+    <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="annotation">@JoinColumn</span>(name = <span class="string">"order_id"</span>, nullable = <span class="keyword">false</span>)
+    <span class="keyword">private</span> <span class="class-name">Order</span> order;
+
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="annotation">@JoinColumn</span>(name = <span class="string">"product_id"</span>, nullable = <span class="keyword">false</span>)
+    <span class="keyword">private</span> <span class="class-name">Product</span> product;
+
+    <span class="keyword">private</span> <span class="keyword">int</span> quantity;
+
+    <span class="keyword">private</span> <span class="class-name">BigDecimal</span> unitPrice;   <span class="comment">// snapshot — not product.getPrice()</span>
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title"><code>CascadeType.ALL</code> + <code>orphanRemoval</code> en una colección no siempre es correcto</div>
+                    <p>El ejemplo anterior usa <code>CascadeType.ALL</code> y <code>orphanRemoval = true</code> en la relación <code>Order → OrderItem</code>. Es correcto porque <code>OrderItem</code> es un hijo dependiente que no puede existir sin su pedido padre. <strong>No</strong> es correcto en el lado <code>Customer → Order</code>, donde esas mismas opciones borrarían todo el historial de pedidos de un cliente al borrar al cliente. Antes de escribir <code>cascade = CascadeType.ALL, orphanRemoval = true</code>, pregúntate: "Si se borra el padre, ¿hay que borrar también todos los hijos?". Si la respuesta es "no" o "depende de las reglas de negocio", indica solo <code>PERSIST</code> y <code>MERGE</code>.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — @OneToOne
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>@OneToOne: dos patrones, una opción correcta</h2>
+                <p>Las dos formas habituales de mapear una relación uno a uno son: una columna FK aparte o una clave primaria compartida. La clave primaria compartida (<code>@MapsId</code>) es la mejor opción cuando la identidad de la entidad hija es inseparable de la del padre: elimina una columna redundante y hace trivial la condición del JOIN.</p>
+
+                <pre><code><span class="comment">// Pattern A — separate FK column (default, fine for most cases)</span>
+<span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Customer</span> {
+    <span class="annotation">@Id</span> <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="annotation">@OneToOne</span>(
+        cascade = <span class="class-name">CascadeType</span>.ALL,
+        orphanRemoval = <span class="keyword">true</span>,
+        fetch = <span class="class-name">FetchType</span>.LAZY   <span class="comment">// override the EAGER default</span>
+    )
+    <span class="annotation">@JoinColumn</span>(name = <span class="string">"shipping_address_id"</span>)
+    <span class="keyword">private</span> <span class="class-name">ShippingAddress</span> shippingAddress;
+}
+
+<span class="comment">// Pattern B — shared primary key (@MapsId), cleaner for child-is-extension semantics</span>
+<span class="comment">// No extra column; shipping_addresses.id IS the FK to customers.id</span>
+<span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Customer</span> {
+    <span class="annotation">@Id</span> <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;
+
+    <span class="annotation">@OneToOne</span>(mappedBy = <span class="string">"customer"</span>, cascade = <span class="class-name">CascadeType</span>.ALL,
+              orphanRemoval = <span class="keyword">true</span>, fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="keyword">private</span> <span class="class-name">ShippingAddress</span> shippingAddress;
+}
+
+<span class="annotation">@Entity</span>
+<span class="annotation">@Table</span>(name = <span class="string">"shipping_addresses"</span>)
+<span class="keyword">public class</span> <span class="class-name">ShippingAddress</span> {
+    <span class="annotation">@Id</span>
+    <span class="keyword">private</span> <span class="class-name">Long</span> id;   <span class="comment">// no @GeneratedValue — derived from customer</span>
+
+    <span class="annotation">@OneToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="annotation">@MapsId</span>            <span class="comment">// uses customer.id as this entity's PK</span>
+    <span class="annotation">@JoinColumn</span>(name = <span class="string">"id"</span>)
+    <span class="keyword">private</span> <span class="class-name">Customer</span> customer;
+
+    <span class="keyword">private</span> <span class="class-name">String</span> street;
+    <span class="keyword">private</span> <span class="class-name">String</span> city;
+    <span class="keyword">private</span> <span class="class-name">String</span> postalCode;
+    <span class="keyword">private</span> <span class="class-name">String</span> country;
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El lazy loading de <code>@OneToOne</code> requiere bytecode enhancement</div>
+                    <p><code>FetchType.LAZY</code> en <code>@OneToOne</code> se declara, pero no está garantizado. En el lado inverso (el que tiene <code>mappedBy</code>), Hibernate no puede usar un proxy porque necesita comprobar si la fila existe siquiera, y eso requiere una consulta. Sin bytecode enhancement (el <code>hibernate-enhance-maven-plugin</code> de Hibernate con <code>enableLazyInitialization=true</code>), el lado inverso de <code>@OneToOne</code> siempre se cargará de forma anticipada, sea cual sea el tipo de fetch declarado. Si el rendimiento de esta relación importa, usa bytecode enhancement o cambia a <code>@MapsId</code> (patrón B), donde Hibernate sí puede crear un proxy porque el ID siempre se conoce.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — @ManyToMany → INTERMEDIATE ENTITY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>@ManyToMany: evítalo y usa una entidad intermedia</h2>
+                <p>Un <code>@ManyToMany</code> puro genera una tabla de unión con solo dos columnas FK. En la práctica casi siempre necesitas datos adicionales en esa unión: una cantidad, el precio en el momento de la compra, una fecha de alta, un estado. No puedes añadir columnas a la tabla de unión de un <code>@ManyToMany</code> puro sin convertirla de todos modos en una entidad intermedia. Empieza directamente con la entidad intermedia.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/Order.java — @ManyToMany puro</span></figcaption>
+                    <pre><code><span class="comment">// The join table has only (order_id, product_id): no room for quantity or unit_price</span>
+<span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Order</span> {
+    <span class="annotation">@ManyToMany</span>
+    <span class="annotation">@JoinTable</span>(name = <span class="string">"order_products"</span>,
+        joinColumns = <span class="annotation">@JoinColumn</span>(name = <span class="string">"order_id"</span>),
+        inverseJoinColumns = <span class="annotation">@JoinColumn</span>(name = <span class="string">"product_id"</span>)
+    )
+    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">Product</span>&gt; products;   <span class="comment">// ✗ can't store quantity or price here</span>
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/OrderItem.java — entidad intermedia, clave compuesta con @EmbeddedId + @MapsId</span></figcaption>
+                    <pre><code><span class="annotation">@Embeddable</span>
+<span class="keyword">public class</span> <span class="class-name">OrderItemId</span> <span class="keyword">implements</span> <span class="class-name">Serializable</span> {
+    <span class="keyword">private</span> <span class="class-name">Long</span> orderId;
+    <span class="keyword">private</span> <span class="class-name">Long</span> productId;
+
+    <span class="comment">// equals and hashCode are mandatory for @Embeddable composite keys</span>
+    <span class="annotation">@Override</span>
+    <span class="keyword">public boolean</span> <span class="function">equals</span>(<span class="class-name">Object</span> o) {
+        <span class="keyword">if</span> (<span class="keyword">this</span> == o) <span class="keyword">return true</span>;
+        <span class="keyword">if</span> (!(o <span class="keyword">instanceof</span> <span class="class-name">OrderItemId</span> that)) <span class="keyword">return false</span>;
+        <span class="keyword">return</span> <span class="class-name">Objects</span>.equals(orderId, that.orderId)
+            && <span class="class-name">Objects</span>.equals(productId, that.productId);
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public int</span> <span class="function">hashCode</span>() { <span class="keyword">return</span> <span class="class-name">Objects</span>.hash(orderId, productId); }
+}
+
+<span class="annotation">@Entity</span>
+<span class="annotation">@Table</span>(name = <span class="string">"order_items"</span>)
+<span class="keyword">public class</span> <span class="class-name">OrderItem</span> {
+
+    <span class="annotation">@EmbeddedId</span>
+    <span class="keyword">private</span> <span class="class-name">OrderItemId</span> id = <span class="keyword">new</span> <span class="class-name">OrderItemId</span>();
+
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="annotation">@MapsId</span>(<span class="string">"orderId"</span>)
+    <span class="keyword">private</span> <span class="class-name">Order</span> order;
+
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
+    <span class="annotation">@MapsId</span>(<span class="string">"productId"</span>)
+    <span class="keyword">private</span> <span class="class-name">Product</span> product;
+
+    <span class="comment">// data that belongs to the join — impossible with pure @ManyToMany</span>
+    <span class="keyword">private</span> <span class="keyword">int</span> quantity;
+    <span class="keyword">private</span> <span class="class-name">BigDecimal</span> unitPrice;   <span class="comment">// price at the time of purchase — not product.getPrice()</span>
+}
+
+<span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Order</span> {
+    <span class="annotation">@OneToMany</span>(mappedBy = <span class="string">"order"</span>, cascade = <span class="class-name">CascadeType</span>.ALL, orphanRemoval = <span class="keyword">true</span>)
+    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; items = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+
+    <span class="keyword">public void</span> <span class="function">addItem</span>(<span class="class-name">Product</span> product, <span class="keyword">int</span> quantity) {
+        <span class="class-name">OrderItem</span> item = <span class="keyword">new</span> <span class="class-name">OrderItem</span>();
+        item.setOrder(<span class="keyword">this</span>);
+        item.setProduct(product);
+        item.setQuantity(quantity);
+        item.setUnitPrice(product.getPrice());   <span class="comment">// snapshot the price now</span>
+        items.add(item);
+    }
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — FETCH TYPES AND N+1
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Tipos de fetch y el problema N+1</h2>
+                <p>El problema N+1 es el bug de rendimiento más común en JPA. Ocurre cuando cargas N registros padre y después provocas N consultas adicionales para cargar una asociación hija, una por cada padre. El resultado son N+1 consultas donde habría bastado con 1 JOIN.</p>
+
+                <h3>Cómo se produce el N+1</h3>
+                <pre><code><span class="comment">// Scenario: list 50 orders with the customer email for each</span>
+
+<span class="comment">// Query 1 — loads the orders</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = orderRepo.findAll();
+<span class="comment">// SELECT * FROM orders              → 50 rows</span>
+
+<span class="comment">// 50 queries follow — one per order, triggered by accessing order.getCustomer()</span>
+<span class="keyword">for</span> (<span class="class-name">Order</span> o : orders) {
+    <span class="class-name">System</span>.out.println(o.getCustomer().getEmail());
+    <span class="comment">// SELECT * FROM customers WHERE id = 1
+    // SELECT * FROM customers WHERE id = 2
+    // ...
+    // SELECT * FROM customers WHERE id = 50
+    // Total: 51 queries</span>
+}
+
+<span class="comment">// customer is LAZY — Hibernate can't know you'll need it when loading orders,
+// so each proxy loads on first access: one query per distinct customer,
+// unless batch fetching (Fix 3) initialises the pending proxies together.</span></code></pre>
+
+                <figure class="demo" data-demo="n-plus-one" hidden></figure>
+
+                <h3>Solución 1: JOIN FETCH en JPQL</h3>
+                <pre><code><span class="comment">// Fetch orders and customers in a single JOIN</span>
+<span class="annotation">@Query</span>(<span class="string">"""
+    SELECT o FROM Order o
+    JOIN FETCH o.customer
+    WHERE o.status = :status
+    """</span>)
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findByStatusWithCustomer</span>(<span class="annotation">@Param</span>(<span class="string">"status"</span>) <span class="class-name">String</span> status);
+<span class="comment">// SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id
+// WHERE o.status = ?
+// → 1 query, all data</span></code></pre>
+
+                <h3>Solución 2: EntityGraph (declarativo y reutilizable)</h3>
+                <pre><code><span class="annotation">@NamedEntityGraph</span>(
+    name = <span class="string">"Order.withCustomerAndItems"</span>,
+    attributeNodes = {
+        <span class="annotation">@NamedAttributeNode</span>(<span class="string">"customer"</span>),
+        <span class="annotation">@NamedAttributeNode</span>(value = <span class="string">"items"</span>, subgraph = <span class="string">"items-with-product"</span>)
+    },
+    subgraphs = <span class="annotation">@NamedSubgraph</span>(
+        name = <span class="string">"items-with-product"</span>,
+        attributeNodes = <span class="annotation">@NamedAttributeNode</span>(<span class="string">"product"</span>)
+    )
+)
+<span class="annotation">@Entity</span>
+<span class="keyword">public class</span> <span class="class-name">Order</span> { ... }
+
+<span class="comment">// In the repository — apply the graph to a specific query only</span>
+<span class="annotation">@EntityGraph</span>(<span class="string">"Order.withCustomerAndItems"</span>)
+<span class="annotation">@Query</span>(<span class="string">"SELECT o FROM Order o WHERE o.id = :id"</span>)
+<span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findByIdWithDetails</span>(<span class="annotation">@Param</span>(<span class="string">"id"</span>) <span class="class-name">Long</span> id);</code></pre>
+
+                <h3>Solución 3: batch size (alternativa global para colecciones)</h3>
+                <figure class="code-file">
+                    <figcaption><span class="code-path">src/main/resources/application.properties — global</span></figcaption>
+                    <pre><code><span class="comment"># Hibernate fetches lazy collections in batches:
+# instead of 50 queries (one per order) it runs ceiling(50/20) = 3</span>
+spring.jpa.properties.hibernate.default_batch_fetch_size=20</code></pre>
+                </figure>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">order/Order.java — por colección, para un control más fino</span></figcaption>
+                    <pre><code><span class="annotation">@OneToMany</span>(mappedBy = <span class="string">"order"</span>, fetch = <span class="class-name">FetchType</span>.LAZY)
+<span class="annotation">@BatchSize</span>(size = 20)
+<span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; items;</code></pre>
+                </figure>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El fetch EAGER no resuelve el N+1: lo empeora</div>
+                    <p>Un error de concepto habitual es pensar que cambiar a <code>FetchType.EAGER</code> evita el N+1. No lo evita: hace que el N+1 ocurra al cargar en lugar de al acceder, con lo que cuesta más detectarlo y es imposible desactivarlo. Cada <code>findAll()</code> y cada <code>findById()</code> hará join con la asociación eager, aunque quien llama no la necesite. Déjalo todo en LAZY y usa JOIN FETCH o EntityGraph en las consultas concretas que necesitan la asociación.</p>
+                </div>
+
+                <aside class="review-note" aria-label="Comentario de code review">
+                    <p class="review-note-label">Comentario de code review</p>
+                    <pre><code><span class="line-del"><span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.EAGER)   <span class="comment">// fixes LazyInitializationException</span></span>
+<span class="line-add"><span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)</span>
+<span class="keyword">private</span> <span class="class-name">Customer</span> customer;</code></pre>
+                    <p>Esto no arregla la excepción, la esconde. Ahora cada consulta que carga un <code>Order</code> carga también su <code>Customer</code>, incluida la lista del historial de pedidos, que nunca lo muestra. Déjalo en LAZY y añade <code>JOIN FETCH o.customer</code> a la única consulta de <code>OrderService</code> que lo necesita.</p>
+                </aside>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — CASCADE AND ORPHAN REMOVAL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cascade y <code>orphanRemoval</code>, aplicados con precisión</h2>
+
+                <table>
+                    <tr><th>Tipo de cascade</th><th>Propaga</th><th>Uso habitual</th></tr>
+                    <tr><td><code>PERSIST</code></td><td><code>persist()</code></td><td>Guardar el hijo al guardar el padre</td></tr>
+                    <tr><td><code>MERGE</code></td><td><code>merge()</code></td><td>Actualizar el hijo al actualizar el padre</td></tr>
+                    <tr><td><code>REMOVE</code></td><td><code>remove()</code></td><td>Borrar el hijo cuando se borra el padre; úsalo solo en relaciones padre-hijo de verdad</td></tr>
+                    <tr><td><code>ALL</code></td><td>Todo</td><td>Correcto solo para hijos estrictamente dependientes (líneas de pedido, líneas de factura, direcciones)</td></tr>
+                </table>
+
+                <pre><code><span class="comment">// orphanRemoval = true: removing an item from the collection issues a DELETE
+// Without it: removing from the collection just sets the FK to NULL</span>
+
+<span class="class-name">Order</span> order = orderRepo.findById(<span class="number">1L</span>).orElseThrow();
+order.getItems().remove(<span class="number">0</span>);   <span class="comment">// with orphanRemoval=true → DELETE FROM order_items WHERE id = ?</span>
+                              <span class="comment">// without orphanRemoval   → UPDATE order_items SET order_id = NULL WHERE id = ?</span>
+orderRepo.save(order);
+
+<span class="comment">// CASCADE REMOVE + orphanRemoval decision matrix:
+//
+// Order → OrderItem   YES: items cannot exist without the order
+// Customer → Order    NO:  orders are financial records, retain even if customer is deleted
+// Product → Category  NO:  category can exist independently; use FK constraint instead</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Pon <code>FetchType.LAZY</code> en todas las relaciones; sobrescribe <code>@ManyToOne</code> y <code>@OneToOne</code>, que por defecto son EAGER</li>
+                        <li>Actualiza siempre el lado propietario de una relación bidireccional; actualiza los dos lados para que el grafo de objetos en memoria siga siendo coherente</li>
+                        <li>Usa métodos auxiliares (<code>addItem()</code>, <code>removeItem()</code>) para encapsular la actualización de los dos lados; no dejes nunca que quien llama manipule las colecciones directamente</li>
+                        <li>Elige los tipos de cascade explícitamente en cada relación: <code>{PERSIST, MERGE}</code> es el valor por defecto seguro; añade <code>REMOVE</code> solo cuando los hijos no puedan existir sin el padre</li>
+                        <li>Sustituye <code>@ManyToMany</code> por una entidad intermedia: tarde o temprano necesitarás columnas extra, y la migración es dolorosa</li>
+                        <li>Implementa siempre <code>equals()</code> y <code>hashCode()</code> en las claves compuestas <code>@Embeddable</code>: JPA lo necesita para que las colecciones se comporten correctamente</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No uses <code>FetchType.EAGER</code> para "arreglar" una <code>LazyInitializationException</code>: usa JOIN FETCH o <code>@EntityGraph</code> en la consulta concreta que necesita los datos</li>
+                        <li>No escribas <code>cascade = CascadeType.ALL, orphanRemoval = true</code> por reflejo: pregúntate si al borrar el padre deben borrarse los hijos; si tienes dudas, la respuesta es no</li>
+                        <li>No uses en <code>mappedBy</code> el nombre de la columna (<code>"customer_id"</code>) en lugar del nombre del campo (<code>"customer"</code>): lanzará una excepción de mapeo al arrancar</li>
+                        <li>No uses un <code>@OneToMany</code> unidireccional sin <code>@JoinColumn</code>: JPA genera una tabla de unión extra donde no debería haber ninguna</li>
+                        <li>No confíes en <code>FetchType.LAZY</code> en el lado inverso de un <code>@OneToOne</code> sin bytecode enhancement: se carga de forma anticipada sin avisar</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué es el lado propietario de una relación en JPA y por qué importa?</summary>
+                        <p>El lado propietario es la entidad que contiene la columna de clave foránea en la base de datos, normalmente el lado <code>@ManyToOne</code>. Importa porque JPA solo mira el lado propietario para generar el SQL. Si actualizas solo el lado inverso (el que tiene <code>mappedBy</code>), el cambio no se escribirá en la base de datos. Lo correcto es actualizar siempre el lado propietario y, opcionalmente, también la colección del lado inverso para que el grafo de objetos en memoria siga siendo coherente.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es <code>orphanRemoval = true</code> y cuándo deberías usarlo?</summary>
+                        <p><code>orphanRemoval = true</code> significa que, cuando se quita una entidad hija de la colección de su padre, JPA lanza un DELETE para ese hijo. Sin él, quitarla de la colección solo pone la clave foránea a null. Úsalo cuando los hijos dependen estrictamente del padre y no pueden existir por separado: las líneas de un pedido son el ejemplo canónico. No lo uses en relaciones donde el hijo tiene sentido por sí mismo, como los pedidos de un cliente.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es el problema N+1 y cómo lo detectas?</summary>
+                        <p>El N+1 ocurre cuando cargar N entidades provoca N consultas adicionales para cargar una asociación lazy, una por entidad en lugar de un único JOIN. Detección: activa el log de SQL (<code>spring.jpa.show-sql=true</code> y <code>logging.level.org.hibernate.type=TRACE</code>) y busca consultas idénticas repetidas que solo cambian en el parámetro del ID. Solución: usa JOIN FETCH o <code>@EntityGraph</code> en la consulta que necesita la asociación.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Tienes una entidad <code>Customer</code> con <code>@OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)</code> en la colección <code>orders</code>. Se borra un cliente. ¿Qué pasa y es correcto?</summary>
+                        <p>Se borran todos los pedidos del cliente: el cascade REMOVE se propaga a cada pedido de la colección, y esos pedidos se propagan a su vez a sus líneas si esa relación también tiene cascade REMOVE. En una aplicación de e-commerce, esto casi seguro que no es correcto. Los pedidos son registros financieros que hay que conservar por contabilidad, auditoría y cumplimiento normativo, exista o no la cuenta del cliente. La configuración de cascade correcta para esta relación es solo <code>{PERSIST, MERGE}</code>. El borrado del cliente debería bloquearlo una restricción FK de la base de datos (si aún hay pedidos) o resolverse con un patrón de soft delete (<code>deleted_at TIMESTAMPTZ</code>) que nunca llega a eliminar la fila. <code>CascadeType.ALL</code> solo es correcto para hijos estrictamente dependientes, los que no tienen sentido de negocio fuera del padre, como <code>OrderItem</code> respecto a <code>Order</code>.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Declaras <code>@OneToOne(fetch = FetchType.LAZY)</code> en el lado inverso de una relación bidireccional. En producción ves que la asociación siempre se carga de forma anticipada pese a la declaración. ¿Por qué?</summary>
+                        <p>En el lado inverso de un <code>@OneToOne</code>, Hibernate no puede usar un proxy sin saber si existe la fila asociada. Un objeto proxy tendría que devolver null si no existe la fila, pero un proxy nulo no es lo mismo que una referencia nula: Hibernate no puede distinguir "no hay entidad asociada" de "la entidad existe, pero aún no se ha cargado" sin hacer una consulta. El resultado: el lado inverso se carga de forma anticipada para saber si existe, ignorando la declaración <code>LAZY</code>. Soluciones: usar bytecode enhancement mediante <code>hibernate-enhance-maven-plugin</code> con <code>enableLazyInitialization = true</code>, que instrumenta el proxy para gestionar bien las asociaciones que pueden ser nulas; o reestructurar con <code>@MapsId</code> (clave primaria compartida), donde Hibernate sabe que la FK es igual a la PK y puede crear un proxy sin condiciones.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué deberías sustituir <code>@ManyToMany</code> por una entidad intermedia en casi todos los casos de uso en producción?</summary>
+                        <p>Un <code>@ManyToMany</code> puro genera una tabla de unión con solo dos columnas de clave foránea. En la práctica, la unión siempre acaba necesitando datos adicionales: una cantidad, el precio en el momento de la compra, una marca de tiempo, un estado. Añadir columnas a la tabla de unión de un <code>@ManyToMany</code> puro obliga de todos modos a convertirla en una entidad intermedia, y esa migración es traumática porque hay que cambiar todo el código de la aplicación que hace referencia a la colección. Empezar con una entidad intermedia cuesta una clase más y te da un sitio para cualquier dato futuro de la unión, una semántica de propiedad limpia, una gestión explícita de la clave compuesta y la posibilidad de consultar la tabla de unión como una entidad de pleno derecho en JPQL. En concreto, en el dominio de e-commerce: <code>Order ↔ Product</code> a través de <code>OrderItem</code> con <code>quantity</code> y <code>unitPrice</code> es el ejemplo de manual; un <code>@ManyToMany</code> puro haría imposible guardar qué se compró realmente y a qué precio.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../../../topics/databases/sql.html" class="related-link"><span class="related-icon">🗄️</span>Fundamentos de SQL</a> <a href="../../../topics/databases/transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../../../topics/spring/data-jpa.html" class="related-link"><span class="related-icon">🍃</span>Spring Data JPA</a> <a href="../../../topics/jakarta-ee/jpa.html" class="related-link"><span class="related-icon">☕</span>Jakarta JPA</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=74d42b67"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+    <script src="../../../js/demos.js?v=70de5735"></script>
+</body>
+</html>

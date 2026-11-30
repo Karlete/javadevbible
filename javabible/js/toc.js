@@ -13,6 +13,9 @@
 (function () {
     'use strict';
 
+    // Spanish mirror (es/): pages declare <html lang="es">.
+    const ES = document.documentElement.lang === 'es';
+
     document.addEventListener('DOMContentLoaded', init);
 
     function init() {
@@ -94,11 +97,11 @@
         if (collapse) {
             nav.classList.add('toc-collapsed');
             btn.setAttribute('aria-expanded', 'false');
-            btn.setAttribute('aria-label', 'Expand table of contents');
+            btn.setAttribute('aria-label', ES ? 'Expandir el índice de contenidos' : 'Expand table of contents');
         } else {
             nav.classList.remove('toc-collapsed');
             btn.setAttribute('aria-expanded', 'true');
-            btn.setAttribute('aria-label', 'Collapse table of contents');
+            btn.setAttribute('aria-label', ES ? 'Contraer el índice de contenidos' : 'Collapse table of contents');
         }
     }
 
