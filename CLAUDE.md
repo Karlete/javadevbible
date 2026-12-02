@@ -100,7 +100,7 @@ This is a knowledge resource. Spend the effort on pages with accurate informatio
 /.github/workflows/verify.yml      runs it on every push and PR
 /mcp/                              optional MCP server (see "MCP server" below)
 /docs/                             architecture map (architecture.html / architecture.json)
-/README.md  /CLAUDE.md  /LICENSE
+/README.md  /README.es.md  /CLAUDE.md  /LICENSE   README.es.md and mcp/README.es.md are hand-written: update them with their English pair
 /.editorconfig  /.gitattributes    UTF-8, LF, 4-space indent — enforced in the working tree
 /.vscode/settings.json             format-on-save disabled on purpose: small edits must give small diffs
 ```
@@ -240,7 +240,7 @@ Every topic page follows this structure. Deviating from it is a defect, not a st
 - Spring Boot 4.2 + Spring AI 2.1, Java 17, STDIO transport, `web-application-type=none`. Stdout is the protocol channel: never print to it. Logs go to `javadevbible-mcp.log`.
 - Tools: `search_topics`, `get_topic_content`, `list_categories`. All read `javabible/` from disk (`JAVABIBLE_ROOT` env var, else `../javabible`, else `./javabible`).
 - `search_topics` must rank exactly like `search.js`: every word must match (AND), plurals also match their singular, one-character words are dropped when longer ones exist, ties sort by title. When one changes, the other changes in the same commit, and `JavaBibleToolsTest` gets a case for it.
-- `mcp/README.md` is included in `verify.sh`'s count check, so its "N topic pages" must be exact.
+- `mcp/README.md` and `mcp/README.es.md` are included in `verify.sh`'s count check, so their "N topic pages" / "N temas" must be exact.
 
 ## Workflow
 
@@ -274,7 +274,7 @@ Every topic page follows this structure. Deviating from it is a defect, not a st
 3. Add an `<li>` to the matching category card in `javabible/index.html`.
 4. Link it from the Related Topics of at least one sibling.
 5. After committing the page, run `bash tools/sitemap.sh` and commit `javabible/sitemap.xml` (the new URL and its `<lastmod>` come from git).
-6. Update every stated topic count: `javabible/index.html` (meta description, JSON-LD description, the hero's stats sentence), `README.md`, `CLAUDE.md`, `mcp/README.md`.
+6. Update every stated topic count: `javabible/index.html` (meta description, JSON-LD description, the hero's stats sentence), `README.md`, `README.es.md`, `CLAUDE.md`, `mcp/README.md`, `mcp/README.es.md`.
 7. `bash tools/verify.sh`, then check it in a browser.
 
 ## Reference files

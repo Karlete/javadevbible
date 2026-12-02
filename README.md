@@ -1,5 +1,7 @@
 # JavaDev Bible
 
+*[Leer en español](README.es.md)*
+
 A static reference covering the Java ecosystem — 106 topics across 14 categories, written for junior and senior developers on the same page.
 
 **[Read it here →](https://karlete.github.io/javadevbible/javabible/index.html)**
@@ -8,11 +10,15 @@ A static reference covering the Java ecosystem — 106 topics across 14 categori
 
 ## What this is
 
-Hand-written HTML pages. No framework, no build step, no backend, no dependencies. Clone it, open `index.html`, and it works — on a plane, on a laptop with no network, in a directory on a USB stick.
+Hand-written HTML pages. No framework, no build step, no backend, no dependencies. Clone it and serve the folder — on a plane, on a laptop with no network, from a directory on a USB stick. Everything but the search box even works straight from the filesystem.
 
 Every code example is drawn from a single running e-commerce domain (`Customer`, `Order`, `OrderItem`, `Product`, `Invoice`) rather than the usual disconnected `Foo`/`Bar` snippets, so the examples read like one coherent codebase across every page. Every page opens by explaining what the thing *is* and what problem it exists to solve, before showing how to use it. Every page ends with interview questions split by seniority.
 
-The baseline is Spring Boot 4.x and Java 17–25. Java 25 is the current LTS.
+The baseline is Spring Boot 4.2 (Spring Framework 7.1) and Java 17–25. Java 25 is the current LTS.
+
+Each page that has been fact-checked says so under its title: which versions it was checked against, and on which day. A page without that stamp has not been reviewed yet, however recent its last edit. Reviews go one category at a time.
+
+The site is written in English. A Spanish translation is being added category by category under [`javabible/es/`](https://karlete.github.io/javadevbible/javabible/es/index.html), with a language switch on every translated page.
 
 ---
 
@@ -58,7 +64,7 @@ $ bash tools/verify.sh
 JavaDev Bible — integrity check
 
 1. Internal links
-  ✓ 1835 links checked, all resolve
+  ✓ 2180 links checked, all resolve
 
 2. Search index
   ✓ index and disk agree (106 pages)
@@ -95,7 +101,7 @@ JavaDev Bible — integrity check
   ✓ canonical, Open Graph, titles, JSON-LD breadcrumbs and Search Console file all in place
 
 13. Sitemap
-  ✓ sitemap.xml lists exactly the 109 pages on disk
+  ✓ sitemap.xml lists exactly the 126 pages on disk
 
 14. Field injection
   ✓ no @Autowired field injection outside tests and ❌ examples
@@ -104,19 +110,22 @@ JavaDev Bible — integrity check
   ✓ every page has junior and senior questions as <details class="qa">
 
 16. Review stamp
-  ✓ 12 page(s) stamped as reviewed; every stamp well formed
+  ✓ 25 page(s) stamped as reviewed; every stamp well formed
 
 17. Asset versions
-  ✓ 542 stylesheet/script references, all versioned with the current checksum
+  ✓ 622 stylesheet/script references, all versioned with the current checksum
 
-✓ 17/17 checks passed.
+18. Spanish mirror
+  ✓ 17 Spanish page(s), each paired with its English page
+
+✓ 18/18 checks passed.
 ```
 
-[`tools/verify.sh`](tools/verify.sh) walks every `href` in every page and resolves it against the filesystem; diffs the search index, the sitemap and the index-page category cards against what is on disk; catches the UTF-8 BOM that Windows editors reintroduce silently; fails on any `console.log` in production JS; checks that every CSS class used is defined somewhere (a dead class once styled nothing on 78 tables for months); parses every hand-highlighted code block for unbalanced `<span>`s and unescaped tags (an unescaped `<pid>` once vanished from a `jmap` command); rejects inline styles, side-by-side ASCII diagrams that break on phones and `@Autowired` field injection in sample code; checks every meta description and canonical URL; and fails when a hand-typed "N topics" or "N categories" in the site or the docs disagrees with what is on disk.
+[`tools/verify.sh`](tools/verify.sh) walks every `href` in every page and resolves it against the filesystem; diffs the search index, the sitemap and the index-page category cards against what is on disk; catches the UTF-8 BOM that Windows editors reintroduce silently; fails on any `console.log` in production JS; checks that every CSS class used is defined somewhere (a dead class once styled nothing on 78 tables for months); parses every hand-highlighted code block for unbalanced `<span>`s and unescaped tags (an unescaped `<pid>` once vanished from a `jmap` command); rejects inline styles, side-by-side ASCII diagrams that break on phones and `@Autowired` field injection in sample code; checks every meta description, canonical URL and review stamp; fails when a stylesheet or script reference carries a stale cache-busting checksum, or when a Spanish page has lost its English pair; and fails when a hand-typed "N topics" or "N categories" in the site or the docs disagrees with what is on disk.
 
 It is **pure bash — no Node, no npm, no `package.json`**. Adding a dependency to check a project whose defining constraint is *zero dependencies* would have missed the point. It runs on every push via [GitHub Actions](.github/workflows/verify.yml) and blocks the merge if the site's internal references do not hold together.
 
-It knows what it does not cover: referential integrity, not behaviour. That gap is deliberate, and I check it by hand.
+It knows what it does not cover: referential integrity, not behaviour, and not whether the content is *correct*. A page can pass every check and still describe a default that changed last year. That is what the review stamp is for, and I check it by hand.
 
 ---
 
@@ -163,12 +172,11 @@ Add this entry with your actual paths:
 
 Restart Claude Desktop. Then ask: *"What does JavaDevBible say about virtual threads?"*
 
-For Claude Code:
+For Claude Code (everything after `--` is the command that starts the server):
 ```bash
 claude mcp add javadevbible \
-  --command java \
-  --args "-jar,/absolute/path/to/mcp/target/javadevbible-mcp-1.0.0.jar" \
-  --env "JAVABIBLE_ROOT=/absolute/path/to/javabible"
+  -e JAVABIBLE_ROOT=/absolute/path/to/javabible \
+  -- java -jar /absolute/path/to/mcp/target/javadevbible-mcp-1.0.0.jar
 ```
 
 See [`mcp/README.md`](mcp/README.md) for troubleshooting.
@@ -179,7 +187,7 @@ See [`mcp/README.md`](mcp/README.md) for troubleshooting.
 
 **No framework.** Pages of prose and code samples have no client-side state to manage. React would have added a build step, a dependency tree, and a hydration cost to solve a problem this project does not have. The trade-off is real: there are no components, so the page template is duplicated in every page, and a structural change means touching every file. I accepted that, and `verify.sh` is part of how I live with it.
 
-**No i18n.** I built a Spanish translation layer — a 1,000-line dictionary and a language toggle — and then deleted it. Translating every page doubles the maintenance cost of every future content change, and the audience for this content reads English. One well-maintained language beats two half-maintained ones. The commit that removes it is [`5839d62`](https://github.com/karlete/javadevbible/commit/5839d62).
+**Spanish as a generated mirror, not a runtime toggle.** The first attempt was a translation layer inside the pages — a 1,000-line dictionary, a `data-i18n` attribute on every text node, and a language toggle. I deleted it ([`5839d62`](https://github.com/karlete/javadevbible/commit/5839d62)): it put the cost of a second language on every edit of every page. The Spanish site that exists now works the other way round. Sentences are translated once into a translation memory (`tools/i18n/tm/`), and `tools/i18n/build.js` generates `javabible/es/` from the English pages and that memory, with the `hreflang` pair written into both. When an English page changes, `extract.js` lists only the sentences that changed, so a fix costs a retranslated sentence, not a retranslated page. The English pages carry no trace of it. The tooling is Node, but it runs on the author's machine like a text editor does: the site, its checks and CI still depend on nothing.
 
 **Search results are real anchors.** They were `<div onclick="location.href=...">`, which is not focusable, not openable in a new tab, and not announced as a link by a screen reader. They are `<a href>` now, built with `createElement` and `textContent` rather than `innerHTML`, so index content cannot be interpreted as markup — there is nothing left to escape.
 
@@ -193,9 +201,11 @@ See [`mcp/README.md`](mcp/README.md) for troubleshooting.
 
 **Fonts are files, not a dependency.** The four faces are self-hosted WOFF2 files in `javabible/fonts/` (latin subset, SIL Open Font License, see `fonts/OFL.txt`), not loaded from a font CDN. There is no third-party request, nothing to install, and the site still works offline. `font-display: swap` shows the fallback at once, so a slow connection never hides text. The cost is about 310 KB on the first visit, cached afterwards.
 
-**Motion is minimal and opt-out.** The home hero is static. The only animations are the category row flashing when you land on it, the reading progress bar, and small hover transitions; under `prefers-reduced-motion` they are reduced to a single instant frame.
+**Cache busting without a bundler.** Every stylesheet and script is referenced as `main.css?v=<checksum>`. `tools/assets.sh` rewrites those references after a change to `css/` or `js/`, so a returning visitor never gets new HTML with an old stylesheet, and `verify.sh` fails if one is stale.
 
-**A meta description on every page, but no SEO strategy.** This project does not chase search rankings — a personal portfolio with no backlinks and no domain authority is not going to outrank Baeldung, and trying would be effort spent on the wrong problem. The meta description exists because Lighthouse scores it and because a shared link should preview cleanly.
+**Motion is minimal and opt-out.** The home hero is static. The only animations are the category row flashing when you land on it, the reading progress bar, small hover transitions and three interactive demos (N+1 queries, GC generations, thread states) that move only when you press a button; under `prefers-reduced-motion` they are reduced to a single instant frame.
+
+**Search basics, not an SEO race.** A personal reference with no backlinks is not going to outrank Baeldung, and chasing that would be effort spent on the wrong problem. What it does do is the part that costs nothing to keep true: titles written with the terms people actually type, one-sentence descriptions, a canonical URL, Open Graph cards so a shared link previews cleanly, JSON-LD breadcrumbs, and a sitemap whose `<lastmod>` comes from git rather than from a hand-typed date. `verify.sh` checks all of it.
 
 **No chatbot widget.** Embedding an AI widget in a public static site requires an API key in the client — which is an API key published to the world. Instead, the MCP server exposes the content for anyone to query with their own model and their own key. The static site stays strictly static; the AI integration lives in a separate, opt-in layer.
 
@@ -229,10 +239,12 @@ bash tools/verify.sh --full   # do not truncate long failure lists
 javabible/
 ├── index.html              category navigation and search
 ├── topics/{category}/      106 topic pages across 14 categories
+├── es/                     Spanish mirror, same paths (generated by tools/i18n/build.js)
 ├── css/                    main (design tokens, layout), syntax-highlighting (code theme), toc
 ├── js/                     search, navigation, toc, demos
 ├── fonts/                  self-hosted Newsreader, IBM Plex Sans, JetBrains Mono + OFL.txt
 ├── img/                    og-card.jpg, the share image
+├── sitemap.xml             generated by tools/sitemap.sh
 └── data/
     └── search-index.json   verified in CI against disk, both directions
 
@@ -241,10 +253,12 @@ mcp/                        MCP server — exposes content to AI assistants
 ├── README.md               setup and troubleshooting
 └── src/
 
-tools/verify.sh             integrity checker — 17 checks, pure bash
+tools/verify.sh             integrity checker, pure bash
 tools/sitemap.sh            regenerates the sitemap with git-based <lastmod>
 tools/assets.sh             versions css/js references with ?v=<checksum>
-.github/workflows/          runs it on every push
+tools/i18n/                 Spanish pipeline: translation memory (tm/), extract, check, build
+.github/workflows/          runs verify.sh on every push and pull request
+docs/                       architecture map
 CLAUDE.md                   the conventions every page must satisfy
 ```
 

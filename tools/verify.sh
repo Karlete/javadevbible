@@ -354,7 +354,7 @@ fi
 # the hero said "94+" when the real number carried no "+". This check reads
 # every "<N> topic..." and "<N> categor..." claim and compares it with disk.
 # Numbers written as words ("ninety") are invisible to it, so the docs must
-# not use them for current state.
+# not use them for current state. The Spanish files are read too ("106 temas").
 
 header "7. Hand-written counts"
 
@@ -371,12 +371,12 @@ if [[ "$CARD_N" -ne "$CAT_N" ]]; then
     "$CARD_N" "$CAT_N" >> "$TMP/counts.txt"
 fi
 
-for doc in "$SITE_ROOT/index.html" "$REPO_ROOT/README.md" "$REPO_ROOT/CLAUDE.md" "$REPO_ROOT/mcp/README.md"; do
+for doc in "$SITE_ROOT/index.html" "$SITE_ROOT/es/index.html" "$REPO_ROOT/README.md" "$REPO_ROOT/README.es.md" "$REPO_ROOT/CLAUDE.md" "$REPO_ROOT/mcp/README.md" "$REPO_ROOT/mcp/README.es.md"; do
   [[ -f "$doc" ]] || continue
   while IFS=: read -r line_no claim; do
     n="${claim%%[!0-9]*}"                  # leading digits only: "94+ topic" → 94
     case "$claim" in
-      *[Tt]opic*) expected="$TOPIC_N" ;;
+      *[Tt]opic*|*[Tt]ema*) expected="$TOPIC_N" ;;
       *)          expected="$CAT_N"   ;;
     esac
     # A "+" is a claim the site cannot keep: the count is exact, so say it exactly.
@@ -384,7 +384,7 @@ for doc in "$SITE_ROOT/index.html" "$REPO_ROOT/README.md" "$REPO_ROOT/CLAUDE.md"
       printf '%s:%s  →  "%s" (disk: %s)\n' \
         "${doc#"$REPO_ROOT/"}" "$line_no" "$claim" "$expected" >> "$TMP/counts.txt"
     fi
-  done < <(grep -noiE '[0-9]+\+?[[:space:]]+(in-depth[[:space:]]+)?(topic|categor)' "$doc" || true)
+  done < <(grep -noiE '[0-9]+\+?[[:space:]]+(in-depth[[:space:]]+)?(topic|categor|tema)' "$doc" || true)
 done
 
 COUNTS_N=$(grep -c . "$TMP/counts.txt" || true)
