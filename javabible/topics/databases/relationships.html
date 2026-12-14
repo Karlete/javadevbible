@@ -509,7 +509,7 @@
     JOIN FETCH o.customer
     WHERE o.status = :status
     """</span>)
-<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findByStatusWithCustomer</span>(<span class="annotation">@Param</span>(<span class="string">"status"</span>) <span class="class-name">String</span> status);
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findByStatusWithCustomer</span>(<span class="annotation">@Param</span>(<span class="string">"status"</span>) <span class="class-name">OrderStatus</span> status);
 <span class="comment">// SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id
 // WHERE o.status = ?
 // → 1 query, all data</span></code></pre>
@@ -534,11 +534,12 @@
 <span class="annotation">@Query</span>(<span class="string">"SELECT o FROM Order o WHERE o.id = :id"</span>)
 <span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findByIdWithDetails</span>(<span class="annotation">@Param</span>(<span class="string">"id"</span>) <span class="class-name">Long</span> id);</code></pre>
 
-                <h3>Fix 3: Batch size (global fallback for collections)</h3>
+                <h3>Fix 3: Batch size (global fallback for lazy associations)</h3>
                 <figure class="code-file">
                     <figcaption><span class="code-path">src/main/resources/application.properties — global</span></figcaption>
-                    <pre><code><span class="comment"># Hibernate fetches lazy collections in batches:
-# instead of 50 queries (one per order) it runs ceiling(50/20) = 3</span>
+                    <pre><code><span class="comment"># Hibernate initialises pending lazy associations in batches (WHERE id IN (...)):
+# @ManyToOne proxies like order.customer as well as collections like order.items.
+# Instead of 50 queries (one per order) it runs ceiling(50/20) = 3</span>
 spring.jpa.properties.hibernate.default_batch_fetch_size=20</code></pre>
                 </figure>
 
@@ -669,8 +670,9 @@ orderRepo.save(order);
                         <p>N+1 happens when loading N entities triggers N additional queries
                     to load a lazy association — one per entity instead of a single
                     JOIN. Detection: enable SQL logging
-                    (<code>spring.jpa.show-sql=true</code> and
-                    <code>logging.level.org.hibernate.type=TRACE</code>) and look for
+                    (<code>logging.level.org.hibernate.SQL=DEBUG</code> for the statements and,
+                    on Hibernate 6+, <code>logging.level.org.hibernate.orm.jdbc.bind=TRACE</code>
+                    for the bound parameters) and look for
                     repeated identical queries differing only in the ID parameter.
                     Fix: use JOIN FETCH or <code>@EntityGraph</code> on the query
                     that needs the association.</p>
