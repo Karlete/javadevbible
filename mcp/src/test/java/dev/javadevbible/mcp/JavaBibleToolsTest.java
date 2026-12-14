@@ -58,4 +58,46 @@ class JavaBibleToolsTest {
         List<Map<String, String>> results = tools.search_topics("java", 5);
         assertThat(results).hasSizeLessThanOrEqualTo(5);
     }
+
+    @Test
+    void maxResultsDefaultsToTenAndIsCappedAtTwenty() {
+        assertThat(tools.search_topics("java", null)).hasSize(10);
+        assertThat(tools.search_topics("java", 50)).hasSize(20);
+    }
+
+    @Test
+    void toolDescriptionExampleReturnsTheJpaPages() {
+        // "jpa lazy loading" is the example in search_topics' own description.
+        assertThat(titles("jpa lazy loading").subList(0, 3))
+                .contains("Spring Data JPA", "Entity Relationships");
+    }
+
+    @Test
+    void jpaRanksJpaPagesAboveOptional() {
+        List<String> titles = titles("jpa");
+        int optional = titles.indexOf("Optional Class");
+        int springDataJpa = titles.indexOf("Spring Data JPA");
+        int jpa = titles.indexOf("JPA — Java Persistence API");
+        assertThat(springDataJpa).isNotNegative();
+        assertThat(jpa).isNotNegative();
+        if (optional >= 0) {
+            assertThat(springDataJpa).isLessThan(optional);
+            assertThat(jpa).isLessThan(optional);
+        }
+    }
+
+    @Test
+    void springSecurityRanksItsOwnPageFirst() {
+        assertThat(titles("spring security")).first().isEqualTo("Spring Security");
+    }
+
+    @Test
+    void punctuatedTermNPlusOneFindsEntityRelationships() {
+        assertThat(titles("n+1")).contains("Entity Relationships");
+    }
+
+    @Test
+    void unknownTermReturnsNothing() {
+        assertThat(titles("xyzzyqwerty")).isEmpty();
+    }
 }
