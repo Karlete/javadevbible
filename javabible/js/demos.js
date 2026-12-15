@@ -260,9 +260,9 @@
     ];
 
     const KIND_LABEL = {
-        request: 'request-scoped (DTO, JSON buffer)',
-        cart: 'shopping cart, lives 2 GCs',
-        cache: 'product cache entry, lives forever'
+        request: ES ? 'de una petición (DTO, buffer JSON)' : 'request-scoped (DTO, JSON buffer)',
+        cart: ES ? 'carrito de la compra, vive 2 GC' : 'shopping cart, lives 2 GCs',
+        cache: ES ? 'entrada de la caché de productos, vive siempre' : 'product cache entry, lives forever'
     };
 
     function initGcGenerations(figure) {
@@ -274,12 +274,12 @@
         summary.setAttribute('aria-live', 'polite');
         const log = el('ol', 'demo-log');
 
-        const fill = button('Fill Eden (12 requests)', function () {
+        const fill = button(ES ? 'Llenar Eden (12 peticiones)' : 'Fill Eden (12 requests)', function () {
             heap.s0.concat(heap.s1, heap.old).forEach(function (obj) { obj.fresh = false; });
             BURST.forEach(function (template) {
                 heap.eden.push({ kind: template.kind, life: template.life, age: 0, fresh: true });
             });
-            summary.textContent = 'Eden is full. The next allocation triggers a minor GC.';
+            summary.textContent = ES ? 'Eden está lleno. La siguiente asignación provoca un minor GC.' : 'Eden is full. The next allocation triggers a minor GC.';
             render();
         });
 
@@ -310,21 +310,35 @@
             heap.copiedTotal += copied + promoted;
 
             log.appendChild(logRow(
-                'Minor GC #' + heap.gcs + ': ' + dead + ' reclaimed, ' + copied + ' copied to ' +
-                    to.toUpperCase() + ', ' + promoted + ' promoted',
-                'Eden and the old survivor space are now empty; only the ' + (copied + promoted) +
-                    ' live objects were touched.'
+                ES
+                    ? 'Minor GC n.º ' + heap.gcs + ': ' + dead + ' recuperados, ' + copied + ' copiados a ' +
+                        to.toUpperCase() + ', ' + promoted + ' promocionados'
+                    : 'Minor GC #' + heap.gcs + ': ' + dead + ' reclaimed, ' + copied + ' copied to ' +
+                        to.toUpperCase() + ', ' + promoted + ' promoted',
+                ES
+                    ? 'Eden y el espacio survivor antiguo quedan vacíos; solo se tocaron los ' + (copied + promoted) +
+                        ' objetos vivos.'
+                    : 'Eden and the old survivor space are now empty; only the ' + (copied + promoted) +
+                        ' live objects were touched.'
             ));
 
-            summary.textContent = heap.gcs === 1
-                ? 'The cost of a minor GC follows the live objects it copies, not the garbage: the ' +
-                    dead + ' dead objects were never visited.'
-                : 'Old Gen grows only with what really lives long. A cache with no size limit fills it ' +
-                    'the same way, one promotion per GC, until a much slower old-generation collection is needed.';
+            if (ES) {
+                summary.textContent = heap.gcs === 1
+                    ? 'El coste de un minor GC depende de los objetos vivos que copia, no de la basura: los ' +
+                        dead + ' objetos muertos ni se visitaron.'
+                    : 'Old Gen solo crece con lo que de verdad vive mucho. Una caché sin límite de tamaño la llena ' +
+                        'igual, una promoción por GC, hasta que hace falta una recolección de la generación old, mucho más lenta.';
+            } else {
+                summary.textContent = heap.gcs === 1
+                    ? 'The cost of a minor GC follows the live objects it copies, not the garbage: the ' +
+                        dead + ' dead objects were never visited.'
+                    : 'Old Gen grows only with what really lives long. A cache with no size limit fills it ' +
+                        'the same way, one promotion per GC, until a much slower old-generation collection is needed.';
+            }
             render();
         });
 
-        const reset = button('Reset', start);
+        const reset = button(ES ? 'Reiniciar' : 'Reset', start);
 
         function regionView(name, objects, note) {
             const box = el('section', 'demo-region');
@@ -337,12 +351,13 @@
             objects.forEach(function (obj) {
                 counts[obj.kind] = (counts[obj.kind] || 0) + 1;
                 const cell = el('li', 'demo-cell is-' + obj.kind + (obj.fresh ? ' is-fresh' : ''), String(obj.age));
-                cell.title = KIND_LABEL[obj.kind] + ', age ' + obj.age;
+                cell.title = KIND_LABEL[obj.kind] + (ES ? ', edad ' : ', age ') + obj.age;
                 cells.appendChild(cell);
             });
             const parts = Object.keys(counts).map(function (k) { return counts[k] + ' ' + k; });
-            cells.setAttribute('aria-label', name + ': ' + (parts.length ? parts.join(', ') : 'empty'));
-            if (!objects.length) cells.appendChild(el('li', 'demo-cell is-empty', 'empty'));
+            const empty = ES ? 'vacío' : 'empty';
+            cells.setAttribute('aria-label', name + ': ' + (parts.length ? parts.join(', ') : empty));
+            if (!objects.length) cells.appendChild(el('li', 'demo-cell is-empty', empty));
             box.appendChild(cells);
             return box;
         }
@@ -350,10 +365,12 @@
         function render() {
             regions.textContent = '';
             regions.appendChild(regionView('Eden', heap.eden, heap.eden.length + ' / ' + EDEN_SLOTS));
-            regions.appendChild(regionView('Survivor S0', heap.s0, heap.from === 's0' && heap.gcs ? 'from' : ''));
-            regions.appendChild(regionView('Survivor S1', heap.s1, heap.from === 's1' ? 'from' : ''));
-            regions.appendChild(regionView('Old Gen', heap.old, 'age ≥ ' + TENURING_THRESHOLD));
-            counter.textContent = 'Minor GCs: ' + heap.gcs + ' · objects copied: ' + heap.copiedTotal;
+            regions.appendChild(regionView('Survivor S0', heap.s0, heap.from === 's0' && heap.gcs ? (ES ? 'origen' : 'from') : ''));
+            regions.appendChild(regionView('Survivor S1', heap.s1, heap.from === 's1' ? (ES ? 'origen' : 'from') : ''));
+            regions.appendChild(regionView('Old Gen', heap.old, (ES ? 'edad ≥ ' : 'age ≥ ') + TENURING_THRESHOLD));
+            counter.textContent = ES
+                ? 'Minor GC: ' + heap.gcs + ' · objetos copiados: ' + heap.copiedTotal
+                : 'Minor GCs: ' + heap.gcs + ' · objects copied: ' + heap.copiedTotal;
             fill.disabled = heap.eden.length > 0;
             collect.disabled = heap.eden.length === 0;
         }
@@ -361,14 +378,17 @@
         function start() {
             heap = { eden: [], s0: [], s1: [], old: [], from: 's0', gcs: 0, copiedTotal: 0 };
             log.textContent = '';
-            summary.textContent = 'Each cell is an object and the number is its age (minor GCs survived). ' +
-                'Fill Eden, then collect it.';
+            summary.textContent = ES
+                ? 'Cada celda es un objeto y el número es su edad (minor GC a los que ha sobrevivido). ' +
+                    'Llena Eden y luego recolecta.'
+                : 'Each cell is an object and the number is its age (minor GCs survived). ' +
+                    'Fill Eden, then collect it.';
             render();
         }
 
         const controls = el('div', 'demo-controls');
         controls.setAttribute('role', 'group');
-        controls.setAttribute('aria-label', 'Heap actions');
+        controls.setAttribute('aria-label', ES ? 'Acciones sobre el heap' : 'Heap actions');
         controls.appendChild(fill);
         controls.appendChild(collect);
         controls.appendChild(reset);
@@ -381,8 +401,9 @@
         });
 
         figure.textContent = '';
-        figure.appendChild(el('figcaption', null,
-            'Run it: checkout traffic on a generational heap (tenuring threshold ' + TENURING_THRESHOLD + ')'));
+        figure.appendChild(el('figcaption', null, ES
+            ? 'Pruébalo: tráfico de checkout en un heap generacional (umbral de promoción ' + TENURING_THRESHOLD + ')'
+            : 'Run it: checkout traffic on a generational heap (tenuring threshold ' + TENURING_THRESHOLD + ')'));
         figure.appendChild(controls);
         figure.appendChild(counter);
         figure.appendChild(regions);
@@ -403,43 +424,43 @@
     const THREAD_ACTIONS = {
         NEW: [
             { call: 'worker.run()', to: 'NEW',
-              note: 'run() executes on the CALLER’s thread. No new thread starts; worker stays NEW.' },
+              note: ES ? 'run() se ejecuta en el hilo de QUIEN LLAMA. No arranca ningún hilo; worker sigue en NEW.' : 'run() executes on the CALLER’s thread. No new thread starts; worker stays NEW.' },
             { call: 'worker.start()', to: 'RUNNABLE',
-              note: 'Now schedulable. RUNNABLE means running or ready to run: Java does not tell the two apart.' }
+              note: ES ? 'Ya se puede planificar. RUNNABLE significa ejecutándose o listo para ejecutarse: Java no distingue entre los dos.' : 'Now schedulable. RUNNABLE means running or ready to run: Java does not tell the two apart.' }
         ],
         RUNNABLE: [
-            { call: 'jdbc.query(…) waits on the socket', to: 'RUNNABLE',
-              note: 'Blocking I/O still reports RUNNABLE. A thread dump full of RUNNABLE threads can be an app stalled on the database.' },
-            { call: 'synchronized (reservations) {  // held by another thread', to: 'BLOCKED',
-              note: 'Waiting to acquire a monitor someone else holds.' },
+            { call: ES ? 'jdbc.query(…) espera en el socket' : 'jdbc.query(…) waits on the socket', to: 'RUNNABLE',
+              note: ES ? 'La E/S bloqueante sigue apareciendo como RUNNABLE. Un thread dump lleno de hilos RUNNABLE puede ser una aplicación atascada en la base de datos.' : 'Blocking I/O still reports RUNNABLE. A thread dump full of RUNNABLE threads can be an app stalled on the database.' },
+            { call: ES ? 'synchronized (reservations) {  // lo tiene otro hilo' : 'synchronized (reservations) {  // held by another thread', to: 'BLOCKED',
+              note: ES ? 'Esperando para adquirir un monitor que tiene otro.' : 'Waiting to acquire a monitor someone else holds.' },
             { call: 'reservations.wait()', to: 'WAITING',
-              note: 'Releases the monitor and parks with no timeout until notify()/notifyAll() or an interrupt.' },
-            { call: 'Thread.sleep(200)  // back off before a retry', to: 'TIMED_WAITING',
-              note: 'sleep() releases no locks: any monitor this thread holds stays held for the 200 ms.' },
-            { call: 'run() returns', to: 'TERMINATED',
-              note: 'Finished. An uncaught exception ends the thread the same way.' }
+              note: ES ? 'Libera el monitor y se aparca sin timeout hasta un notify()/notifyAll() o una interrupción.' : 'Releases the monitor and parks with no timeout until notify()/notifyAll() or an interrupt.' },
+            { call: ES ? 'Thread.sleep(200)  // espera antes de reintentar' : 'Thread.sleep(200)  // back off before a retry', to: 'TIMED_WAITING',
+              note: ES ? 'sleep() no libera ningún lock: cualquier monitor que tenga este hilo sigue retenido durante los 200 ms.' : 'sleep() releases no locks: any monitor this thread holds stays held for the 200 ms.' },
+            { call: ES ? 'run() retorna' : 'run() returns', to: 'TERMINATED',
+              note: ES ? 'Terminado. Una excepción no capturada acaba el hilo de la misma forma.' : 'Finished. An uncaught exception ends the thread the same way.' }
         ],
         BLOCKED: [
             { call: 'worker.interrupt()', to: 'BLOCKED',
-              note: 'Interrupting does not free a thread BLOCKED on synchronized. ReentrantLock.lockInterruptibly() can be interrupted.' },
-            { call: 'the holder leaves its synchronized block', to: 'RUNNABLE',
-              note: 'Monitor acquired; the thread is schedulable again.' }
+              note: ES ? 'Interrumpir no libera a un hilo BLOCKED en synchronized. ReentrantLock.lockInterruptibly() sí se puede interrumpir.' : 'Interrupting does not free a thread BLOCKED on synchronized. ReentrantLock.lockInterruptibly() can be interrupted.' },
+            { call: ES ? 'el que lo tiene sale de su bloque synchronized' : 'the holder leaves its synchronized block', to: 'RUNNABLE',
+              note: ES ? 'Monitor adquirido; el hilo vuelve a poder planificarse.' : 'Monitor acquired; the thread is schedulable again.' }
         ],
         WAITING: [
-            { call: 'reservations.notifyAll()  // from another thread', to: 'BLOCKED',
-              note: 'Woken, but it must re-acquire the monitor first: BLOCKED until the notifier leaves its synchronized block.' },
+            { call: ES ? 'reservations.notifyAll()  // desde otro hilo' : 'reservations.notifyAll()  // from another thread', to: 'BLOCKED',
+              note: ES ? 'Despertado, pero antes tiene que volver a adquirir el monitor: BLOCKED hasta que el que notificó salga de su bloque synchronized.' : 'Woken, but it must re-acquire the monitor first: BLOCKED until the notifier leaves its synchronized block.' },
             { call: 'worker.interrupt()', to: 'RUNNABLE',
-              note: 'wait() throws InterruptedException once the monitor is re-acquired. Restore the flag or propagate it.' }
+              note: ES ? 'wait() lanza InterruptedException en cuanto recupera el monitor. Restaura el flag o propágala.' : 'wait() throws InterruptedException once the monitor is re-acquired. Restore the flag or propagate it.' }
         ],
         TIMED_WAITING: [
-            { call: '200 ms elapse', to: 'RUNNABLE',
-              note: 'The timeout ends the wait without any other thread involved.' },
+            { call: ES ? 'pasan 200 ms' : '200 ms elapse', to: 'RUNNABLE',
+              note: ES ? 'El timeout acaba la espera sin que intervenga ningún otro hilo.' : 'The timeout ends the wait without any other thread involved.' },
             { call: 'worker.interrupt()', to: 'RUNNABLE',
-              note: 'sleep() throws InterruptedException and clears the flag: call Thread.currentThread().interrupt() in the catch.' }
+              note: ES ? 'sleep() lanza InterruptedException y borra el flag: llama a Thread.currentThread().interrupt() en el catch.' : 'sleep() throws InterruptedException and clears the flag: call Thread.currentThread().interrupt() in the catch.' }
         ],
         TERMINATED: [
-            { call: 'worker.start()  // again', to: 'TERMINATED', error: true,
-              note: 'IllegalThreadStateException: a Thread runs once. Submit a new task to an executor instead.' }
+            { call: ES ? 'worker.start()  // otra vez' : 'worker.start()  // again', to: 'TERMINATED', error: true,
+              note: ES ? 'IllegalThreadStateException: un Thread se ejecuta una sola vez. En su lugar, envía una tarea nueva a un executor.' : 'IllegalThreadStateException: a Thread runs once. Submit a new task to an executor instead.' }
         ]
     };
 
@@ -447,7 +468,7 @@
         let state;
 
         const states = el('ol', 'demo-states');
-        states.setAttribute('aria-label', 'Thread.State values');
+        states.setAttribute('aria-label', ES ? 'Valores de Thread.State' : 'Thread.State values');
         const stateItems = {};
         THREAD_STATES.forEach(function (name) {
             const item = el('li', 'demo-state', name);
@@ -457,7 +478,7 @@
 
         const controls = el('div', 'demo-controls');
         controls.setAttribute('role', 'group');
-        controls.setAttribute('aria-label', 'Calls available in the current state');
+        controls.setAttribute('aria-label', ES ? 'Llamadas disponibles en el estado actual' : 'Calls available in the current state');
 
         const counter = el('p', 'demo-counter');
         const summary = el('p', 'demo-summary');
@@ -479,13 +500,15 @@
                 b.classList.add('is-code');
                 controls.appendChild(b);
             });
-            controls.appendChild(button('Reset', start));
+            controls.appendChild(button(ES ? 'Reiniciar' : 'Reset', start));
         }
 
         function apply(action) {
             const from = state;
             state = action.to;
-            const arrow = action.error ? 'throws' : (from === state ? 'stays ' + state : from + ' → ' + state);
+            const arrow = action.error
+                ? (ES ? 'lanza excepción' : 'throws')
+                : (from === state ? (ES ? 'sigue en ' : 'stays ') + state : from + ' → ' + state);
             const row = logRow(action.call, arrow + '. ' + action.note, from === state);
             if (action.error) row.classList.add('is-error');
             log.appendChild(row);
@@ -496,13 +519,18 @@
         function start() {
             state = 'NEW';
             log.textContent = '';
-            summary.textContent = 'Thread worker = new Thread(reserveStock); — created, not started. ' +
-                'Pick a call to see which state it leads to.';
+            summary.textContent = ES
+                ? 'Thread worker = new Thread(reserveStock); — creado, sin arrancar. ' +
+                    'Elige una llamada para ver a qué estado lleva.'
+                : 'Thread worker = new Thread(reserveStock); — created, not started. ' +
+                    'Pick a call to see which state it leads to.';
             render();
         }
 
         figure.textContent = '';
-        figure.appendChild(el('figcaption', null, 'Drive it: one stock-reservation worker thread'));
+        figure.appendChild(el('figcaption', null, ES
+            ? 'Manéjalo tú: un hilo trabajador que reserva stock'
+            : 'Drive it: one stock-reservation worker thread'));
         figure.appendChild(states);
         figure.appendChild(counter);
         figure.appendChild(controls);

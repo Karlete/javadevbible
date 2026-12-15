@@ -23,7 +23,7 @@ Categorías = nombres de carpeta de `topics/` (`fundamentals`, `spring`, `databa
    Borrar `todo/<categoría>.txt`.
 6. Si la categoría tiene una demo (`data-demo` en el HTML), traducir sus textos en `js/demos.js`
    con el patrón `ES ? '…' : '…'` que ya usa la demo `n-plus-one`, y ejecutar `bash tools/assets.sh`
-   antes de `build.js`. Pendientes: `gc-generations` y `thread-states` (las dos en `advanced`).
+   antes de `build.js`. Traducidas: `n-plus-one`, `gc-generations` y `thread-states`.
 
 Un `verify.sh` con «no lastmod» en páginas de `es/` es normal antes del commit: desaparece al
 commitear y volver a ejecutar `tools/sitemap.sh`.
@@ -76,6 +76,12 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | checked, unchecked, wildcard, type erasure, record, default method, effectively final, legacy | igual (en inglés) |
 | X vs Y (en prosa y títulos) | X frente a Y |
 | Senior Topics: … | Temas senior: … |
+| virtual thread / platform thread / carrier thread | hilo virtual / hilo de plataforma / hilo portador |
+| pinned (virtual thread) | fijado (pinned) |
+| lock, deadlock, livelock, happens-before, throughput, backpressure, heap dump, thread dump, work stealing, scalar replacement | igual (en inglés) |
+| starvation | inanición |
+| race condition | condición de carrera |
+| escape analysis, tiered compilation | escape analysis / compilación por niveles |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 

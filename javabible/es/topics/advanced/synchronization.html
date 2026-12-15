@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sincronización en Java: locks y el modelo de memoria - JavaDev Bible</title>
+    <meta name="description" content="Locks, latches, barreras, semáforos y el Java Memory Model: cómo se coordinan los hilos de forma segura, y los bugs de visibilidad que solo aparecen con carga.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/synchronization.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/synchronization.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/synchronization.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/synchronization.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Sincronización en Java: locks y el modelo de memoria">
+    <meta property="og:description" content="Locks, latches, barreras, semáforos y el Java Memory Model: cómo se coordinan los hilos de forma segura, y los bugs de visibilidad que solo aparecen con carga.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/synchronization.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=75283dc1">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Mecanismos de sincronización",
+              "name": "Sincronización en Java: locks y el modelo de memoria",
+              "description": "Locks, latches, barreras, semáforos y el Java Memory Model: cómo se coordinan los hilos de forma segura, y los bugs de visibilidad que solo aparecen con carga.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/advanced/synchronization.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Conceptos avanzados de Java",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Conceptos avanzados de Java",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#advanced"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Mecanismos de sincronización",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/advanced/synchronization.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#advanced">Conceptos avanzados de Java</a> / Mecanismos de sincronización
+            </nav>
+            <h1>Mecanismos de sincronización</h1>
+            <p class="topic-subtitle">Locks, latches, barreras, semáforos y el Java Memory Model</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 — <time datetime="2026-12-15">diciembre de 2026</time></p>
+            <a href="../../index.html#advanced" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es la sincronización?</h2>
+                <p>La <strong>sincronización</strong> es el conjunto de mecanismos que controlan cómo acceden los hilos al estado compartido y cómo se coordinan entre sí. Sin ella, las lecturas y escrituras concurrentes producen un comportamiento indefinido: actualizaciones perdidas, lecturas obsoletas y estructuras de datos corruptas.</p>
+
+                <p>Las herramientas de concurrencia de Java trabajan a dos niveles: <strong>exclusión mutua</strong> (solo un hilo a la vez puede acceder a un recurso: locks, <code>synchronized</code>, atómicos) y <strong>coordinación entre hilos</strong> (los hilos se avisan de que han terminado un trabajo, de que hay un recurso disponible o de que acaba una fase: latches, barreras, semáforos). Saber qué herramienta encaja con cada problema es lo que separa a un programador concurrente de alguien que esparce <code>synchronized</code> por todas partes y espera que salga bien.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">inventory/StockReservations.java</span></figcaption>
+                    <pre><code><span class="keyword">private final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Integer</span>&gt; stock = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;();
+
+<span class="keyword">public boolean</span> <span class="function">reserve</span>(<span class="class-name">String</span> sku, <span class="keyword">int</span> quantity) {
+    <span class="keyword">int</span> available = stock.getOrDefault(sku, <span class="number">0</span>);  <span class="comment">// two checkouts both read 1</span>
+    <span class="keyword">if</span> (available &lt; quantity) <span class="keyword">return false</span>;
+    stock.put(sku, available - quantity);          <span class="comment">// both write 0: one item, two orders</span>
+    <span class="keyword">return true</span>;
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">inventory/StockReservations.java</span></figcaption>
+                    <pre><code><span class="keyword">private final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Integer</span>&gt; stock = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;();
+<span class="keyword">private final</span> <span class="class-name">Object</span> lock = <span class="keyword">new</span> <span class="class-name">Object</span>();
+
+<span class="keyword">public boolean</span> <span class="function">reserve</span>(<span class="class-name">String</span> sku, <span class="keyword">int</span> quantity) {
+    <span class="comment">// The check and the update are one step: no thread can read the old
+    // count between them. Releasing the lock also publishes the new count
+    // to the next thread that takes it, which a plain HashMap never does.</span>
+    <span class="keyword">synchronized</span> (lock) {
+        <span class="keyword">int</span> available = stock.getOrDefault(sku, <span class="number">0</span>);
+        <span class="keyword">if</span> (available &lt; quantity) <span class="keyword">return false</span>;
+        stock.put(sku, available - quantity);
+        <span class="keyword">return true</span>;
+    }
+}</code></pre>
+                </figure>
+
+                <p>En una tienda real el stock vive en la base de datos y allí se aplica la misma regla, con un <code>UPDATE</code> condicional o un bloqueo de fila en lugar de un lock de Java: un lock de Java solo protege una JVM.</p>
+
+                <pre><code><span class="comment">/*
+ *  Synchronisation tool selection guide:
+ *
+ *  Problem                              Tool
+ *  ───────────────────────────────────  ─────────────────────────────
+ *  Protect shared mutable state         synchronized / ReentrantLock
+ *  Read-heavy, write-rare state         ReadWriteLock / StampedLock
+ *  Single variable, simple ops          AtomicInteger / AtomicReference
+ *  One-time gate (N threads wait)       CountDownLatch
+ *  Reusable phase barrier               CyclicBarrier
+ *  Limit concurrent access (N slots)    Semaphore
+ *  Exchange data between two threads    Exchanger
+ *  Visibility only, no atomicity        volatile
+ */</span></code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Requisito previo: condiciones de carrera y locks básicos</div>
+                    <p>Esta página da por hecho que entiendes las condiciones de carrera, <code>synchronized</code>, <code>volatile</code> y <code>AtomicInteger</code>. Se ven en <a href="multithreading.html">Multithreading y concurrencia</a>. Aquí vamos más a fondo: tipos de lock avanzados, primitivas de coordinación y el Java Memory Model.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — REENTRANTLOCK IN DEPTH
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>ReentrantLock: cuando synchronized no basta</h2>
+                <p><code>synchronized</code> es sencillo y suficiente en la mayoría de los casos. Pásate a <code>ReentrantLock</code> cuando necesites: bloqueo con tiempo máximo, espera interrumpible, equidad, varias condiciones o inspeccionar el lock.</p>
+
+                <pre><code><span class="keyword">class</span> <span class="class-name">BoundedBuffer</span>&lt;<span class="class-name">T</span>&gt; {
+    <span class="keyword">private final</span> <span class="class-name">Queue</span>&lt;<span class="class-name">T</span>&gt;    queue = <span class="keyword">new</span> <span class="class-name">ArrayDeque</span>&lt;&gt;();
+    <span class="keyword">private final</span> <span class="keyword">int</span>           capacity;
+    <span class="keyword">private final</span> <span class="class-name">ReentrantLock</span> lock  = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>();
+    <span class="keyword">private final</span> <span class="class-name">Condition</span>      notFull  = lock.newCondition();
+    <span class="keyword">private final</span> <span class="class-name">Condition</span>      notEmpty = lock.newCondition();
+
+    <span class="keyword">public</span> <span class="function">BoundedBuffer</span>(<span class="keyword">int</span> capacity) { <span class="keyword">this</span>.capacity = capacity; }
+
+    <span class="keyword">public void</span> <span class="function">put</span>(<span class="class-name">T</span> item) <span class="keyword">throws</span> <span class="class-name">InterruptedException</span> {
+        lock.lock();
+        <span class="keyword">try</span> {
+            <span class="keyword">while</span> (queue.size() == capacity) notFull.await();  <span class="comment">// releases lock while waiting</span>
+            queue.add(item);
+            notEmpty.signal();  <span class="comment">// wake one consumer</span>
+        } <span class="keyword">finally</span> {
+            lock.unlock();  <span class="comment">// ALWAYS in finally</span>
+        }
+    }
+
+    <span class="keyword">public</span> <span class="class-name">T</span> <span class="function">take</span>() <span class="keyword">throws</span> <span class="class-name">InterruptedException</span> {
+        lock.lock();
+        <span class="keyword">try</span> {
+            <span class="keyword">while</span> (queue.isEmpty()) notEmpty.await();
+            <span class="class-name">T</span> item = queue.poll();
+            notFull.signal();  <span class="comment">// wake one producer</span>
+            <span class="keyword">return</span> item;
+        } <span class="keyword">finally</span> {
+            lock.unlock();
+        }
+    }
+}
+<span class="comment">// Two separate Conditions: put() signals only waiting consumers (notEmpty) and
+// take() signals only waiting producers (notFull). With one monitor and
+// notifyAll(), every waiter wakes up and most go straight back to sleep.</span></code></pre>
+
+                <pre><code><span class="comment">// tryLock with timeout — avoids blocking forever, prevents some deadlocks</span>
+<span class="keyword">if</span> (lock.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
+    <span class="keyword">try</span> { doWork(); }
+    <span class="keyword">finally</span> { lock.unlock(); }
+} <span class="keyword">else</span> {
+    metrics.increment(<span class="string">"lock.timeout"</span>);
+    <span class="keyword">throw new</span> <span class="class-name">ServiceUnavailableException</span>(<span class="string">"Resource contended"</span>);
+}
+
+<span class="comment">// lockInterruptibly — gives up if Thread.interrupt() is called</span>
+<span class="keyword">try</span> {
+    lock.lockInterruptibly();  <span class="comment">// throws InterruptedException if interrupted while waiting</span>
+    <span class="keyword">try</span> { doWork(); } <span class="keyword">finally</span> { lock.unlock(); }
+} <span class="keyword">catch</span> (<span class="class-name">InterruptedException</span> e) {
+    <span class="class-name">Thread</span>.currentThread().interrupt();
+    <span class="comment">// graceful shutdown: task was cancelled while waiting for lock</span>
+}
+
+<span class="comment">// Fair lock: the longest-waiting thread acquires next — prevents starvation
+// Cost: much lower throughput, because no arriving thread may barge ahead
+// while the lock is free and a waiter must be woken up first</span>
+<span class="class-name">ReentrantLock</span> fairLock = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>(<span class="keyword">true</span>);  <span class="comment">// fair=true</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — READ WRITE LOCKS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>ReadWriteLock y StampedLock</h2>
+                <p>Cuando las lecturas son mucho más frecuentes que las escrituras, un único lock exclusivo es un desperdicio: los lectores se bloquean entre sí sin necesidad. Los locks de lectura-escritura permiten <strong>varios lectores concurrentes O un escritor exclusivo</strong>, nunca las dos cosas a la vez.</p>
+
+                <h3>ReentrantReadWriteLock</h3>
+                <pre><code><span class="keyword">class</span> <span class="class-name">ConfigCache</span> {
+    <span class="keyword">private final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">String</span>&gt;    config = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;();
+    <span class="keyword">private final</span> <span class="class-name">ReentrantReadWriteLock</span> rwLock = <span class="keyword">new</span> <span class="class-name">ReentrantReadWriteLock</span>();
+    <span class="keyword">private final</span> <span class="class-name">Lock</span>                   read   = rwLock.readLock();
+    <span class="keyword">private final</span> <span class="class-name">Lock</span>                   write  = rwLock.writeLock();
+
+    <span class="comment">// Many threads can read simultaneously</span>
+    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">get</span>(<span class="class-name">String</span> key) {
+        read.lock();
+        <span class="keyword">try</span> { <span class="keyword">return</span> config.get(key); }
+        <span class="keyword">finally</span> { read.unlock(); }
+    }
+
+    <span class="comment">// Only one writer at a time — blocks all readers during write</span>
+    <span class="keyword">public void</span> <span class="function">reload</span>(<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">String</span>&gt; newConfig) {
+        write.lock();
+        <span class="keyword">try</span> {
+            config.clear();
+            config.putAll(newConfig);
+        } <span class="keyword">finally</span> { write.unlock(); }
+    }
+}</code></pre>
+
+                <h3>StampedLock: lecturas optimistas (Java 8+)</h3>
+                <pre><code><span class="comment">// StampedLock goes further: optimistic reads require NO lock acquisition.
+// Assume no writer is active, read, then validate. If invalidated, fall back to read lock.
+// Best throughput for read-heavy workloads.</span>
+
+<span class="keyword">class</span> <span class="class-name">Point</span> {
+    <span class="keyword">private double</span> x, y;
+    <span class="keyword">private final</span> <span class="class-name">StampedLock</span> sl = <span class="keyword">new</span> <span class="class-name">StampedLock</span>();
+
+    <span class="keyword">public double</span> <span class="function">distanceFromOrigin</span>() {
+        <span class="comment">// Optimistic read: no lock, just a stamp</span>
+        <span class="keyword">long</span> stamp = sl.tryOptimisticRead();
+        <span class="keyword">double</span> cx = x, cy = y;
+
+        <span class="comment">// Validate: was a write happening while we read? If yes, retry with real lock.</span>
+        <span class="keyword">if</span> (!sl.validate(stamp)) {
+            stamp = sl.readLock();
+            <span class="keyword">try</span> { cx = x; cy = y; }
+            <span class="keyword">finally</span> { sl.unlockRead(stamp); }
+        }
+        <span class="keyword">return</span> <span class="class-name">Math</span>.sqrt(cx * cx + cy * cy);
+    }
+
+    <span class="keyword">public void</span> <span class="function">move</span>(<span class="keyword">double</span> deltaX, <span class="keyword">double</span> deltaY) {
+        <span class="keyword">long</span> stamp = sl.writeLock();
+        <span class="keyword">try</span> { x += deltaX; y += deltaY; }
+        <span class="keyword">finally</span> { sl.unlockWrite(stamp); }
+    }
+}
+
+<span class="comment">/*
+ *  Read-heavy workloads, many threads: an optimistic read writes nothing
+ *  to shared memory, so readers do not contend with each other at all.
+ *  ReentrantReadWriteLock readers still update a shared counter. Measure
+ *  before switching: with short critical sections a plain lock often wins.
+ *
+ *  Caveat: StampedLock is NOT reentrant and has no Condition support.
+ *  Don't use it if you need either of those.
+ */</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — COORDINATION PRIMITIVES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Primitivas de coordinación entre hilos</h2>
+                <p>Estas herramientas no protegen datos: coordinan <em>cuándo</em> pueden avanzar los hilos. Elegir la adecuada hace explícita la intención y evita los apaños de flag y notify.</p>
+
+                <h3>CountDownLatch: una barrera de un solo uso</h3>
+                <pre><code><span class="comment">// N threads (or events) must complete before others proceed.
+// Count goes down to zero; cannot be reset.</span>
+
+<span class="comment">// Pattern 1: wait for N services to initialise before serving traffic</span>
+<span class="keyword">int</span> serviceCount = <span class="number">3</span>;
+<span class="class-name">CountDownLatch</span> ready = <span class="keyword">new</span> <span class="class-name">CountDownLatch</span>(serviceCount);
+
+<span class="class-name">List</span>.of(<span class="string">"db"</span>, <span class="string">"cache"</span>, <span class="string">"kafka"</span>).forEach(name -&gt;
+    executor.submit(() -&gt; {
+        initialise(name);
+        ready.countDown();  <span class="comment">// signal: this service is up</span>
+    })
+);
+
+ready.await();  <span class="comment">// main thread blocks until all 3 services are ready</span>
+<span class="comment">// ready.await(30, TimeUnit.SECONDS);  timeout variant</span>
+startServingTraffic();
+
+<span class="comment">// Pattern 2: starting gun — release N workers simultaneously
+// (removes warm-up variation in benchmarks)</span>
+<span class="class-name">CountDownLatch</span> startGun = <span class="keyword">new</span> <span class="class-name">CountDownLatch</span>(<span class="number">1</span>);
+<span class="class-name">CountDownLatch</span> done     = <span class="keyword">new</span> <span class="class-name">CountDownLatch</span>(workerCount);
+
+workers.forEach(w -&gt; executor.submit(() -&gt; {
+    startGun.await();   <span class="comment">// wait for the gun</span>
+    w.run();
+    done.countDown();   <span class="comment">// signal completion</span>
+}));
+
+startGun.countDown();  <span class="comment">// release all workers simultaneously</span>
+done.await();          <span class="comment">// wait for all to finish</span></code></pre>
+
+                <h3>CyclicBarrier: sincronización por fases reutilizable</h3>
+                <pre><code><span class="comment">// All threads must reach the barrier before any can proceed.
+// Unlike CountDownLatch, CyclicBarrier resets and can be reused.</span>
+
+<span class="comment">// Classic use: parallel computation in phases</span>
+<span class="keyword">int</span> workers = <span class="number">4</span>;
+<span class="class-name">CyclicBarrier</span> barrier = <span class="keyword">new</span> <span class="class-name">CyclicBarrier</span>(workers, () -&gt; {
+    <span class="comment">// Barrier action: runs once when all threads arrive (on the last thread)</span>
+    mergePartialResults();
+    log.info(<span class="string">"Phase complete, next phase starting"</span>);
+});
+
+<span class="keyword">for</span> (<span class="keyword">int</span> i = <span class="number">0</span>; i &lt; workers; i++) {
+    <span class="keyword">final int</span> partition = i;
+    executor.submit(() -&gt; {
+        <span class="keyword">for</span> (<span class="keyword">int</span> phase = <span class="number">0</span>; phase &lt; <span class="number">3</span>; phase++) {
+            processPartition(partition, phase);
+            barrier.await();  <span class="comment">// wait for all others to finish this phase</span>
+            <span class="comment">// barrier resets automatically — all 4 threads proceed to next phase</span>
+        }
+    });
+}</code></pre>
+
+                <h3>Semaphore: concurrencia acotada</h3>
+                <pre><code><span class="comment">// Semaphore holds N permits. acquire() takes one; release() returns one.
+// Use to limit concurrent access to a shared resource.</span>
+
+<span class="comment">// Pattern: at most 10 calls in flight to a partner API</span>
+<span class="class-name">Semaphore</span> permits = <span class="keyword">new</span> <span class="class-name">Semaphore</span>(<span class="number">10</span>);
+
+<span class="keyword">public</span> <span class="class-name">Response</span> <span class="function">callExternalApi</span>(<span class="class-name">Request</span> req) {
+    <span class="keyword">if</span> (!permits.tryAcquire(<span class="number">500</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
+        <span class="keyword">throw new</span> <span class="class-name">TooManyRequestsException</span>(<span class="string">"Partner API concurrency limit reached"</span>);
+    }
+    <span class="keyword">try</span> {
+        <span class="keyword">return</span> httpClient.send(req);
+    } <span class="keyword">finally</span> {
+        permits.release();  <span class="comment">// always return the permit</span>
+    }
+}
+
+<span class="comment">// A Semaphore limits how many calls run at once, not how many per second.
+// For a rate limit use Resilience4j's RateLimiter or Bucket4j.</span>
+
+<span class="comment">// Binary semaphore (1 permit) as a non-reentrant mutex —
+// unlike ReentrantLock, it can be released from a DIFFERENT thread</span>
+<span class="class-name">Semaphore</span> mutex = <span class="keyword">new</span> <span class="class-name">Semaphore</span>(<span class="number">1</span>);</code></pre>
+
+                <h3>Exchanger: intercambio entre dos hilos</h3>
+                <pre><code><span class="comment">// Two threads meet at an exchange point and swap objects.
+// Classic use: double-buffer producer-consumer (fill one buffer while other is consumed)</span>
+
+<span class="class-name">Exchanger</span>&lt;<span class="class-name">List</span>&lt;<span class="class-name">Event</span>&gt;&gt; exchanger = <span class="keyword">new</span> <span class="class-name">Exchanger</span>&lt;&gt;();
+
+<span class="comment">// Producer thread: fills a buffer, then swaps with consumer</span>
+executor.submit(() -&gt; {
+    <span class="class-name">List</span>&lt;<span class="class-name">Event</span>&gt; buffer = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+    <span class="keyword">while</span> (<span class="keyword">true</span>) {
+        buffer.add(readNextEvent());
+        <span class="keyword">if</span> (buffer.size() == <span class="number">100</span>) {
+            buffer = exchanger.exchange(buffer);  <span class="comment">// swap with consumer's empty buffer</span>
+            buffer.clear();
+        }
+    }
+});
+
+<span class="comment">// Consumer thread: processes the full buffer, returns empty one</span>
+executor.submit(() -&gt; {
+    <span class="class-name">List</span>&lt;<span class="class-name">Event</span>&gt; buffer = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+    <span class="keyword">while</span> (<span class="keyword">true</span>) {
+        buffer = exchanger.exchange(buffer);  <span class="comment">// receive full buffer, give back empty</span>
+        buffer.forEach(<span class="keyword">this</span>::processEvent);
+    }
+});</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — JAVA MEMORY MODEL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Java Memory Model: la base</h2>
+                <p>El Java Memory Model (JMM) define cuándo una escritura de un hilo se hace visible para otro. Sin garantías de visibilidad, la JVM y la CPU pueden reordenar instrucciones, guardar valores en registros o aplazar escrituras, todo para ganar rendimiento. El JMM establece reglas <strong>happens-before</strong> que limitan esa reordenación.</p>
+
+                <pre><code><span class="comment">/*
+ *  HAPPENS-BEFORE (hb): if action A hb action B, then
+ *  B is guaranteed to see all writes performed by A.
+ *
+ *  Key happens-before relationships:
+ *
+ *  1. Monitor lock:
+ *     unlock(m)  hb  lock(m)
+ *     Any write before unlock is visible to any thread that subsequently locks m.
+ *
+ *  2. volatile:
+ *     write(v)  hb  read(v)
+ *     A volatile write is visible to all subsequent reads of that variable.
+ *
+ *  3. Thread start:
+ *     start(t)  hb  any action in t
+ *     Everything done before t.start() is visible inside thread t.
+ *
+ *  4. Thread join:
+ *     all actions in t  hb  t.join()
+ *     Everything done in t is visible to whoever calls t.join().
+ *
+ *  5. final fields (JLS 17.5, not a hb edge but a similar guarantee):
+ *     a thread that sees a reference to an object after its constructor
+ *     finished sees the correct values of its final fields — as long as
+ *     'this' did not escape during construction.
+ *
+ *  WITHOUT a hb relationship, you have no visibility guarantee,
+ *  regardless of what the code looks like.
+ */</span></code></pre>
+
+                <h3>Publicación segura: compartir objetos entre hilos</h3>
+                <pre><code><span class="comment">// ❌ Unsafe publication: another thread may see partial construction</span>
+<span class="keyword">class</span> <span class="class-name">Holder</span> {
+    <span class="keyword">int</span> value;
+    <span class="function">Holder</span>(<span class="keyword">int</span> v) { <span class="keyword">this</span>.value = v; }
+}
+<span class="class-name">Holder</span> holder;  <span class="comment">// shared field — no synchronisation</span>
+
+<span class="comment">// Thread A:</span>
+holder = <span class="keyword">new</span> <span class="class-name">Holder</span>(<span class="number">42</span>);  <span class="comment">// Thread B may see: null, or Holder with value=0</span>
+
+<span class="comment">// ✅ Safe publication mechanisms:</span>
+
+<span class="comment">// 1. volatile field</span>
+<span class="keyword">volatile</span> <span class="class-name">Holder</span> holder = <span class="keyword">new</span> <span class="class-name">Holder</span>(<span class="number">42</span>);
+
+<span class="comment">// 2. static initialiser (class loading is thread-safe)</span>
+<span class="keyword">static final</span> <span class="class-name">Holder</span> HOLDER = <span class="keyword">new</span> <span class="class-name">Holder</span>(<span class="number">42</span>);
+
+<span class="comment">// 3. Immutable object: all fields final — safely published via any mechanism</span>
+<span class="keyword">record</span> <span class="class-name">ImmutableHolder</span>(<span class="keyword">int</span> value) {}
+
+<span class="comment">// 4. ConcurrentHashMap, BlockingQueue, AtomicReference — a put/offer/set
+//    happens-before the get/take that reads that value</span>
+
+<span class="comment">// 5. Synchronised access on the same monitor</span></code></pre>
+
+                <h3>La trampa del double-checked locking (y su solución)</h3>
+                <pre><code><span class="comment">// ❌ Broken: the JMM allows object = new Singleton() to be reordered as:
+//    1. allocate memory
+//    2. assign reference to 'object'   ← other threads see non-null before step 3
+//    3. initialise fields</span>
+<span class="keyword">class</span> <span class="class-name">Singleton</span> {
+    <span class="keyword">private static</span> <span class="class-name">Singleton</span> instance;
+    <span class="keyword">public static</span> <span class="class-name">Singleton</span> <span class="function">getInstance</span>() {
+        <span class="keyword">if</span> (instance == <span class="keyword">null</span>) {
+            <span class="keyword">synchronized</span> (<span class="class-name">Singleton</span>.<span class="keyword">class</span>) {
+                <span class="keyword">if</span> (instance == <span class="keyword">null</span>)
+                    instance = <span class="keyword">new</span> <span class="class-name">Singleton</span>();  <span class="comment">// ← broken without volatile</span>
+            }
+        }
+        <span class="keyword">return</span> instance;
+    }
+}
+
+<span class="comment">// ✅ Fix 1: volatile prevents the reordering</span>
+<span class="keyword">private static volatile</span> <span class="class-name">Singleton</span> instance;
+
+<span class="comment">// ✅ Fix 2: Initialization-on-demand holder — better, no volatile needed</span>
+<span class="keyword">class</span> <span class="class-name">Singleton</span> {
+    <span class="keyword">private static class</span> <span class="class-name">Holder</span> {
+        <span class="keyword">static final</span> <span class="class-name">Singleton</span> INSTANCE = <span class="keyword">new</span> <span class="class-name">Singleton</span>();
+    }
+    <span class="keyword">public static</span> <span class="class-name">Singleton</span> <span class="function">getInstance</span>() { <span class="keyword">return</span> <span class="class-name">Holder</span>.INSTANCE; }
+}
+<span class="comment">// Class loading of Holder is lazy and thread-safe — JVM guarantees it.</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — PITFALLS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Errores comunes</h2>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Sincronizar sobre el objeto equivocado</div>
+                    <pre><code><span class="comment">// ❌ Strings are the wrong lock in both directions</span>
+<span class="keyword">synchronized</span> (<span class="string">"shared"</span>) { ... }          <span class="comment">// ❌ literals are interned: any library using
+                                         //    the same literal shares your lock</span>
+<span class="keyword">synchronized</span> (<span class="keyword">new</span> <span class="class-name">String</span>(<span class="string">"s"</span>)) { ... } <span class="comment">// ❌ a new object per call = no mutual exclusion</span>
+
+<span class="comment">// ❌ Boolean wrapper: autoboxing returns the shared Boolean.TRUE instance</span>
+<span class="class-name">Boolean</span> flag = <span class="keyword">true</span>;
+<span class="keyword">synchronized</span> (flag) { ... }  <span class="comment">// ❌ any code locking Boolean.TRUE shares this lock
+                             //    (javac warns: synchronization on a value-based class)</span>
+
+<span class="comment">// ✅ Always use a dedicated private final Object as lock</span>
+<span class="keyword">private final</span> <span class="class-name">Object</span> lock = <span class="keyword">new</span> <span class="class-name">Object</span>();
+<span class="keyword">synchronized</span> (lock) { ... }  <span class="comment">// ✅ private, can't be accidentally shared</span></code></pre>
+                </div>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Llamar a métodos ajenos dentro de bloques synchronized</div>
+                    <pre><code><span class="comment">// ❌ Calling unknown external code while holding a lock
+// The external code may: acquire another lock (→ deadlock risk),
+// spawn threads that try to acquire your lock, or run for a long time.</span>
+<span class="keyword">synchronized</span> (<span class="keyword">this</span>) {
+    listener.onEvent(event);   <span class="comment">// ❌ don't know what listener does</span>
+    database.save(entity);     <span class="comment">// ❌ I/O inside a lock — terrible for performance</span>
+}
+
+<span class="comment">// ✅ Collect what you need under the lock, act outside it</span>
+<span class="class-name">List</span>&lt;<span class="class-name">EventListener</span>&gt; snapshot;
+<span class="keyword">synchronized</span> (<span class="keyword">this</span>) {
+    snapshot = <span class="class-name">List</span>.copyOf(listeners);  <span class="comment">// defensive copy, fast</span>
+}
+snapshot.forEach(l -&gt; l.onEvent(event));  <span class="comment">// ✅ outside lock</span></code></pre>
+                </div>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">wait() sin un bucle</div>
+                    <pre><code><span class="comment">// ❌ Spurious wakeups: threads can wake without notify(), and another thread
+// may have emptied the queue between notify() and this thread running.
+// Always re-check the condition in a while loop (the same holds for Condition.await())</span>
+<span class="keyword">synchronized</span> (<span class="keyword">this</span>) {
+    <span class="keyword">if</span> (queue.isEmpty()) wait();  <span class="comment">// ❌ may wake spuriously, queue still empty</span>
+    process(queue.poll());
+}
+
+<span class="comment">// ✅ while loop re-checks the condition</span>
+<span class="keyword">synchronized</span> (<span class="keyword">this</span>) {
+    <span class="keyword">while</span> (queue.isEmpty()) wait();  <span class="comment">// ✅ keep waiting until genuinely non-empty</span>
+    process(queue.poll());
+}</code></pre>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Mantén cortas las secciones críticas y haz la E/S, el logging y los callbacks fuera de ellas.</li>
+                        <li>Bloquea sobre un objeto <code>private final</code> al que ningún otro código pueda llegar.</li>
+                        <li>Libera los locks explícitos en <code>finally</code> y espera las condiciones en un bucle <code>while</code>.</li>
+                        <li>Elige la primitiva que nombra la intención: <code>CountDownLatch</code> para eventos de una sola vez, <code>Semaphore</code> para N huecos, <code>BlockingQueue</code> para el traspaso.</li>
+                        <li>Publica los objetos compartidos de forma segura: campos <code>final</code>, <code>volatile</code>, una colección concurrente o un lock; y prefiere objetos inmutables, que no necesitan nada más.</li>
+                        <li>Usa el idiom del holder o un <code>enum</code> para un singleton diferido; en Spring, deja que lo haga el contenedor.</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No sincronices sobre cadenas, valores boxed, el <code>this</code> de una clase pública ni <code>getClass()</code>.</li>
+                        <li>No recurras a <code>StampedLock</code> ni a locks equitativos sin una medición que demuestre que los necesitas.</li>
+                        <li>No escribas double-checked locking sin <code>volatile</code>.</li>
+                        <li>No des por hecho que el código es visible entre hilos porque "obviamente se ejecutó antes": sin una arista happens-before no hay garantía.</li>
+                        <li>No adquieras varios locks en órdenes distintos en sitios distintos.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre CountDownLatch y CyclicBarrier?</summary>
+                        <p><code>CountDownLatch</code>: uno o más hilos esperan a que se completen N eventos (o hilos). La cuenta solo baja; una vez en cero no se puede reiniciar. Úsalo para eventos de una sola vez: arranque de servicios, coordinación de tests. <code>CyclicBarrier</code>: N hilos se esperan entre sí hasta llegar a un punto y luego avanzan todos juntos. Se reinicia automáticamente para la siguiente fase. Úsalo en algoritmos paralelos iterativos donde los hilos tienen que sincronizarse entre fases.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué hace un Semaphore?</summary>
+                        <p>Un semáforo mantiene N permisos. <code>acquire()</code> toma un permiso (y se bloquea si no hay ninguno disponible); <code>release()</code> devuelve uno. Limita el número de hilos que acceden a la vez a un recurso: una API de terceros, un pool de conexiones o cualquier recurso compartido con capacidad fija. A diferencia de un lock, un semáforo se puede liberar desde un hilo distinto del que lo adquirió.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuándo usarías ReentrantLock en lugar de synchronized?</summary>
+                        <p>Cuando necesitas funcionalidades que <code>synchronized</code> no ofrece: <code>tryLock()</code> (intento sin bloqueo), <code>tryLock(timeout)</code> (espera acotada), <code>lockInterruptibly()</code> (rendirse ante una interrupción), orden equitativo (<code>new ReentrantLock(true)</code>) o varios objetos <code>Condition</code> por lock para un wait/notify fino. Para la exclusión mutua simple, prefiere <code>synchronized</code>: es más sencillo, el lock siempre se libera y el JIT puede optimizarlo (lock elision, lock coarsening). El biased locking ya no existe: se desactivó en Java 15 y se eliminó en Java 18. Y desde Java 24, <code>synchronized</code> ya no fija los hilos virtuales, así que eso ya no es motivo para cambiar.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+
+                    <details class="qa">
+                        <summary>¿Qué es el Java Memory Model y qué significa happens-before?</summary>
+                        <p>El JMM es la especificación que define qué escrituras son visibles para qué lecturas entre hilos. La JVM y la CPU pueden reordenar instrucciones libremente salvo que lo impidan las reglas happens-before. Una relación happens-before (hb) entre las acciones A y B garantiza que todos los efectos de A son visibles para B. Fuentes clave de hb: unlock de un monitor → lock posterior del mismo monitor; escritura volatile → lectura posterior de la misma variable; <code>Thread.start()</code> → cualquier acción del hilo arrancado; <code>Thread.join()</code> → cualquier acción después de que join retorne. Sin hb no hay garantía de visibilidad, parezca lo que parezca el código, aunque un hilo escriba y otro lea justo después.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre StampedLock y ReentrantReadWriteLock?</summary>
+                        <p><code>ReentrantReadWriteLock</code>: los lectores comparten un lock; los escritores tienen acceso exclusivo; los lectores bloquean a los escritores, pero no entre sí. Con cargas de lectura extremas, los escritores pueden sufrir inanición en el modo no equitativo por defecto. <code>StampedLock</code> añade <em>lecturas optimistas</em>: sin adquirir ningún lock, solo tomas un sello, lees y validas. Si hubo una escritura durante la lectura, reintentas con un lock de lectura real. Puede dar bastante más throughput con cargas dominadas por lecturas. Salvedades: StampedLock NO es reentrante, no soporta Condition y su API es más compleja. No lo uses salvo que los benchmarks muestren un cuello de botella con ReentrantReadWriteLock.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué el double-checked locking está roto sin volatile, y cuál es el patrón de singleton correcto?</summary>
+                        <p>El JMM permite a la JVM reordenar los pasos de la construcción de un objeto: la referencia se puede asignar al campo antes de que termine el cuerpo del constructor. El hilo B puede ver una referencia no nula pero leer campos sin inicializar. Añadir <code>volatile</code> impide esta reordenación concreta: la escritura volatile de la referencia ocurre-antes de cada lectura que la ve, así que las escrituras del constructor también son visibles. La solución más limpia evita volatile por completo: el patrón <em>initialization-on-demand holder</em> usa una clase anidada estática privada. La JVM inicializa la clase bajo un lock de inicialización, y el estado inicializado se publica de forma segura a todo hilo que use después la clase (JLS 12.4.2). Sin <code>synchronized</code>, sin <code>volatile</code>, diferido y correcto.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="multithreading.html" class="related-link"> <span class="related-icon">🧵</span>Multithreading y concurrencia </a> <a href="thread-pools.html" class="related-link"> <span class="related-icon">⚙️</span>Pools de hilos y ExecutorService </a> <a href="jvm-internals.html" class="related-link"> <span class="related-icon">🔬</span>Funcionamiento interno de la JVM </a> <a href="../fundamentals/collections.html" class="related-link"> <span class="related-icon">📚</span>Collections Framework </a> <a href="design-patterns.html" class="related-link"> <span class="related-icon">🧱</span>Patrones de diseño </a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=74d42b67"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+

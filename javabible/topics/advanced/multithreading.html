@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Multithreading &amp; Virtual Threads Explained - JavaDev Bible</title>
-    <meta name="description" content="Threads, synchronisation, thread pools, and virtual threads in production Java">
+    <meta name="description" content="Threads, shared state, thread pools, CompletableFuture and virtual threads in Java 25: what each solves, where each breaks, and how to choose between them.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/multithreading.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Multithreading &amp; Virtual Threads Explained">
-    <meta property="og:description" content="Threads, synchronisation, thread pools, and virtual threads in production Java">
+    <meta property="og:description" content="Threads, shared state, thread pools, CompletableFuture and virtual threads in Java 25: what each solves, where each breaks, and how to choose between them.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Multithreading & Concurrency",
               "name": "Java Multithreading & Virtual Threads Explained",
-              "description": "Threads, synchronisation, thread pools, and virtual threads in production Java",
+              "description": "Threads, shared state, thread pools, CompletableFuture and virtual threads in Java 25: what each solves, where each breaks, and how to choose between them.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Multithreading &amp; Concurrency</h1>
             <p class="topic-subtitle">Threads, synchronisation, thread pools, and virtual threads in production Java</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#advanced" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -155,7 +159,8 @@
                 <div class="info-box note">
                     <div class="info-box-title">Platform threads vs virtual threads (Java 21)</div>
                     <p>Traditional Java threads are <strong>platform threads</strong> — each maps
-                        1:1 to an OS thread (~1MB stack, limited to ~thousands per JVM). Java 21
+                        1:1 to an OS thread, with a stack reserved outside the heap (1MB by default
+                        on 64-bit platforms), so a JVM runs a few thousand of them at most. Java 21
                         introduced <strong>virtual threads</strong> — lightweight JVM-managed threads
                         that unmount from the OS thread while blocked on I/O. You can run
                         <em>millions</em> of virtual threads. This changes the fundamental
@@ -197,8 +202,8 @@ t.join(<span class="number">5000</span>);            <span class="comment">// ti
  *  TIMED_WAITING waiting with timeout: sleep(n), wait(n), join(n)
  *  TERMINATED    run() returned or threw uncaught exception
  *
- *  Virtual threads (Java 21) add a MOUNTED/UNMOUNTED distinction:
- *  an unmounted virtual thread is waiting for I/O but holds no OS thread.
+ *  Virtual threads report the same states. Underneath, a blocked virtual
+ *  thread is also UNMOUNTED: it is parked on the heap and holds no OS thread.
  */</span>
 
 <span class="comment">// Inspect state programmatically</span>
@@ -238,8 +243,8 @@ t.getState();  <span class="comment">// Thread.State.TERMINATED</span></code></p
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Thread Pools and ExecutorService</h2>
-                <p>Creating a new <code>Thread</code> per task is expensive (~1ms overhead, ~1MB stack)
-                    and uncontrolled — 10,000 concurrent requests would spawn 10,000 threads,
+                <p>Creating a new platform <code>Thread</code> per task is expensive (a system call
+                    and a reserved stack each time) and uncontrolled — 10,000 concurrent requests would spawn 10,000 threads,
                     exhausting memory. Thread pools reuse a fixed set of threads and queue excess
                     tasks.</p>
 
@@ -252,12 +257,13 @@ pool.execute(() -&gt; processOrder(order));
 <span class="comment">// Submit Callable — returns a Future with the result</span>
 <span class="class-name">Future</span>&lt;<span class="class-name">Customer</span>&gt; future = pool.submit(() -&gt; db.findCustomer(id));
 <span class="class-name">Customer</span> customer = future.get();            <span class="comment">// blocks until done</span>
-<span class="class-name">Customer</span> customer = future.get(<span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// timeout</span>
+<span class="class-name">Customer</span> sameCustomer = future.get(<span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// waits at most 5s, then TimeoutException</span>
 
 <span class="comment">// Always shut down the pool — otherwise the JVM won't exit</span>
 pool.shutdown();                     <span class="comment">// stop accepting new tasks, finish queued ones</span>
-pool.awaitTermination(<span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS);
-pool.shutdownNow();                  <span class="comment">// interrupt running tasks immediately</span>
+<span class="keyword">if</span> (!pool.awaitTermination(<span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS)) {
+    pool.shutdownNow();              <span class="comment">// still running after 30s: interrupt the tasks</span>
+}
 
 <span class="comment">// ✅ try-with-resources (Java 19+)</span>
 <span class="keyword">try</span> (<span class="class-name">ExecutorService</span> exec = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">4</span>)) {
@@ -393,15 +399,15 @@ pool.shutdownNow();                  <span class="comment">// interrupt running 
 
                 <h3>volatile — visibility without atomicity</h3>
                 <pre><code><span class="keyword">class</span> <span class="class-name">StopFlag</span> {
-    <span class="comment">// Without volatile, the JVM may cache 'running' in a CPU register.
-    // Thread B could see stale true even after Thread A sets it to false.</span>
+    <span class="comment">// Without volatile, the JIT may read 'running' once and hoist it out of
+    // the loop. Thread B could see true forever after Thread A sets it to false.</span>
     <span class="keyword">private volatile boolean</span> running = <span class="keyword">true</span>;
 
     <span class="keyword">public void</span> <span class="function">stop</span>()   { running = <span class="keyword">false</span>; }
     <span class="keyword">public boolean</span> <span class="function">isRunning</span>() { <span class="keyword">return</span> running; }
 }
 
-<span class="comment">// volatile guarantees: writes are immediately visible to all threads
+<span class="comment">// volatile guarantees: a write is visible to every later read of the variable
 // volatile does NOT make compound operations (check-then-act) atomic
 // For compound ops: use AtomicXxx or synchronized</span></code></pre>
             </section>
@@ -419,13 +425,13 @@ pool.shutdownNow();                  <span class="comment">// interrupt running 
 
 <span class="class-name">Thread</span> t1 = <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; {
     <span class="keyword">synchronized</span> (lockA) {                   <span class="comment">// t1 acquires A</span>
-        <span class="class-name">Thread</span>.sleep(<span class="number">50</span>);
+        pause();                              <span class="comment">// any delay widens the window</span>
         <span class="keyword">synchronized</span> (lockB) { ... }         <span class="comment">// t1 waits for B — held by t2</span>
     }
 });
 <span class="class-name">Thread</span> t2 = <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; {
     <span class="keyword">synchronized</span> (lockB) {                   <span class="comment">// t2 acquires B</span>
-        <span class="class-name">Thread</span>.sleep(<span class="number">50</span>);
+        pause();
         <span class="keyword">synchronized</span> (lockA) { ... }         <span class="comment">// t2 waits for A — held by t1</span>
     }
 });
@@ -434,25 +440,30 @@ pool.shutdownNow();                  <span class="comment">// interrupt running 
 <span class="comment">// ✅ Prevention: always acquire locks in the same global order</span>
 <span class="keyword">synchronized</span> (lockA) { <span class="keyword">synchronized</span> (lockB) { ... } }  <span class="comment">// both threads: A then B</span>
 
-<span class="comment">// ✅ Or use tryLock() with timeout</span>
-<span class="keyword">if</span> (lockA.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
+<span class="comment">// ✅ Or, with ReentrantLock instead of monitors, give up after a timeout
+// (tryLock with a timeout throws InterruptedException)</span>
+<span class="class-name">ReentrantLock</span> stockLock = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>();
+<span class="class-name">ReentrantLock</span> orderLock = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>();
+<span class="keyword">if</span> (stockLock.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
     <span class="keyword">try</span> {
-        <span class="keyword">if</span> (lockB.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
-            <span class="keyword">try</span> { <span class="comment">/* do work */</span> } <span class="keyword">finally</span> { lockB.unlock(); }
+        <span class="keyword">if</span> (orderLock.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
+            <span class="keyword">try</span> { <span class="comment">/* do work */</span> } <span class="keyword">finally</span> { orderLock.unlock(); }
         }
-    } <span class="keyword">finally</span> { lockA.unlock(); }
+    } <span class="keyword">finally</span> { stockLock.unlock(); }
 }
-<span class="comment">// Diagnose: jstack &lt;pid&gt; shows deadlock detection output</span></code></pre>
+<span class="comment">// Diagnose: jcmd &lt;pid&gt; Thread.print (or jstack &lt;pid&gt;) ends with
+// "Found one Java-level deadlock" and the threads involved</span></code></pre>
 
                 <h3>Livelock and starvation</h3>
                 <pre><code><span class="comment">/*
- *  LIVELOCK: threads keep responding to each other but make no progress.
- *  Like two people in a hallway stepping the same direction simultaneously.
- *  Fix: randomised retry delay, exponential backoff.
+ *  LIVELOCK: threads keep reacting to each other but make no progress.
+ *  Two threads that each release their lock and retry when tryLock() fails
+ *  can do this forever, in step. Fix: randomised retry delay, backoff.
  *
- *  STARVATION: a thread never gets CPU time because higher-priority
- *  threads always pre-empt it. Fix: fair locks (new ReentrantLock(true))
- *  or avoid priority-based scheduling entirely.
+ *  STARVATION: a thread keeps losing the race for a lock (unfair locks let
+ *  a newly arriving thread barge ahead of waiting ones). Thread priorities
+ *  are mostly ignored by the OS, so they do not help. Fix: shorter critical
+ *  sections, or a fair lock (new ReentrantLock(true)) at a throughput cost.
  */</span></code></pre>
             </section>
 
@@ -466,21 +477,22 @@ pool.shutdownNow();                  <span class="comment">// interrupt running 
                     The JDK provides thread-safe alternatives with better performance than
                     wrapping with <code>Collections.synchronized*()</code>.</p>
 
-                <pre><code><span class="comment">// ConcurrentHashMap — lock striping: reads are lock-free, writes lock only the bucket</span>
+                <pre><code><span class="comment">// ConcurrentHashMap — reads take no lock; a write to an empty bin is a CAS,
+// a write to a non-empty bin locks only that bin's first node</span>
 <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Integer</span>&gt; map = <span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;();
 map.put(<span class="string">"key"</span>, <span class="number">1</span>);
 map.computeIfAbsent(<span class="string">"key"</span>, k -&gt; expensive());  <span class="comment">// atomic: compute + insert if absent</span>
 map.merge(<span class="string">"key"</span>, <span class="number">1</span>, <span class="class-name">Integer</span>::sum);            <span class="comment">// atomic: increment counter</span>
 
 <span class="comment">// CopyOnWriteArrayList — writes copy the array; reads are lock-free</span>
-<span class="comment">// Use when reads >> writes (listener lists, config snapshots)</span>
+<span class="comment">// Use when reads &gt;&gt; writes (listener lists, config snapshots)</span>
 <span class="class-name">List</span>&lt;<span class="class-name">EventListener</span>&gt; listeners = <span class="keyword">new</span> <span class="class-name">CopyOnWriteArrayList</span>&lt;&gt;();
 
 <span class="comment">// BlockingQueue — thread-safe producer-consumer channel</span>
 <span class="class-name">BlockingQueue</span>&lt;<span class="class-name">Task</span>&gt; queue = <span class="keyword">new</span> <span class="class-name">LinkedBlockingQueue</span>&lt;&gt;(<span class="number">100</span>);  <span class="comment">// bounded</span>
 queue.put(task);         <span class="comment">// blocks if full</span>
 <span class="class-name">Task</span> t = queue.take();   <span class="comment">// blocks if empty</span>
-queue.offer(task, <span class="number">1</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// non-blocking with timeout</span>
+queue.offer(task, <span class="number">1</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// waits up to 1s for space, then returns false</span>
 
 <span class="comment">// ConcurrentLinkedQueue — lock-free FIFO, high throughput</span>
 <span class="class-name">Queue</span>&lt;<span class="class-name">Event</span>&gt; events = <span class="keyword">new</span> <span class="class-name">ConcurrentLinkedQueue</span>&lt;&gt;();
@@ -504,25 +516,26 @@ queue.offer(task, <span class="number">1</span>, <span class="class-name">TimeUn
                     It replaces raw <code>Future</code> — which could only block and had no
                     composition — with a fluent pipeline model.</p>
 
-                <pre><code><span class="comment">// Basic async task</span>
+                <pre><code><span class="comment">// Basic async task. Without an executor argument it runs on
+// ForkJoinPool.commonPool(); pass your own for blocking I/O (see the end)</span>
 <span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Customer</span>&gt; future = <span class="class-name">CompletableFuture</span>
-    .supplyAsync(() -&gt; db.findCustomer(id));         <span class="comment">// runs on ForkJoinPool.commonPool()</span>
+    .supplyAsync(() -&gt; db.findCustomer(id), ioPool);
 
 <span class="comment">// Chain transformations (non-blocking)</span>
 <span class="class-name">CompletableFuture</span>&lt;<span class="class-name">String</span>&gt; emailFuture = future
-    .thenApply(<span class="class-name">Customer</span>::getEmail)                 <span class="comment">// transform result</span>
+    .thenApply(<span class="class-name">Customer</span>::getEmail)                 <span class="comment">// transform the result when it arrives</span>
     .thenApply(<span class="class-name">String</span>::toLowerCase);
 
 <span class="comment">// Compose: next step is itself async</span>
-<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Order</span>&gt; orderFuture = future
-    .thenCompose(customer -&gt; orderService.loadAsync(customer.getId()));  <span class="comment">// flatMap equivalent</span>
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt;&gt; ordersFuture = future
+    .thenCompose(customer -&gt; orderService.recentOrdersAsync(customer.getId()));  <span class="comment">// flatMap equivalent</span>
 
 <span class="comment">// Combine two independent futures</span>
-<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">String</span>&gt; page = <span class="class-name">CompletableFuture</span>
-    .supplyAsync(() -&gt; db.getContent(id))
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">ProductPage</span>&gt; page = <span class="class-name">CompletableFuture</span>
+    .supplyAsync(() -&gt; catalog.findProduct(sku), ioPool)
     .thenCombine(
-        <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; db.getMetadata(id)),
-        (content, meta) -&gt; renderPage(content, meta)
+        <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; stock.available(sku), ioPool),
+        (product, available) -&gt; <span class="keyword">new</span> <span class="class-name">ProductPage</span>(product, available)
     );
 
 <span class="comment">// Wait for ALL to complete</span>
@@ -531,14 +544,14 @@ queue.offer(task, <span class="number">1</span>, <span class="class-name">TimeUn
 <span class="comment">// First one to complete wins</span>
 <span class="class-name">CompletableFuture</span>.anyOf(primary, fallback).thenAccept(result -&gt; handle(result));
 
-<span class="comment">// Error handling</span>
+<span class="comment">// Error handling: ex arrives wrapped in a CompletionException</span>
 future
-    .exceptionally(ex -&gt; { log.error(<span class="string">"failed"</span>, ex); <span class="keyword">return</span> defaultCustomer; })
-    .whenComplete((result, ex) -&gt; audit.log(result, ex));  <span class="comment">// always runs</span>
+    .exceptionally(ex -&gt; { log.error(<span class="string">"failed"</span>, ex); <span class="keyword">return</span> guestCustomer; })
+    .whenComplete((result, ex) -&gt; audit.log(result, ex));  <span class="comment">// runs on success and on failure</span>
 
-<span class="comment">// Custom executor — avoid blocking ForkJoinPool with I/O</span>
-<span class="class-name">ExecutorService</span> ioPool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">20</span>);
-<span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; httpClient.get(url), ioPool);</code></pre>
+<span class="comment">// The ioPool used above: blocking calls must not run on the common pool,
+// which has only (cores - 1) threads shared by the whole JVM</span>
+<span class="class-name">ExecutorService</span> ioPool = <span class="class-name">Executors</span>.newVirtualThreadPerTaskExecutor();</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -546,11 +559,13 @@ future
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Virtual Threads (Java 21) — The Game Changer</h2>
-                <p>Platform threads cost ~1MB of stack and map 1:1 to OS threads — a JVM with
-                    4GB heap can support ~4,000. Virtual threads cost a few KB and are managed
-                    by the JVM scheduler. You can run <strong>millions concurrently</strong>.
-                    When a virtual thread blocks on I/O, it <em>unmounts</em> from its carrier
-                    thread — the carrier thread is freed to run other virtual threads.</p>
+                <p>Platform threads reserve a 1MB stack each and map 1:1 to OS threads, so a
+                    service runs a few thousand of them before memory and scheduling costs
+                    dominate. Virtual threads (final in Java 21, JEP 444) cost a few hundred
+                    bytes to a few KB, kept on the heap, and are scheduled by the JVM. You can run <strong>millions concurrently</strong>.
+                    When a virtual thread blocks on I/O, a lock or <code>sleep()</code>, it
+                    <em>unmounts</em> from its carrier thread — the carrier thread is freed to
+                    run other virtual threads.</p>
 
                 <pre><code><span class="comment">// Create virtual threads</span>
 <span class="class-name">Thread</span> vt = <span class="class-name">Thread</span>.ofVirtual().name(<span class="string">"vt-1"</span>).start(() -&gt; handleRequest());
@@ -563,9 +578,10 @@ future
     }
 }  <span class="comment">// auto-shutdown</span>
 
-<span class="comment">// In Spring Boot 3.2+ — one line in application.properties:</span>
+<span class="comment">// In Spring Boot (3.2+, including 4.2) — one line in application.properties:</span>
 <span class="comment">// spring.threads.virtual.enabled=true</span>
-<span class="comment">// Every @RestController request now runs on a virtual thread</span>
+<span class="comment">// Tomcat and Jetty then handle each request on a virtual thread, and
+// @Async, @Scheduled and the Kafka listeners use them too</span>
 
 <span class="comment">/*
  *  What virtual threads solve:
@@ -577,7 +593,7 @@ future
  *
  *  AFTER (virtual threads):
  *    One virtual thread per request. While blocked on DB/API, the carrier
- *    thread is freed. 10,000 concurrent requests, 8 carrier threads.
+ *    thread is freed. 10,000 concurrent requests, one carrier per core.
  *    Throughput limited by I/O capacity, not thread count.
  *
  *  What virtual threads do NOT solve:
@@ -585,9 +601,14 @@ future
  *  CPU-bound work: if your code burns CPU, virtual threads don't help.
  *  Use ForkJoinPool or parallel streams for CPU-bound parallelism.
  *
- *  Pinning: synchronized blocks and native methods PIN the virtual thread
- *  to its carrier thread — blocking it. Use ReentrantLock instead of
- *  synchronized in virtual-thread-heavy code.
+ *  Pinning: until Java 23, blocking inside synchronized PINNED the virtual
+ *  thread to its carrier. Since Java 24 (JEP 491) it unmounts normally.
+ *  It is still pinned inside native code (JNI, foreign functions), so a
+ *  blocking native call holds a carrier for its whole duration.
+ *
+ *  Scarce resources: a pool of 10 DB connections is still 10 connections.
+ *  A million virtual threads queue on it; bound them with the pool or a
+ *  Semaphore, never by keeping a small thread pool.
  */</span></code></pre>
 
                 <div class="info-box tip">
@@ -596,7 +617,8 @@ future
                         don't block threads during I/O — but at the cost of a completely different
                         programming model (callbacks, Mono/Flux, no blocking calls anywhere).
                         Virtual threads achieve the same throughput with imperative, blocking code.
-                        For new projects on Java 21+, virtual threads are the simpler choice.
+                        For new blocking-style services on Java 21+ (and with no pinning caveat on
+                        <code>synchronized</code> since Java 24), virtual threads are the simpler choice.
                         Reactive is still relevant for backpressure control and event streaming.</p>
                 </div>
             </section>
@@ -609,6 +631,9 @@ future
                 <p>Structured concurrency treats a group of concurrent tasks as a single unit of
                     work — if any task fails, the others are cancelled. This prevents the "lost
                     thread" problem where a subtask fails silently while the parent continues.</p>
+                <p>It is still a preview API in Java 25, 26 and 27, and it changed between
+                    previews; it is planned to become final in JDK 28. The code below is the
+                    Java 25 form.</p>
 
                 <pre><code><span class="comment">// Classic problem: manual subtask management is error-prone</span>
 <span class="class-name">Future</span>&lt;<span class="class-name">Customer</span>&gt; fc = exec.submit(() -&gt; fetchCustomer(customerId));
@@ -631,6 +656,35 @@ future
 // Java 21-24 previews used new StructuredTaskScope.ShutdownOnFailure() and
 // throwIfFailed(); those classes were removed in JDK 25 in favour of open()
 // plus a Joiner (e.g. Joiner.anySuccessfulResultOrThrow() for a race).</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Prefer immutable objects and confinement (one thread owns the data) over locks: state that is never shared cannot race.</li>
+                        <li>Use the <code>java.util.concurrent</code> building blocks — <code>ConcurrentHashMap</code>, <code>BlockingQueue</code>, atomics, executors — before writing your own coordination.</li>
+                        <li>Run blocking I/O on virtual threads or a dedicated executor, never on <code>ForkJoinPool.commonPool()</code>.</li>
+                        <li>Restore the interrupt flag (<code>Thread.currentThread().interrupt()</code>) when you catch <code>InterruptedException</code> and cannot rethrow it.</li>
+                        <li>Name threads and pools: a thread dump of <code>order-import-3</code> explains itself; <code>pool-7-thread-2</code> does not.</li>
+                        <li>Bound access to scarce resources (connections, partner APIs) with a pool or a <code>Semaphore</code>, especially with virtual threads.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't call <code>run()</code> when you mean <code>start()</code>, and don't create a platform thread per task.</li>
+                        <li>Don't use <code>Executors.newCachedThreadPool()</code> or an unbounded queue in a service that takes outside traffic.</li>
+                        <li>Don't rely on <code>volatile</code> for check-then-act or read-modify-write: it gives visibility, not atomicity.</li>
+                        <li>Don't pool virtual threads or cap them with a small fixed pool; they are cheap to create and meant to be one per task.</li>
+                        <li>Don't hold a lock while calling code you don't control, or while doing I/O.</li>
+                        <li>Don't swallow <code>InterruptedException</code> with an empty <code>catch</code> or a <code>printStackTrace()</code>.</li>
+                    </ul>
+                </div>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -670,9 +724,10 @@ future
                     <details class="qa">
                         <summary>What is the difference between synchronized and volatile?</summary>
                         <p><code>synchronized</code> provides mutual exclusion (only one thread in the
-                    block at a time) AND visibility (changes are flushed to main memory on exit).
-                    <code>volatile</code> provides visibility only — reads and writes go directly
-                    to main memory, but compound operations are NOT atomic. Use
+                    block at a time) AND visibility (whatever a thread wrote before releasing the
+                    lock is visible to the next thread that acquires it).
+                    <code>volatile</code> provides visibility only — a write to the variable is
+                    visible to every later read of it, but compound operations are NOT atomic. Use
                     <code>volatile</code> for simple flags; <code>synchronized</code> or
                     <code>AtomicXxx</code> for compound operations.</p>
                     </details>
@@ -697,9 +752,10 @@ future
                         <summary>What is the difference between ConcurrentHashMap and Collections.synchronizedMap()?</summary>
                         <p><code>synchronizedMap</code> wraps every method with a single lock on the
                     whole map — all operations are serialised, one thread at a time.
-                    <code>ConcurrentHashMap</code> uses lock striping (one lock per bucket group)
-                    — concurrent reads are lock-free, concurrent writes to different buckets
-                    proceed in parallel. It also provides atomic compound operations
+                    <code>ConcurrentHashMap</code> (since Java 8) takes no lock for reads, inserts into
+                    an empty bin with a CAS, and otherwise locks only the first node of the one
+                    bin being written — so writes to different bins proceed in parallel. (Lock
+                    striping, a fixed set of 16 segment locks, was the Java 7 design.) It also provides atomic compound operations
                     (<code>computeIfAbsent</code>, <code>merge</code>) that
                     <code>synchronizedMap</code> cannot guarantee atomically. Under contention,
                     <code>ConcurrentHashMap</code> is dramatically faster.</p>
@@ -707,14 +763,16 @@ future
 
                     <details class="qa">
                         <summary>What is the pinning problem with virtual threads?</summary>
-                        <p>A virtual thread is <em>pinned</em> to its carrier thread when executing
-                    a <code>synchronized</code> block or a native method. While pinned, it
-                    behaves like a platform thread — blocking the carrier. Under high concurrency,
-                    all carrier threads can be pinned simultaneously, exhausting the pool and
-                    causing the same bottleneck as platform threads. Fix: replace
-                    <code>synchronized</code> with <code>ReentrantLock</code> in code on the hot
-                    path. JDK 24 is working to eliminate the <code>synchronized</code> pinning
-                    limitation.</p>
+                        <p>A virtual thread is <em>pinned</em> when it cannot unmount from its carrier
+                    thread while it blocks. While pinned, it behaves like a platform thread —
+                    blocking the carrier. Under high concurrency, every carrier can end up
+                    pinned, and throughput collapses to the size of the carrier pool. In Java 21
+                    to 23, blocking inside <code>synchronized</code> pinned, and the advice was to
+                    use <code>ReentrantLock</code> on hot paths. Java 24 (JEP 491) removed that
+                    case, so on Java 25 <code>synchronized</code> is fine. Pinning remains for
+                    native frames (JNI, foreign function calls); <code>-Djdk.tracePinnedThreads</code>
+                    was removed, and the JFR event <code>jdk.VirtualThreadPinned</code> is how you
+                    find it.</p>
                     </details>
 
                     <details class="qa">
@@ -766,7 +824,7 @@ future
 
     <script src="../../js/navigation.js?v=74d42b67"></script>
     <script src="../../js/toc.js?v=3c37b7a9"></script>
-    <script src="../../js/demos.js?v=70de5735"></script>
+    <script src="../../js/demos.js?v=ec25fc7f"></script>
 </body>
 </html>
 

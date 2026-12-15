@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Thread Pools &amp; ExecutorService Guide - JavaDev Bible</title>
-    <meta name="description" content="From Executors.newFixedThreadPool to ThreadPoolExecutor internals and correct pool sizing">
+    <meta name="description" content="How ExecutorService and ThreadPoolExecutor work, how to size a pool, choose a rejection policy and shut it down cleanly, and when virtual threads replace it.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/thread-pools.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Thread Pools &amp; ExecutorService Guide">
-    <meta property="og:description" content="From Executors.newFixedThreadPool to ThreadPoolExecutor internals and correct pool sizing">
+    <meta property="og:description" content="How ExecutorService and ThreadPoolExecutor work, how to size a pool, choose a rejection policy and shut it down cleanly, and when virtual threads replace it.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Thread Pools & ExecutorService",
               "name": "Java Thread Pools & ExecutorService Guide",
-              "description": "From Executors.newFixedThreadPool to ThreadPoolExecutor internals and correct pool sizing",
+              "description": "How ExecutorService and ThreadPoolExecutor work, how to size a pool, choose a rejection policy and shut it down cleanly, and when virtual threads replace it.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Thread Pools &amp; ExecutorService</h1>
             <p class="topic-subtitle">From Executors.newFixedThreadPool to ThreadPoolExecutor internals and correct pool sizing</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#advanced" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -100,27 +104,37 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>What Are Thread Pools and Why Do They Exist?</h2>
-                <p>Creating a platform thread is expensive: the JVM allocates a stack (~512KB–1MB),
-                    the OS allocates a kernel thread structure, and context-switching has measurable
-                    overhead. Creating a new thread per task at scale means thousands of threads
+                <p>Creating a platform thread is expensive: the JVM reserves a stack (1MB by default
+                    on 64-bit platforms), the OS creates a kernel thread, and every extra runnable
+                    thread adds context-switching overhead. Creating a new thread per task at scale means thousands of threads
                     competing for CPU time — most doing nothing but sleeping or waiting.</p>
 
                 <p>A <strong>thread pool</strong> solves this by maintaining a fixed number of
                     reusable worker threads. Tasks are submitted to a queue; idle workers pick
-                    them up. Thread creation happens once at startup, not per task.</p>
+                    them up. Each worker is created once, the first time it is needed, and then
+                    runs task after task.</p>
 
-                <pre><code><span class="comment">// ❌ Thread-per-task: 10,000 requests = 10,000 threads = OOM or thrashing</span>
-<span class="keyword">for</span> (<span class="class-name">Request</span> req : requests) {
-    <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; handle(req)).start();  <span class="comment">// unbounded, uncontrolled</span>
-}
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Before</span> <span class="code-path">order/OrderImportJob.java</span></figcaption>
+                    <pre><code><span class="comment">// Thread-per-task: 10,000 orders = 10,000 platform threads at once.
+// Nothing limits it, so a big file ends in OutOfMemoryError or thrashing.</span>
+<span class="keyword">for</span> (<span class="class-name">Order</span> order : imported) {
+    <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; orderService.place(order)).start();
+}</code></pre>
+                </figure>
 
-<span class="comment">// ✅ Thread pool: 10,000 requests handled by N reusable workers</span>
-<span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">20</span>);
-<span class="keyword">for</span> (<span class="class-name">Request</span> req : requests) {
-    pool.submit(() -&gt; handle(req));  <span class="comment">// excess tasks queue, don't spawn threads</span>
-}
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">After</span> <span class="code-path">order/OrderImportJob.java</span></figcaption>
+                    <pre><code><span class="comment">// 20 reusable workers; the other orders wait in the queue instead of each
+// getting a thread. try-with-resources waits for all of them to finish.</span>
+<span class="keyword">try</span> (<span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">20</span>)) {
+    <span class="keyword">for</span> (<span class="class-name">Order</span> order : imported) {
+        pool.submit(() -&gt; orderService.place(order));
+    }
+}</code></pre>
+                </figure>
 
-<span class="comment">/*
+                <pre><code><span class="comment">/*
  *  Internal flow:
  *
  *  submit(task) ──► [Task Queue] ──► [Worker Thread 1]
@@ -139,10 +153,12 @@
                 <h3>submit vs execute</h3>
                 <pre><code><span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">4</span>);
 
-<span class="comment">// execute(Runnable) — fire and forget, no result, exceptions swallowed silently</span>
+<span class="comment">// execute(Runnable) — fire and forget, no result; an exception goes to the
+// thread's uncaught exception handler (printed to stderr) and kills that worker</span>
 pool.execute(() -&gt; processEvent(event));
 
-<span class="comment">// submit(Callable) — returns Future, exceptions held until future.get()</span>
+<span class="comment">// submit(Callable) — returns a Future; an exception is stored in it and nobody
+// sees it unless someone calls future.get()</span>
 <span class="class-name">Future</span>&lt;<span class="class-name">Report</span>&gt; future = pool.submit(() -&gt; generateReport(params));
 
 <span class="comment">// Always use get() with timeout — never block indefinitely</span>
@@ -163,10 +179,11 @@ pool.execute(() -&gt; processEvent(event));
 <span class="comment">// invokeAll: wait for ALL to complete (or timeout) — returns in submission order</span>
 <span class="class-name">List</span>&lt;<span class="class-name">Future</span>&lt;<span class="class-name">Price</span>&gt;&gt; results = pool.invokeAll(tasks, <span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);
 <span class="keyword">for</span> (<span class="class-name">Future</span>&lt;<span class="class-name">Price</span>&gt; f : results) {
-    <span class="keyword">if</span> (!f.isCancelled()) prices.add(f.get());  <span class="comment">// timed-out tasks are cancelled</span>
+    <span class="keyword">if</span> (!f.isCancelled()) prices.add(f.get());  <span class="comment">// timed-out tasks are cancelled;
+                                               // get() still throws if the task failed</span>
 }
 
-<span class="comment">// invokeAny: return FIRST successful result, cancel the rest</span>
+<span class="comment">// invokeAny: return the first SUCCESSFUL result, cancel the rest</span>
 <span class="comment">// Perfect for "try multiple sources, take fastest" pattern</span>
 <span class="class-name">Price</span> best = pool.invokeAny(tasks, <span class="number">3</span>, <span class="class-name">TimeUnit</span>.SECONDS);</code></pre>
 
@@ -191,7 +208,7 @@ pool.execute(() -&gt; processEvent(event));
 <span class="keyword">try</span> (<span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">4</span>)) {
     pool.submit(task1);
     pool.submit(task2);
-}  <span class="comment">// calls shutdown() + awaitTermination() automatically</span></code></pre>
+}  <span class="comment">// close(): shutdown(), then waits for the tasks to finish</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -199,18 +216,19 @@ pool.execute(() -&gt; processEvent(event));
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>ThreadPoolExecutor — Under the Hood</h2>
-                <p>All <code>Executors</code> factory methods return a
-                    <code>ThreadPoolExecutor</code> (or subclass). Understanding its parameters
-                    is essential for production tuning — the defaults are rarely correct for your
-                    workload.</p>
+                <p>The fixed, cached, single and scheduled factory methods in <code>Executors</code>
+                    are built on <code>ThreadPoolExecutor</code> (<code>newWorkStealingPool</code> is a
+                    <code>ForkJoinPool</code>, and <code>newVirtualThreadPerTaskExecutor</code> has no
+                    pool at all). Understanding its parameters is essential for production tuning —
+                    the factory defaults are rarely correct for your workload.</p>
 
                 <pre><code><span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>(
     <span class="number">4</span>,                              <span class="comment">// corePoolSize: threads kept alive even when idle</span>
     <span class="number">16</span>,                             <span class="comment">// maximumPoolSize: max threads when queue is full</span>
     <span class="number">60L</span>, <span class="class-name">TimeUnit</span>.SECONDS,          <span class="comment">// keepAliveTime: idle extra threads terminated after</span>
     <span class="keyword">new</span> <span class="class-name">LinkedBlockingQueue</span>&lt;&gt;(<span class="number">1000</span>), <span class="comment">// workQueue: bounded — critical for production</span>
-    <span class="keyword">new</span> <span class="class-name">ThreadFactory</span>() { ... },   <span class="comment">// threadFactory: name threads, set daemon status</span>
-    <span class="keyword">new</span> <span class="class-name">CallerRunsPolicy</span>()           <span class="comment">// rejectionHandler: what to do when queue is full</span>
+    factory,                         <span class="comment">// threadFactory: names the threads (see below)</span>
+    <span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>.<span class="class-name">CallerRunsPolicy</span>()  <span class="comment">// rejection: queue full and at max threads</span>
 );
 
 <span class="comment">/*
@@ -231,26 +249,27 @@ pool.execute(() -&gt; processEvent(event));
                 <pre><code><span class="comment">// Anonymous threads in stack traces = debugging nightmare
 // "pool-3-thread-7 threw an exception" tells you nothing</span>
 
-<span class="class-name">ThreadFactory</span> factory = <span class="keyword">new</span> <span class="class-name">ThreadFactory</span>() {
+<span class="comment">// Java 21+: the Thread builder makes a factory that numbers its threads
+// order-processor-0, order-processor-1, ...</span>
+<span class="class-name">ThreadFactory</span> factory = <span class="class-name">Thread</span>.ofPlatform()
+    .name(<span class="string">"order-processor-"</span>, <span class="number">0</span>)
+    .factory();
+
+<span class="comment">// Before Java 21, the same by hand:</span>
+<span class="class-name">ThreadFactory</span> legacyFactory = <span class="keyword">new</span> <span class="class-name">ThreadFactory</span>() {
     <span class="keyword">private final</span> <span class="class-name">AtomicInteger</span> count = <span class="keyword">new</span> <span class="class-name">AtomicInteger</span>();
     <span class="annotation">@Override</span>
     <span class="keyword">public</span> <span class="class-name">Thread</span> <span class="function">newThread</span>(<span class="class-name">Runnable</span> r) {
-        <span class="class-name">Thread</span> t = <span class="keyword">new</span> <span class="class-name">Thread</span>(r, <span class="string">"order-processor-"</span> + count.incrementAndGet());
-        t.setDaemon(<span class="keyword">true</span>);  <span class="comment">// JVM can exit even if task is running</span>
-        <span class="keyword">return</span> t;
+        <span class="keyword">return new</span> <span class="class-name">Thread</span>(r, <span class="string">"order-processor-"</span> + count.getAndIncrement());
     }
 };
-
-<span class="comment">// Or with Guava (cleaner):</span>
-<span class="class-name">ThreadFactory</span> factory = <span class="class-name">ThreadFactoryBuilder</span>.newBuilder()
-    .setNameFormat(<span class="string">"payment-worker-%d"</span>)
-    .setDaemon(<span class="keyword">true</span>)
-    .build();</code></pre>
+<span class="comment">// Leave these threads non-daemon: a daemon thread is killed mid-task when
+// the JVM exits, and a half-placed order is worse than a slower shutdown.</span></code></pre>
 
                 <h3>Rejection policies</h3>
                 <pre><code><span class="comment">/*
- *  AbortPolicy (default)  — throws RejectedExecutionException
- *                           Caller must catch it or the task is lost silently
+ *  AbortPolicy (default)  — throws RejectedExecutionException to the
+ *                           caller of submit(); the task is not run
  *
  *  CallerRunsPolicy       — task runs on the submitting thread
  *                           Natural backpressure: slows down producers
@@ -328,17 +347,18 @@ pool.execute(() -&gt; processEvent(event));
 
                 <div class="info-box warning">
                     <div class="info-box-title">Container-aware sizing — critical in Kubernetes</div>
-                    <pre><code><span class="comment">// Runtime.getRuntime().availableProcessors() returns HOST CPU count, not container limit.
-// A container limited to 2 CPUs on a 64-core host returns 64. Pool of 65 threads
-// on 2 CPUs = severe context-switching overhead.
+                    <pre><code><span class="comment">// Since Java 10 (and 8u191) the JVM reads the container's cgroup CPU limit
+// (-XX:+UseContainerSupport, on by default on Linux), so availableProcessors()
+// returns 2 for a container limited to 2 CPUs on a 64-core host.
 
-// ✅ Fix 1: JVM flags (Java 8u191+ / Java 10+)
-// -XX:ActiveProcessorCount=2  ← override what availableProcessors() returns
+// The trap: since Java 19 the JVM ignores CPU shares, which is what a
+// Kubernetes CPU *request* sets. A pod with a request but no CPU *limit*
+// sees every core of the node: 64, and a "cores + 1" pool of 65 threads.
 
-// ✅ Fix 2: Read CPU limit from cgroup (Java 11+ does this automatically with
-//    -XX:+UseContainerSupport, which is ON by default since Java 10)
+// ✅ Fix: set a CPU limit, or tell the JVM explicitly
+// -XX:ActiveProcessorCount=2  ← overrides what availableProcessors() returns
 
-// ✅ Fix 3: Read the limit programmatically for logging/sizing decisions</span>
+// ✅ Always log what the JVM decided, so a wrong pool size is visible</span>
 <span class="keyword">int</span> effectiveCpus = <span class="class-name">Runtime</span>.getRuntime().availableProcessors();
 log.info(<span class="string">"Sizing pool for {} CPUs"</span>, effectiveCpus);</code></pre>
                 </div>
@@ -361,7 +381,8 @@ log.info(<span class="string">"Sizing pool for {} CPUs"</span>, effectiveCpus);<
 scheduler.schedule(() -&gt; retryFailedPayments(), <span class="number">30</span>, <span class="class-name">TimeUnit</span>.MINUTES);
 
 <span class="comment">// scheduleAtFixedRate: next run starts N units after PREVIOUS START</span>
-<span class="comment">// If task takes longer than the period, runs back-to-back (no overlap)</span>
+<span class="comment">// If a run takes longer than the period, the next one starts late, right
+// after it — runs of the same task never overlap</span>
 scheduler.scheduleAtFixedRate(() -&gt; {
     metrics.report();
 }, <span class="number">0</span>, <span class="number">1</span>, <span class="class-name">TimeUnit</span>.MINUTES);
@@ -372,7 +393,7 @@ scheduler.scheduleWithFixedDelay(() -&gt; {
     processPendingOrders();  <span class="comment">// takes unpredictable time</span>
 }, <span class="number">0</span>, <span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// always 5s gap after completion</span>
 
-<span class="comment">// ⚠️ Uncaught exceptions in scheduled tasks SILENTLY STOP the schedule
+<span class="comment">// Uncaught exceptions in scheduled tasks SILENTLY STOP the schedule
 // The future completes exceptionally — no more executions, no log output</span>
 <span class="class-name">ScheduledFuture</span>&lt;?&gt; handle = scheduler.scheduleAtFixedRate(() -&gt; {
     <span class="keyword">try</span> {
@@ -451,7 +472,8 @@ scheduler.scheduleWithFixedDelay(() -&gt; {
                 <p>A thread pool that silently saturates is one of the hardest production
                     issues to diagnose. Expose metrics from the start.</p>
 
-                <pre><code><span class="class-name">ThreadPoolExecutor</span> tpe = (<span class="class-name">ThreadPoolExecutor</span>) pool;
+                <pre><code><span class="comment">// Works when the pool really is a ThreadPoolExecutor (see above)</span>
+<span class="class-name">ThreadPoolExecutor</span> tpe = (<span class="class-name">ThreadPoolExecutor</span>) pool;
 
 <span class="comment">// Key metrics to expose (Micrometer, Prometheus, etc.)</span>
 tpe.getPoolSize();           <span class="comment">// current number of threads</span>
@@ -463,18 +485,47 @@ tpe.getQueue().remainingCapacity(); <span class="comment">// 0 = about to reject
 tpe.getCompletedTaskCount(); <span class="comment">// total tasks completed since pool creation</span>
 tpe.getTaskCount();          <span class="comment">// total submitted</span>
 
-<span class="comment">// Hook into lifecycle for custom metrics</span>
-<span class="class-name">ExecutorService</span> monitored = <span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>(<span class="number">4</span>, <span class="number">16</span>, <span class="number">60L</span>, <span class="class-name">TimeUnit</span>.SECONDS,
+<span class="comment">// Micrometer publishes all of the above as gauges, registered once</span>
+<span class="class-name">ExecutorService</span> monitored = <span class="class-name">ExecutorServiceMetrics</span>.monitor(registry, pool, <span class="string">"order-import"</span>);
+
+<span class="comment">// Lifecycle hook for what Micrometer cannot see: failures</span>
+<span class="class-name">ThreadPoolExecutor</span> withFailureCount = <span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>(<span class="number">4</span>, <span class="number">16</span>, <span class="number">60L</span>, <span class="class-name">TimeUnit</span>.SECONDS,
         <span class="keyword">new</span> <span class="class-name">LinkedBlockingQueue</span>&lt;&gt;(<span class="number">1000</span>)) {
     <span class="annotation">@Override</span>
-    <span class="keyword">protected void</span> <span class="function">beforeExecute</span>(<span class="class-name">Thread</span> t, <span class="class-name">Runnable</span> r) {
-        metrics.gauge(<span class="string">"pool.queue.size"</span>, getQueue().size());
-    }
-    <span class="annotation">@Override</span>
     <span class="keyword">protected void</span> <span class="function">afterExecute</span>(<span class="class-name">Runnable</span> r, <span class="class-name">Throwable</span> ex) {
-        <span class="keyword">if</span> (ex != <span class="keyword">null</span>) metrics.increment(<span class="string">"pool.task.failures"</span>);
+        <span class="comment">// ex is only set for execute(). A task given to submit() is wrapped in a
+        // FutureTask that catches its exception, so ex arrives null.</span>
+        <span class="keyword">if</span> (ex != <span class="keyword">null</span>) failures.increment();
     }
 };</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Create pools with explicit sizes, a bounded queue and a rejection policy you chose on purpose.</li>
+                        <li>Size CPU-bound pools from the core count and I/O-bound pools from measured wait time — or use virtual threads for I/O-bound work.</li>
+                        <li>Name the threads, and log the core count the JVM detected at startup.</li>
+                        <li>Shut every pool down: <code>shutdown()</code>, <code>awaitTermination()</code>, then <code>shutdownNow()</code> — or try-with-resources on Java 19+.</li>
+                        <li>Call <code>get()</code> with a timeout and handle <code>ExecutionException</code>, or the task's failure is never seen.</li>
+                        <li>Catch and log exceptions inside scheduled tasks so one failure does not stop the schedule.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't use <code>newCachedThreadPool()</code> or the unbounded queue of <code>newFixedThreadPool()</code> for work that arrives from outside.</li>
+                        <li>Don't run blocking I/O on <code>ForkJoinPool.commonPool()</code> — parallel streams and <code>CompletableFuture</code> share it.</li>
+                        <li>Don't use <code>DiscardPolicy</code> unless losing the task is genuinely acceptable.</li>
+                        <li>Don't create a new pool per request or per call; create it once and reuse it.</li>
+                        <li>Don't put virtual threads in a pool: use <code>newVirtualThreadPerTaskExecutor()</code> and limit the scarce resource, not the threads.</li>
+                    </ul>
+                </div>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -539,10 +590,11 @@ tpe.getTaskCount();          <span class="comment">// total submitted</span>
 
                     <details class="qa">
                         <summary>What is work stealing and when does ForkJoinPool outperform fixed thread pools?</summary>
-                        <p>In a fixed pool, each thread has a shared task queue — all threads compete for
-                    the same lock. In <code>ForkJoinPool</code>, each thread has its own
-                    double-ended deque. Threads push/pop from their own deque (no contention) and
-                    steal from the <em>tail</em> of other threads' deques when idle. This reduces
+                        <p>In a fixed pool, all threads share one task queue and compete for it. In
+                    <code>ForkJoinPool</code>, each worker has its own double-ended deque. A worker
+                    pushes and pops its own subtasks at one end (no contention) and, when idle,
+                    steals from the <em>opposite</em> end of another worker's deque — where the
+                    oldest, usually largest, subtasks sit. This reduces
                     contention and keeps all threads busy. ForkJoinPool outperforms fixed pools for
                     recursive divide-and-conquer tasks where subtask counts are high and tasks are
                     short. For independent tasks of similar duration, a fixed pool is simpler and
@@ -556,8 +608,10 @@ tpe.getTaskCount();          <span class="comment">// total submitted</span>
                     and no more executions are scheduled. The fix: wrap the task body in a
                     try-catch that logs and does NOT rethrow. To detect silent cancellation, call
                     <code>future.get()</code> periodically — it will throw <code>ExecutionException</code>
-                    if the task failed. In Spring, <code>@Scheduled</code> with
-                    <code>TaskSchedulerCustomizer</code> can configure a global error handler.</p>
+                    if the task failed. Spring's <code>@Scheduled</code> behaves differently: its default
+                    error handler for repeating tasks logs the exception and keeps the schedule,
+                    and a custom <code>ErrorHandler</code> can be set on the
+                    <code>ThreadPoolTaskScheduler</code>.</p>
                     </details>
                 </div>
             </section>

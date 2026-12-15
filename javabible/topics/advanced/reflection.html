@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Reflection API: How Frameworks Use It - JavaDev Bible</title>
-    <meta name="description" content="Inspecting and invoking code at runtime — and how every major framework is built on it">
+    <meta name="description" content="How the Java Reflection API inspects and invokes classes at runtime, how Spring, Hibernate and Jackson use it, what it costs, and how modules restrict it.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/reflection.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/reflection.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/reflection.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/reflection.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Reflection API: How Frameworks Use It">
-    <meta property="og:description" content="Inspecting and invoking code at runtime — and how every major framework is built on it">
+    <meta property="og:description" content="How the Java Reflection API inspects and invokes classes at runtime, how Spring, Hibernate and Jackson use it, what it costs, and how modules restrict it.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/advanced/reflection.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Reflection API",
               "name": "Java Reflection API: How Frameworks Use It",
-              "description": "Inspecting and invoking code at runtime — and how every major framework is built on it",
+              "description": "How the Java Reflection API inspects and invokes classes at runtime, how Spring, Hibernate and Jackson use it, what it costs, and how modules restrict it.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/advanced/reflection.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Reflection API</h1>
             <p class="topic-subtitle">Inspecting and invoking code at runtime — and how every major framework is built on it</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#advanced" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -257,8 +261,10 @@ result = privateMethod.invoke(calculator, order.getTotal());
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Performance: Reflection Is Slow — Cache It</h2>
-                <pre><code><span class="comment">// Reflection invocation: typically 10-30x slower than a direct call.
-// Cost comes from: access checks on every call, argument boxing, no JIT inlining.</span>
+                <pre><code><span class="comment">// The expensive part is the LOOKUP (getMethod, getDeclaredField): it searches
+// the class and copies objects. Invocation is cheaper: since JDK 18 (JEP 416)
+// Method.invoke() runs on method handles, but it still boxes arguments into an
+// Object[] and is only inlined well when the Method sits in a static final field.</span>
 
 <span class="comment">// ❌ WORST: look up the Method every single call</span>
 <span class="keyword">for</span> (<span class="keyword">int</span> i = <span class="number">0</span>; i &lt; <span class="number">1_000</span>; i++) {
@@ -288,8 +294,12 @@ result = privateMethod.invoke(calculator, order.getTotal());
 
                 <h3>The Java 9+ module problem with setAccessible()</h3>
                 <pre><code><span class="comment">// Before Java 9: setAccessible(true) could bypass ANY access modifier, always.
-// Since Java 9 (strong encapsulation, fully enforced by default since 16/17):
-// a MODULE must explicitly "open" a package before reflection can break into it.</span>
+// Since Java 9 a MODULE must explicitly "open" a package before reflection
+// can break into it. For the JDK's own internals this is enforced since
+// Java 16 (JEP 396) and can no longer be switched off since Java 17 (JEP 403).
+//
+// It applies to your code only if it is a named module (has a module-info.java).
+// A typical Spring Boot jar runs on the class path, where every package is open.</span>
 
 <span class="comment">// ❌ Without an opens declaration, this throws InaccessibleObjectException:</span>
 field.setAccessible(<span class="keyword">true</span>);
@@ -305,9 +315,9 @@ field.setAccessible(<span class="keyword">true</span>);
 <span class="comment">// ✅ Fix 2: JVM flag (workaround, common during Java 9-17 migrations)</span>
 <span class="comment">// java --add-opens com.javadevbible.shop/com.javadevbible.shop.customer=ALL-UNNAMED ...</span>
 
-<span class="comment">// This is precisely why Spring Boot, Hibernate, and Jackson required
-// migration work when projects moved past Java 8 — they all rely
-// heavily on setAccessible() for proxies, field injection, and serialisation.</span></code></pre>
+<span class="comment">// This is why upgrades past Java 8 broke libraries that reached into JDK
+// internals (old Mockito, Lombok, Groovy, cglib versions): the fix was a new
+// library version, with --add-opens as a stop-gap.</span></code></pre>
 
                 <h3>MethodHandles — the modern, faster alternative</h3>
                 <pre><code><span class="comment">// java.lang.invoke.MethodHandle (Java 7+) offers near-direct-call performance
@@ -324,12 +334,12 @@ field.setAccessible(<span class="keyword">true</span>);
 <span class="comment">/*
  *  Reflection vs MethodHandle:
  *
- *  Method.invoke()        MethodHandle.invoke()
- *  ──────────────────     ──────────────────────
- *  Access check every call  Access check once, at lookup
- *  Args boxed in Object[]   Args passed natively (with invokeExact)
- *  JIT cannot inline easily JIT CAN inline after warm-up
- *  Simpler, more common API More verbose, more performant
+ *  Method.invoke()            MethodHandle.invokeExact()
+ *  ─────────────────────────  ─────────────────────────────
+ *  Access checked per caller   Access checked once, at lookup
+ *  Args boxed in Object[]      Args passed with their real types
+ *  Inlined only if constant    Inlined if held in a static final
+ *  Simpler, more common API    More verbose, more performant
  *
  *  Used internally by: java.lang.invoke (lambdas use it!), modern
  *  serialisation libraries, and high-performance frameworks.
@@ -349,11 +359,16 @@ field.setAccessible(<span class="keyword">true</span>);
 f.setAccessible(<span class="keyword">true</span>);
 <span class="class-name">String</span> stolen = (<span class="class-name">String</span>) f.get(<span class="keyword">null</span>);
 
-<span class="comment">// Mitigation: the Java 9+ module system's "opens" requirement is the
-// CURRENT mechanism for restricting this — only modules you explicitly
-// open are reflectively accessible from outside. (SecurityManager,
-// the older mechanism, is deprecated for removal since Java 17 — do
-// not rely on it for new code.)</span></code></pre>
+<span class="comment">// Mitigation: the module system's "opens" requirement is the CURRENT
+// mechanism for restricting this — only packages you explicitly open are
+// reflectively accessible from outside a named module. SecurityManager,
+// the older mechanism, was deprecated for removal in Java 17 and
+// permanently disabled in Java 24 (JEP 486).
+//
+// Writing a final field this way is next: since JDK 26 (JEP 500) the JVM
+// warns when deep reflection mutates a final field, as a step towards
+// forbidding it. And the real fix for this example: secrets don't belong
+// in code at all.</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -401,6 +416,33 @@ f.setAccessible(<span class="keyword">true</span>);
             </section>
 
             <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Use reflection in framework and library code, where the types are unknown at compile time — and interfaces everywhere else.</li>
+                        <li>Look up <code>Method</code>, <code>Field</code> and <code>Constructor</code> objects once and cache them.</li>
+                        <li>Unwrap <code>InvocationTargetException</code> and rethrow or log its cause.</li>
+                        <li>Prefer <code>MethodHandle</code> held in a <code>static final</code> field on hot paths.</li>
+                        <li>In a named module, <code>opens</code> only the packages a framework needs, and only <code>to</code> that framework.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't use reflection in business logic to avoid writing an interface or a switch.</li>
+                        <li>Don't use <code>setAccessible(true)</code> to change <code>final</code> fields or to read another library's internals.</li>
+                        <li>Don't add <code>--add-opens</code> flags as a permanent fix; upgrade the library that needs them.</li>
+                        <li>Don't build field or method names from strings in application code: the compiler and the IDE can no longer follow them.</li>
+                        <li>Don't rely on <code>SecurityManager</code> — on Java 24+ it cannot be enabled.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
                  SECTION 7 — INTERVIEW QUESTIONS
             ════════════════════════════════════════════ -->
             <section class="content-section">
@@ -428,11 +470,12 @@ f.setAccessible(<span class="keyword">true</span>);
 
                     <details class="qa">
                         <summary>Why is reflection slower than a direct method call?</summary>
-                        <p>Every reflective call performs an access check, boxes primitive arguments
-                    into <code>Object[]</code>, and cannot be inlined by the JIT compiler the way
-                    a direct call can. Typical overhead is 10-30x compared to direct invocation.
-                    Mitigate by caching the <code>Method</code>/<code>Field</code> lookup once
-                    rather than repeating <code>getMethod()</code> on every call.</p>
+                        <p>The lookup (<code>getMethod()</code>, <code>getDeclaredField()</code>) searches
+                    the class by name and is the expensive part. Each call then checks access,
+                    boxes arguments into an <code>Object[]</code> and, unless the
+                    <code>Method</code> is a constant, cannot be inlined the way a direct call can.
+                    Mitigate by looking up the <code>Method</code>/<code>Field</code> once and
+                    caching it, ideally in a <code>static final</code> field.</p>
                     </details>
                 </div>
 
@@ -446,11 +489,11 @@ f.setAccessible(<span class="keyword">true</span>);
                     must explicitly declare <code>opens package to otherModule</code> in its
                     <code>module-info.java</code> before reflective access from outside is
                     permitted — otherwise it throws <code>InaccessibleObjectException</code>.
-                    This is enforced by default since Java 16/17. It broke many frameworks
-                    (Spring, Hibernate, Mockito) during migration because they rely on deep
-                    reflection for proxies and field injection — fixed with explicit
-                    <code>opens</code> declarations or <code>--add-opens</code> JVM flags as a
-                    bridge.</p>
+                    For the JDK's own packages this is enforced by default since Java 16 and
+                    cannot be relaxed globally since Java 17. It broke libraries that reached into
+                    JDK internals (older Mockito, Lombok, cglib) — fixed with new library versions,
+                    and <code>--add-opens</code> JVM flags as a bridge. For application code it
+                    matters only in a named module: on the class path, everything is open.</p>
                     </details>
 
                     <details class="qa">
@@ -458,22 +501,25 @@ f.setAccessible(<span class="keyword">true</span>);
                         <p>Both invoke methods reflectively, but <code>MethodHandle</code>
                     (<code>java.lang.invoke</code>, Java 7+) performs its access check once at
                     lookup time rather than on every call, passes arguments without boxing
-                    (via <code>invokeExact</code>), and — critically — the JIT compiler CAN
-                    inline through a MethodHandle after warm-up, while it essentially cannot
-                    through <code>Method.invoke()</code>. This is why lambdas and method
+                    (via <code>invokeExact</code>), and — critically — the JIT compiler inlines
+                    through a MethodHandle held in a <code>static final</code> field as if it were
+                    a direct call. Since JDK 18 (JEP 416) <code>Method.invoke()</code> is itself
+                    implemented with method handles, which narrowed the gap, but a
+                    <code>Method</code> that is not a constant still cannot be inlined. This is why lambdas and method
                     references compile to <code>invokedynamic</code> + MethodHandles instead of
                     classic reflection: near-zero overhead at steady state.</p>
                     </details>
 
                     <details class="qa">
                         <summary>Why is SecurityManager not the answer to reflection security in 2026?</summary>
-                        <p><code>SecurityManager</code> has been deprecated for removal since Java 17
-                    (JEP 411) due to performance overhead and a complexity that almost nobody
-                    used correctly. The current and forward-looking mechanism for restricting
+                        <p><code>SecurityManager</code> was deprecated for removal in Java 17
+                    (JEP 411) and permanently disabled in Java 24 (JEP 486): on Java 25 it cannot
+                    be enabled at all. It was dropped for its performance overhead and a complexity
+                    that almost nobody used correctly. The current and forward-looking mechanism for restricting
                     reflective access is the module system's <code>opens</code> directive —
                     explicit, declarative, and checked by the module system itself rather than
-                    a pluggable runtime policy. New code should not architect security around
-                    SecurityManager.</p>
+                    a pluggable runtime policy. Untrusted code is isolated outside the JVM instead:
+                    separate processes or containers.</p>
                     </details>
                 </div>
             </section>

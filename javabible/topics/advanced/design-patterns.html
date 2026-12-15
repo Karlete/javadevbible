@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Design Patterns: Strategy, Builder, Factory - JavaDev Bible</title>
-    <meta name="description" content="The GoF patterns that still matter — and which ones modern Java has made obsolete">
+    <meta name="description" content="Strategy, Builder, Factory, Decorator, Adapter, Observer and Command in modern Java: the problem each solves, and which ones lambdas and sealed types replace.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/design-patterns.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/design-patterns.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/design-patterns.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/design-patterns.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Design Patterns: Strategy, Builder, Factory">
-    <meta property="og:description" content="The GoF patterns that still matter — and which ones modern Java has made obsolete">
+    <meta property="og:description" content="Strategy, Builder, Factory, Decorator, Adapter, Observer and Command in modern Java: the problem each solves, and which ones lambdas and sealed types replace.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/advanced/design-patterns.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Design Patterns",
               "name": "Java Design Patterns: Strategy, Builder, Factory",
-              "description": "The GoF patterns that still matter — and which ones modern Java has made obsolete",
+              "description": "Strategy, Builder, Factory, Decorator, Adapter, Observer and Command in modern Java: the problem each solves, and which ones lambdas and sealed types replace.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/advanced/design-patterns.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Design Patterns</h1>
             <p class="topic-subtitle">The GoF patterns that still matter — and which ones modern Java has made obsolete</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#advanced" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -185,11 +189,12 @@
                     Quick reference:</p>
 
                 <pre><code><span class="comment">// ✅ Enum singleton — simplest, thread-safe, serialization-safe by construction</span>
-<span class="keyword">public enum</span> <span class="class-name">Database</span> {
+<span class="keyword">public enum</span> <span class="class-name">TaxRates</span> {
     INSTANCE;
-    <span class="keyword">public void</span> <span class="function">query</span>(<span class="class-name">String</span> sql) { <span class="comment">/* ... */</span> }
+    <span class="keyword">private final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">BigDecimal</span>&gt; vatByCountry = loadFromClasspath();
+    <span class="keyword">public</span> <span class="class-name">BigDecimal</span> <span class="function">vatFor</span>(<span class="class-name">String</span> country) { <span class="keyword">return</span> vatByCountry.get(country); }
 }
-<span class="class-name">Database</span>.INSTANCE.query(<span class="string">"SELECT 1"</span>);
+<span class="class-name">TaxRates</span>.INSTANCE.vatFor(<span class="string">"ES"</span>);
 
 <span class="comment">// In Spring: you almost never write Singleton manually — the container
 // manages bean scope. @Service / @Component beans are singletons by default.</span></code></pre>
@@ -387,7 +392,7 @@
     <span class="keyword">void</span> <span class="function">publish</span>(<span class="class-name">String</span> event)  { subscribers.forEach(s -&gt; s.update(event)); }
 }
 
-<span class="comment">// Modern Java: java.beans.PropertyChangeSupport, or simply functional listeners</span>
+<span class="comment">// Modern Java: functional listeners, no Observer interface needed</span>
 <span class="class-name">List</span>&lt;<span class="class-name">Consumer</span>&lt;<span class="class-name">String</span>&gt;&gt; listeners = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
 listeners.add(event -&gt; <span class="class-name">System</span>.out.println(<span class="string">"Got: "</span> + event));
 listeners.forEach(l -&gt; l.accept(<span class="string">"OrderPlaced:1042"</span>));
@@ -432,10 +437,9 @@ customers.sort(<span class="class-name">Comparator</span>.comparing(<span class=
     <span class="keyword">void</span> <span class="function">undoLast</span>()            { <span class="keyword">if</span> (!history.isEmpty()) history.pop().undo(); }
 }
 <span class="comment">// Because the action is an object, it can also be logged, queued or replayed.
-// Spring Batch's Tasklet, and any job queue (Quartz, Spring's @Async with a
-// Runnable payload), is fundamentally the Command pattern: an action, packaged
-// as an object, that can be scheduled, retried, or logged independently of
-// who triggered it.</span></code></pre>
+// A Runnable handed to an ExecutorService, a Quartz Job and Spring Batch's
+// Tasklet are all the Command pattern: an action, packaged as an object,
+// that can be scheduled, retried, or logged independently of who triggered it.</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -618,14 +622,47 @@ customers.sort(<span class="class-name">Comparator</span>.comparing(<span class=
                 <div class="info-box warning">
                     <div class="info-box-title">Copy-paste duplication</div>
                     <pre><code><span class="comment">// ❌ Same JDBC boilerplate repeated for every entity type</span>
-<span class="comment">// ✅ Extract the shared shape, inject what varies</span>
-<span class="keyword">public</span> &lt;<span class="class-name">T</span>&gt; <span class="keyword">void</span> <span class="function">save</span>(<span class="class-name">String</span> sql, <span class="class-name">Consumer</span>&lt;<span class="class-name">PreparedStatement</span>&gt; binder) <span class="keyword">throws</span> <span class="class-name">SQLException</span> {
+<span class="comment">// ✅ Extract the shared shape, inject what varies. The binder needs its own
+// interface: Consumer.accept() cannot throw the SQLException that every
+// PreparedStatement.setXxx() declares.</span>
+<span class="annotation">@FunctionalInterface</span>
+<span class="keyword">interface</span> <span class="class-name">StatementBinder</span> { <span class="keyword">void</span> <span class="function">bind</span>(<span class="class-name">PreparedStatement</span> stmt) <span class="keyword">throws</span> <span class="class-name">SQLException</span>; }
+
+<span class="keyword">public void</span> <span class="function">save</span>(<span class="class-name">String</span> sql, <span class="class-name">StatementBinder</span> binder) <span class="keyword">throws</span> <span class="class-name">SQLException</span> {
     <span class="keyword">try</span> (<span class="keyword">var</span> conn = dataSource.getConnection();
          <span class="keyword">var</span> stmt = conn.prepareStatement(sql)) {
-        binder.accept(stmt);
-        stmt.execute();
+        binder.bind(stmt);
+        stmt.executeUpdate();
     }
-}</code></pre>
+}
+<span class="comment">// Spring's JdbcClient already is this method, for every query.</span></code></pre>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Start from the problem — a conditional that keeps growing, a constructor with eight parameters — and reach for the pattern that removes it.</li>
+                        <li>Use the pattern's name in class names and code reviews (<code>RetryingGateway</code>, <code>CheckoutFacade</code>): it is shared vocabulary.</li>
+                        <li>Prefer the modern form: a lambda for a one-method Strategy, a <code>record</code> for plain data, a sealed interface with <code>switch</code> instead of Visitor.</li>
+                        <li>Let the DI container own object lifecycles instead of writing singletons and factories by hand.</li>
+                        <li>Compose behaviour with decorators instead of growing a subclass for each combination.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't add a pattern "for flexibility" before a second implementation exists.</li>
+                        <li>Don't write a manual Singleton in a Spring application; it hides a dependency and breaks tests.</li>
+                        <li>Don't build a Builder for a type with two required fields; a constructor or a record is clearer.</li>
+                        <li>Don't let an Observer chain hide the order of side effects that the business depends on.</li>
+                        <li>Don't name a class after a pattern it does not implement (a <code>Factory</code> that also saves to the database).</li>
+                    </ul>
                 </div>
             </section>
 

@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Annotations: Custom Annotations &amp; Retention - JavaDev Bible</title>
-    <meta name="description" content="Metadata that drives compilers, build tools, and every framework you use">
+    <meta name="description" content="How Java annotations work: built-in ones, writing your own with @Retention and @Target, reading them by reflection, and processing them at compile time.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/annotations.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/annotations.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/annotations.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/annotations.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Annotations: Custom Annotations &amp; Retention">
-    <meta property="og:description" content="Metadata that drives compilers, build tools, and every framework you use">
+    <meta property="og:description" content="How Java annotations work: built-in ones, writing your own with @Retention and @Target, reading them by reflection, and processing them at compile time.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/advanced/annotations.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Annotations",
               "name": "Java Annotations: Custom Annotations & Retention",
-              "description": "Metadata that drives compilers, build tools, and every framework you use",
+              "description": "How Java annotations work: built-in ones, writing your own with @Retention and @Target, reading them by reflection, and processing them at compile time.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/advanced/annotations.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Annotations</h1>
             <p class="topic-subtitle">Metadata that drives compilers, build tools, and every framework you use</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#advanced" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -163,8 +167,8 @@
 <span class="keyword">public double</span> <span class="function">totalWithTax</span>(<span class="keyword">double</span> net) { ... }  <span class="comment">// replaced by the BigDecimal overload</span>
 
 <span class="comment">// @SuppressWarnings — silences specific compiler warnings, scope it tightly</span>
-<span class="annotation">@SuppressWarnings</span>(<span class="string">"unchecked"</span>)
-<span class="class-name">List</span> raw = legacyApi.getRawList();  <span class="comment">// known-safe cast from legacy code</span>
+<span class="annotation">@SuppressWarnings</span>(<span class="string">"unchecked"</span>)  <span class="comment">// on the declaration, not the whole method</span>
+<span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; skus = (<span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt;) legacyApi.getRawList();  <span class="comment">// raw List from pre-generics code</span>
 
 <span class="comment">// @FunctionalInterface — compiler enforces exactly one abstract method</span>
 <span class="annotation">@FunctionalInterface</span>
@@ -172,7 +176,8 @@
     <span class="class-name">BigDecimal</span> <span class="function">apply</span>(<span class="class-name">BigDecimal</span> price);  <span class="comment">// adding a 2nd abstract method = compile error</span>
 }
 
-<span class="comment">// @SafeVarargs — asserts the varargs array isn't misused (heap pollution)</span>
+<span class="comment">// @SafeVarargs — promises the method doesn't misuse its generic varargs array
+// (heap pollution); allowed only on static, final or private methods and constructors</span>
 <span class="annotation">@SafeVarargs</span>
 <span class="keyword">public static</span> &lt;<span class="class-name">T</span>&gt; <span class="keyword">void</span> <span class="function">printAll</span>(<span class="class-name">T</span>... items) { ... }</code></pre>
             </section>
@@ -227,8 +232,8 @@
                         <td><code>@Target</code></td>
                         <td>Where it can be applied</td>
                         <td><code>TYPE</code>, <code>METHOD</code>, <code>FIELD</code>,
-                            <code>PARAMETER</code>, <code>CONSTRUCTOR</code> — combine with
-                            <code>{ }</code> for multiple</td>
+                            <code>PARAMETER</code>, <code>CONSTRUCTOR</code>, <code>RECORD_COMPONENT</code>,
+                            <code>TYPE_USE</code>… — combine with <code>{ }</code> for multiple</td>
                     </tr>
                     <tr>
                         <td><code>@Inherited</code></td>
@@ -245,8 +250,8 @@
 
                 <div class="info-box warning">
                     <div class="info-box-title">Default retention is CLASS, not RUNTIME</div>
-                    <p>If you omit <code>@Retention</code>, your annotation is discarded by
-                        the JVM at class-load time — invisible to reflection. This is the most
+                    <p>If you omit <code>@Retention</code>, your annotation is written to the
+                        <code>.class</code> file but not loaded by the JVM — invisible to reflection. This is the most
                         common mistake when writing a first custom annotation: it compiles fine,
                         but <code>method.getAnnotation(Audited.class)</code> always returns
                         <code>null</code>.</p>
@@ -293,7 +298,8 @@
     <span class="keyword">public</span> <span class="class-name">BigDecimal</span> <span class="function">cartTotal</span>() { <span class="keyword">return</span> cart.total(); }
 }
 
-<span class="comment">// A minimal annotation processor — exactly how JUnit and benchmarking tools work</span>
+<span class="comment">// A minimal runtime reader — the same idea JUnit and benchmarking tools
+// start from (real ones add warm-up, error handling and isolation)</span>
 <span class="keyword">public class</span> <span class="class-name">BenchmarkRunner</span> {
     <span class="keyword">public static void</span> <span class="function">run</span>(<span class="class-name">Class</span>&lt;?&gt; clazz) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
         <span class="class-name">Object</span> instance = clazz.getDeclaredConstructor().newInstance();
@@ -382,8 +388,11 @@ method.getAnnotationsByType(<span class="class-name">Schedule</span>.<span class
                 <h2>Senior Topics: Annotation Processing at Compile Time</h2>
                 <p>Everything above reads annotations via <strong>reflection at runtime</strong>.
                     A fundamentally different mechanism reads them <strong>during compilation</strong>
-                    and generates new source files — this is how Lombok, MapStruct, and Dagger
-                    work, and it has zero runtime reflection cost.</p>
+                    and generates new source files — this is how MapStruct, Dagger and Hibernate's
+                    metamodel generator work, and it has zero runtime reflection cost. (Lombok
+                    also runs as an annotation processor, but instead of writing new files it
+                    modifies the class being compiled through <code>javac</code>'s internal
+                    APIs.)</p>
 
                 <pre><code><span class="comment">// An annotation processor implements Processor (usually via AbstractProcessor)
 // and is registered via META-INF/services/javax.annotation.processing.Processor</span>
@@ -409,8 +418,10 @@ method.getAnnotationsByType(<span class="class-name">Schedule</span>.<span class
         <span class="keyword">return true</span>;  <span class="comment">// claim these annotations — no other processor handles them</span>
     }
 }
-<span class="comment">// At compile time: javac discovers the processor, runs it BEFORE the final
-// compilation pass, the generated .java file is compiled alongside yours.
+<span class="comment">// At compile time: javac runs the processor in rounds, and each generated
+// .java file is compiled alongside yours. Since JDK 23 javac no longer runs
+// processors it merely finds on the classpath: declare them explicitly
+// (Maven's annotationProcessorPaths, Gradle's annotationProcessor).
 // Result: zero runtime overhead — the "magic" is fully materialised as code
 // you could read, just not code you wrote by hand.</span></code></pre>
 
@@ -419,7 +430,7 @@ method.getAnnotationsByType(<span class="class-name">Schedule</span>.<span class
                     <p><strong>Reflection-based</strong> (Spring, Hibernate, Jackson): flexible,
                         works with any annotation at runtime, but has invocation overhead and
                         defers errors to runtime. <strong>Compile-time processing</strong>
-                        (Lombok, MapStruct, Dagger, Micronaut): zero runtime cost — generated
+                        (MapStruct, Dagger, Micronaut, Lombok): zero runtime cost — generated
                         code is plain Java — and errors surface at compile time, but the
                         processor itself is significantly harder to write. The industry trend
                         (Micronaut, Quarkus, GraalVM native image) is moving toward compile-time
@@ -454,8 +465,36 @@ method.getAnnotation(<span class="class-name">Audited</span>.<span class="keywor
 // and wraps the method call. Without a processor reading it,
 // an annotation is inert.</span>
 <span class="annotation">@Transactional</span>
-<span class="keyword">public void</span> <span class="function">transfer</span>() { ... }  <span class="comment">// does nothing transactional if called via 'this.transfer()'
-                              // from inside the same class — the proxy is bypassed!</span></code></pre>
+<span class="keyword">public void</span> <span class="function">placeOrder</span>() { ... }  <span class="comment">// does nothing transactional if called via 'this.placeOrder()'
+                                // from inside the same class — the proxy is bypassed!</span></code></pre>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Declare <code>@Retention</code> and <code>@Target</code> on every custom annotation.</li>
+                        <li>Give an annotation a single job, and make its defaults the most common case.</li>
+                        <li>Name the single attribute <code>value</code> when there is only one, so callers can write <code>@Version("1.0")</code>.</li>
+                        <li>Cache what you read by reflection: annotations don't change at runtime.</li>
+                        <li>Prefer compile-time processing for code generation and for anything that must run in a native image.</li>
+                        <li>Scope <code>@SuppressWarnings</code> to the smallest declaration that needs it.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't expect an annotation to do anything without a reader: the compiler, a framework or a processor.</li>
+                        <li>Don't put business logic into annotation attributes (expressions in strings) that no compiler checks.</li>
+                        <li>Don't rely on Spring proxy annotations (<code>@Transactional</code>, <code>@Async</code>, <code>@Cacheable</code>) for calls made through <code>this</code>.</li>
+                        <li>Don't put Lombok <code>@Data</code> on JPA entities.</li>
+                        <li>Don't stack so many annotations on a class that the behaviour can no longer be read from the code.</li>
+                    </ul>
                 </div>
             </section>
 
@@ -484,7 +523,7 @@ method.getAnnotation(<span class="class-name">Audited</span>.<span class="keywor
                         <p>Where the annotation is legal to apply — <code>TYPE</code> (class/interface),
                     <code>METHOD</code>, <code>FIELD</code>, <code>PARAMETER</code>,
                     <code>CONSTRUCTOR</code>, etc. Omitting <code>@Target</code> means the
-                    annotation can be applied anywhere, which is rarely what you want — always
+                    annotation can be applied to any declaration, which is rarely what you want — always
                     specify it to prevent misuse.</p>
                     </details>
 
@@ -506,9 +545,10 @@ method.getAnnotation(<span class="class-name">Audited</span>.<span class="keywor
                         <p>Reflection-based frameworks (Spring, Hibernate) read <code>RUNTIME</code>-retained
                     annotations via the <code>java.lang.reflect</code> API while the application
                     is running — flexible but with invocation overhead and runtime-only error
-                    detection. Compile-time annotation processors (Lombok, MapStruct, Dagger)
+                    detection. Compile-time annotation processors (MapStruct, Dagger)
                     implement <code>Processor</code>, hook into <code>javac</code>, and generate
-                    new <code>.java</code> source files during compilation — the "magic" is fully
+                    new <code>.java</code> source files during compilation (Lombok is the odd one
+                    out: it rewrites the class being compiled instead) — the "magic" is fully
                     materialised as ordinary compiled code, with zero runtime cost and
                     compile-time error detection. The tradeoff: writing a processor is
                     significantly harder than reading annotations via reflection.</p>
@@ -519,8 +559,9 @@ method.getAnnotation(<span class="class-name">Audited</span>.<span class="keywor
                         <p>Reflection requires a running JVM with full classpath knowledge to resolve
                     classes and methods by name at runtime. GraalVM's native-image compiles ahead
                     of time into a standalone binary — there's no JVM at runtime to reflect
-                    against, so anything not explicitly configured for reflection (via
-                    reflect-config.json) silently fails or must be pre-registered. Frameworks
+                    against in the usual sense: every class, method or field used reflectively must be
+                    declared at build time in reachability metadata (<code>reachability-metadata.json</code>,
+                    formerly <code>reflect-config.json</code>), or the lookup fails at runtime. Frameworks
                     built for native compatibility (Micronaut, Quarkus) deliberately favour
                     compile-time annotation processing over runtime reflection specifically to
                     avoid this friction — Spring's traditional reflection-heavy approach required
@@ -533,11 +574,13 @@ method.getAnnotation(<span class="class-name">Audited</span>.<span class="keywor
                     via dynamic proxies — Spring wraps your bean in a proxy that intercepts the
                     method call to start/commit/rollback a transaction before delegating to the
                     real method. If you call the annotated method from <em>within the same
-                    class</em> (<code>this.transfer()</code>), you bypass the proxy entirely —
+                    class</em> (<code>this.placeOrder()</code>), you bypass the proxy entirely —
                     the call goes directly to the real object, skipping the interception logic.
                     This is a classic Spring gotcha: the fix is to either call through a separate
-                    bean, use <code>AopContext.currentProxy()</code>, or restructure to avoid
-                    self-invocation.</p>
+                    bean, inject the bean into itself (a <code>@Lazy</code> self-reference), use
+                    <code>AopContext.currentProxy()</code> (which needs
+                    <code>@EnableAspectJAutoProxy(exposeProxy = true)</code>), or restructure to
+                    avoid self-invocation.</p>
                     </details>
                 </div>
             </section>

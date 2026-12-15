@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Garbage Collection: G1, ZGC &amp; Memory Leaks - JavaDev Bible</title>
-    <meta name="description" content="Reference types, real memory leaks, and diagnosing GC problems in production">
+    <meta name="description" content="How the JVM decides what is garbage, the reference types, the memory leaks that happen anyway, and how to diagnose them with GC logs, jcmd and heap dumps.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/garbage-collection.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/garbage-collection.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/garbage-collection.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/garbage-collection.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Garbage Collection: G1, ZGC &amp; Memory Leaks">
-    <meta property="og:description" content="Reference types, real memory leaks, and diagnosing GC problems in production">
+    <meta property="og:description" content="How the JVM decides what is garbage, the reference types, the memory leaks that happen anyway, and how to diagnose them with GC logs, jcmd and heap dumps.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/advanced/garbage-collection.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Garbage Collection",
               "name": "Java Garbage Collection: G1, ZGC & Memory Leaks",
-              "description": "Reference types, real memory leaks, and diagnosing GC problems in production",
+              "description": "How the JVM decides what is garbage, the reference types, the memory leaks that happen anyway, and how to diagnose them with GC logs, jcmd and heap dumps.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/advanced/garbage-collection.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Garbage Collection</h1>
             <p class="topic-subtitle">Reference types, real memory leaks, and diagnosing GC problems in production</p>
+            <p class="reviewed-stamp">Checked against Java 25 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#advanced" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -146,17 +150,20 @@ order = <span class="keyword">null</span>;  <span class="comment">// no more ref
  *  STRONG     — normal references (Object o = new Object())
  *               Never collected while reachable. Default for everything.
  *
- *  SOFT       — collected only when the JVM is low on memory
- *               (right before OutOfMemoryError would otherwise be thrown)
- *               Use for: memory-sensitive caches
+ *  SOFT       — cleared at the GC's discretion, depending on free memory
+ *               and how long ago the object was used; all of them are
+ *               guaranteed cleared before an OutOfMemoryError is thrown
+ *               Use for: memory-sensitive caches (rarely the best tool)
  *
- *  WEAK       — collected at the NEXT GC cycle, regardless of memory pressure
+ *  WEAK       — cleared by the first GC that finds the object only weakly
+ *               reachable, whatever the memory pressure
  *               Use for: canonical mappings, metadata that shouldn't keep
  *               its key alive (WeakHashMap)
  *
- *  PHANTOM    — already finalized; queue-only notification after collection
+ *  PHANTOM    — get() always returns null; the reference is enqueued once
+ *               the object is unreachable, so you learn that it is gone
  *               Use for: cleanup actions when an object is actually freed
- *               (replaces deprecated finalize())
+ *               (what Cleaner is built on; replaces finalize())
  */</span></code></pre>
 
                 <h3>WeakReference — the most common in practice</h3>
@@ -168,15 +175,17 @@ order = <span class="keyword">null</span>;  <span class="comment">// no more ref
 product = <span class="keyword">null</span>;    <span class="comment">// remove the only strong reference</span>
 <span class="class-name">System</span>.gc();   <span class="comment">// (just for demonstration — never call this in real code)</span>
 
-weakRef.get();  <span class="comment">// null — collected, because only a weak reference remained</span>
+weakRef.get();  <span class="comment">// usually null now — only a weak reference remained (System.gc()
+                // is a request, so "usually": a real program must handle both)</span>
 
 <span class="comment">// Real-world use: WeakHashMap — entries disappear when the KEY has no
-// other strong references. Perfect for caches keyed by objects with
-// their own lifecycle (e.g. listener registries keyed by component).</span>
-<span class="class-name">Map</span>&lt;<span class="class-name">Component</span>, <span class="class-name">Listener</span>&gt; listeners = <span class="keyword">new</span> <span class="class-name">WeakHashMap</span>&lt;&gt;();
-listeners.put(button, clickListener);
-<span class="comment">// When 'button' is no longer referenced elsewhere, this entry
-// disappears automatically — no manual cleanup needed.</span></code></pre>
+// other strong references. Fits data attached to objects that have their
+// own lifecycle, such as extra metadata for classes loaded by a plugin.</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">Class</span>&lt;?&gt;, <span class="class-name">PricingMetadata</span>&gt; metadata = <span class="keyword">new</span> <span class="class-name">WeakHashMap</span>&lt;&gt;();
+metadata.put(pluginClass, parse(pluginClass));
+<span class="comment">// When the plugin is unloaded and nothing else references its class,
+// the entry disappears — no manual cleanup needed. The value must not
+// reference the key, or the key stays reachable through it forever.</span></code></pre>
 
                 <h3>SoftReference — memory-sensitive caching</h3>
                 <pre><code><span class="comment">// Survives until the JVM is actually under memory pressure —
@@ -198,8 +207,9 @@ listeners.put(button, clickListener);
 // and time-based eviction with far more control than SoftReference alone.</span></code></pre>
 
                 <h3>PhantomReference — replacing finalize()</h3>
-                <pre><code><span class="comment">// finalize() is deprecated since Java 9 — unpredictable timing,
-// can resurrect objects, adds GC overhead. Use Cleaner instead.</span>
+                <pre><code><span class="comment">// finalize() is deprecated since Java 9 and deprecated for removal since
+// Java 18 (JEP 421) — unpredictable timing, can resurrect objects, adds GC
+// overhead. Use Cleaner (Java 9+), which is built on PhantomReference.</span>
 
 <span class="keyword">class</span> <span class="class-name">NativeResource</span> <span class="keyword">implements</span> <span class="class-name">AutoCloseable</span> {
     <span class="keyword">private static final</span> <span class="class-name">Cleaner</span> cleaner = <span class="class-name">Cleaner</span>.create();
@@ -250,9 +260,8 @@ listeners.put(button, clickListener);
 
                 <h3>2. Inner classes holding implicit outer references</h3>
                 <pre><code><span class="comment">// ❌ Non-static inner class holds an implicit reference to the outer instance.
-// If this Listener outlives the Activity (Android-style leak, but applies
-// anywhere a long-lived object holds a short-lived listener), the outer
-// object can never be collected.</span>
+// If the listener outlives the object that created it (registered on a
+// long-lived event bus, for example), the outer object can never be collected.</span>
 <span class="keyword">public class</span> <span class="class-name">ReportGenerator</span> {
     <span class="keyword">private byte</span>[] hugeBuffer = <span class="keyword">new byte</span>[<span class="number">100_000_000</span>];  <span class="comment">// 100MB</span>
 
@@ -274,6 +283,8 @@ listeners.put(button, clickListener);
                 <pre><code><span class="comment">// ❌ In a thread pool, threads are REUSED across requests.
 // A ThreadLocal set during request A and not removed leaks into
 // request B's thread — and worse, the value lives as long as the thread.</span>
+<span class="comment">// (On Java 25, ScopedValue — final in JEP 506 — is the alternative that
+// cannot leak this way: the value exists only inside a bounded call.)</span>
 <span class="keyword">private static final</span> <span class="class-name">ThreadLocal</span>&lt;<span class="class-name">UserContext</span>&gt; CONTEXT = <span class="keyword">new</span> <span class="class-name">ThreadLocal</span>&lt;&gt;();
 
 <span class="keyword">void</span> <span class="function">handleRequest</span>(<span class="class-name">Request</span> req) {
@@ -295,7 +306,8 @@ listeners.put(button, clickListener);
                 <h3>4. Unclosed resources and registered listeners</h3>
                 <pre><code><span class="comment">// ❌ Resources hold native handles — not cleaned by GC, leak file descriptors</span>
 <span class="class-name">FileInputStream</span> fis = <span class="keyword">new</span> <span class="class-name">FileInputStream</span>(<span class="string">"data.txt"</span>);
-<span class="comment">// never closed — leaks an OS file handle until GC finalizes it (unpredictable)</span>
+<span class="comment">// never closed — the OS file handle stays open until some later GC happens
+// to run the stream's Cleaner, if it ever does</span>
 
 <span class="comment">// ✅ try-with-resources guarantees close()</span>
 <span class="keyword">try</span> (<span class="keyword">var</span> fis = <span class="keyword">new</span> <span class="class-name">FileInputStream</span>(<span class="string">"data.txt"</span>)) { ... }
@@ -317,11 +329,11 @@ eventBus.unsubscribe(<span class="keyword">this</span>);</code></pre>
                 <pre><code><span class="comment"># Enable structured GC logging (Java 9+ unified logging)</span>
 java -Xlog:gc*:file=gc.log:time,uptime,level,tags MyApp
 
-<span class="comment"># Example log line:</span>
+<span class="comment"># Example log line (decorators trimmed for width):</span>
 [<span class="number">2.341</span>s][info][gc] GC(<span class="number">12</span>) Pause Young (Normal) (G1 Evacuation Pause) <span class="number">512M</span>-><span class="number">128M</span>(<span class="number">2048M</span>) <span class="number">8.2ms</span>
 <span class="comment">/*
  *  2.341s          — JVM uptime when this GC happened
- *  GC(12)          — 13th GC event since JVM start (0-indexed)
+ *  GC(12)          — GC number 12, counting from 0
  *  Pause Young     — type: minor GC (Young Gen only)
  *  512M->128M      — heap usage before -> after this collection
  *  (2048M)         — total heap capacity
@@ -330,12 +342,14 @@ java -Xlog:gc*:file=gc.log:time,uptime,level,tags MyApp
 
 <span class="comment"># What to watch for:</span>
 <span class="comment"># - Frequent Full GC ("Pause Full") = old gen filling fast = possible leak</span>
-<span class="comment"># - Growing "before" size over time across many GCs = leak signature</span>
+<span class="comment"># - The "after" size (what survives each GC) creeping up over hours = leak signature</span>
 <span class="comment"># - Pause times trending up = heap fragmentation or sizing issue</span></code></pre>
 
                 <h3>Heap dumps — finding the actual leak</h3>
-                <pre><code><span class="comment"># Capture a heap dump from a running JVM</span>
-jmap -dump:live,format=b,file=heap.hprof &lt;pid&gt;
+                <pre><code><span class="comment"># Capture a heap dump from a running JVM (jcmd is the recommended tool;
+# jmap -dump:live,format=b,file=heap.hprof &lt;pid&gt; does the same).
+# It pauses the JVM and the file is as large as the live heap.</span>
+jcmd &lt;pid&gt; GC.heap_dump /dumps/heap.hprof
 
 <span class="comment"># Or trigger automatically on OutOfMemoryError (always enable in production)</span>
 java -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps MyApp
@@ -349,16 +363,17 @@ java -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps MyApp
 <span class="comment"># Quick live stats without a full dump</span>
 jstat -gc &lt;pid&gt; 1000        <span class="comment"># GC stats every 1000ms</span>
 jcmd &lt;pid&gt; GC.heap_info     <span class="comment"># current heap summary</span>
-jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdown (needs -XX:NativeMemoryTracking=summary)</span></code></pre>
+jcmd &lt;pid&gt; VM.native_memory summary  <span class="comment"># native memory breakdown (start the JVM
+                                      # with -XX:NativeMemoryTracking=summary)</span></code></pre>
 
                 <h3>Comparing two heap dumps — the leak-hunting technique</h3>
                 <pre><code><span class="comment">/*
  *  The most reliable way to find a leak: take two heap dumps under
  *  load, separated by time, and compare object counts.
  *
- *  1. jmap -dump:live,file=before.hprof &lt;pid&gt;
+ *  1. jcmd &lt;pid&gt; GC.heap_dump before.hprof
  *  2. Let the app run under normal load for 30+ minutes
- *  3. jmap -dump:live,file=after.hprof &lt;pid&gt;
+ *  3. jcmd &lt;pid&gt; GC.heap_dump after.hprof
  *  4. Open both in Eclipse MAT, use "Compare" feature
  *
  *  Classes whose instance count grew disproportionately to traffic
@@ -373,8 +388,10 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
                         visible pause for no real benefit. If you genuinely need to influence
                         GC behaviour, tune the collector and heap sizing instead. The only
                         legitimate use of <code>System.gc()</code> is in profiling/diagnostic
-                        tools, never in application code. Disable it entirely in production
-                        with <code>-XX:+DisableExplicitGC</code> if third-party code calls it.</p>
+                        tools, never in application code. If third-party code calls it,
+                        <code>-XX:+DisableExplicitGC</code> turns it off — but the JDK itself calls
+                        <code>System.gc()</code> when direct <code>ByteBuffer</code> memory runs out
+                        (Netty and NIO use it), so test before disabling it.</p>
                 </div>
             </section>
 
@@ -407,12 +424,41 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
 
                 <div class="info-box tip">
                     <div class="info-box-title">Don't over-optimise allocation</div>
-                    <p>Modern generational GCs are extremely fast at collecting short-lived
-                        objects — a Minor GC over Eden space can process gigabytes per second.
+                    <p>Modern generational GCs are extremely cheap for short-lived objects: a
+                        young collection copies only the survivors, so the cost depends on what
+                        lives, not on how much was allocated.
                         Premature object pooling for ordinary domain objects usually makes code
                         more complex without measurable benefit. Profile first
                         (<code>async-profiler</code>, JFR allocation profiling) and only optimise
                         allocation hotspots that show up as real bottlenecks.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Let objects go out of scope; keep variables in the narrowest scope that works instead of nulling them by hand.</li>
+                        <li>Bound every cache and every collection that lives as long as the application (Caffeine with a maximum size and expiry).</li>
+                        <li>Close resources with try-with-resources, and remove <code>ThreadLocal</code> values in <code>finally</code>.</li>
+                        <li>Unregister listeners and callbacks when their owner's lifecycle ends.</li>
+                        <li>Keep GC logging and <code>-XX:+HeapDumpOnOutOfMemoryError</code> on in production; both cost little.</li>
+                        <li>Profile allocation (JFR, async-profiler) before optimising it.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't call <code>System.gc()</code> from application code.</li>
+                        <li>Don't use <code>finalize()</code>; use try-with-resources and, as a safety net, <code>Cleaner</code>.</li>
+                        <li>Don't pool ordinary objects to "help the GC" — it keeps them alive into the old generation, which costs more.</li>
+                        <li>Don't build caches on raw <code>SoftReference</code>; you get no control over what is evicted or when.</li>
+                        <li>Don't read a leak from one heap dump; compare two taken under the same load.</li>
+                    </ul>
                 </div>
             </section>
 
@@ -428,8 +474,8 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
                     <details class="qa">
                         <summary>What makes an object eligible for garbage collection?</summary>
                         <p>An object becomes eligible when it is no longer <em>reachable</em> from any
-                    GC root — local variables on any thread's stack, static fields, or active
-                    JNI references. Reachability is transitive: if object A references object B,
+                    GC root — local variables on any thread's stack, static fields of loaded
+                    classes, or active JNI references. Reachability is transitive: if object A references object B,
                     and A is reachable, B is reachable too. Setting a reference to
                     <code>null</code> is one way to make an object unreachable, but it's not the
                     only way — going out of scope or removing it from a collection also works.</p>
@@ -446,9 +492,9 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
 
                     <details class="qa">
                         <summary>Should you call System.gc()?</summary>
-                        <p>No, essentially never in production code. It's a hint that may trigger an
-                    expensive Full GC pause for no guaranteed benefit, and the JVM is free to
-                    ignore it. Let the JVM's collector decide when to run based on its own
+                        <p>No, essentially never in production code. It's a request that, with G1, triggers
+                    a stop-the-world Full GC by default — an expensive pause for no guaranteed
+                    benefit — and the JVM is free to ignore it. Let the JVM's collector decide when to run based on its own
                     heuristics — that's literally what it's designed to do better than manual
                     triggering.</p>
                     </details>
@@ -459,12 +505,12 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
 
                     <details class="qa">
                         <summary>What is the difference between WeakReference and SoftReference, and when would you use each?</summary>
-                        <p>A <code>WeakReference</code> is cleared at the next GC cycle regardless of
-                    memory pressure — use for canonical mappings or metadata that shouldn't keep
+                        <p>A <code>WeakReference</code> is cleared by the first GC that finds its object
+                    only weakly reachable, regardless of memory pressure — use for canonical mappings or metadata that shouldn't keep
                     its subject alive (<code>WeakHashMap</code>). A <code>SoftReference</code> is
-                    cleared only when the JVM is genuinely low on memory, right before it would
-                    throw <code>OutOfMemoryError</code> — use for memory-sensitive caches that
-                    should hold data as long as there's spare capacity. In practice, dedicated
+                    cleared at the GC's discretion based on free memory and recent use, and
+                    always before an <code>OutOfMemoryError</code> — meant for memory-sensitive
+                    caches that hold data while there's spare capacity. In practice, dedicated
                     caching libraries (Caffeine, Guava) with explicit size/time-based eviction are
                     usually a better choice than raw SoftReference, which gives you no control
                     over eviction order or timing.</p>
@@ -472,8 +518,8 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
 
                     <details class="qa">
                         <summary>How would you diagnose a suspected memory leak in a production service?</summary>
-                        <p>(1) Enable GC logging and watch for a trend: growing "before GC" heap usage
-                    across many collections, or increasing Full GC frequency. (2) Take two heap
+                        <p>(1) Enable GC logging and watch for a trend: heap usage <em>after</em> each
+                    collection creeping up over hours, or increasing Full GC frequency. (2) Take two heap
                     dumps separated by time under steady load, then compare object counts in
                     Eclipse MAT — classes growing disproportionately to traffic are suspects.
                     (3) Use MAT's "Path to GC Root" on suspect objects to find exactly what's
@@ -490,7 +536,8 @@ jcmd &lt;pid&gt; VM.native_memory <span class="comment"># native memory breakdow
                     guarantee it runs promptly, or at all, before JVM shutdown), it can
                     "resurrect" an object by storing a new strong reference to itself, it adds
                     overhead to every object with a finalizer (they require an extra GC pass),
-                    and an exception thrown inside it is silently swallowed. <code>Cleaner</code>
+                    and an exception thrown inside it is silently swallowed. It has been deprecated
+                    for removal since Java 18 (JEP 421). <code>Cleaner</code>
                     (Java 9+) replaces it: register a cleanup action tied to phantom reachability,
                     runs on a dedicated thread, no resurrection possible since the cleanup action
                     must not reference the object itself. The cleanup action is a fallback —

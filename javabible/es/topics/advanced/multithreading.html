@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multithreading e hilos virtuales en Java, explicados - JavaDev Bible</title>
+    <meta name="description" content="Hilos, estado compartido, pools de hilos, CompletableFuture e hilos virtuales en Java 25: qué resuelve cada uno, dónde falla y cómo elegir entre ellos.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/multithreading.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/multithreading.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/multithreading.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Multithreading e hilos virtuales en Java, explicados">
+    <meta property="og:description" content="Hilos, estado compartido, pools de hilos, CompletableFuture e hilos virtuales en Java 25: qué resuelve cada uno, dónde falla y cómo elegir entre ellos.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/multithreading.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=75283dc1">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Multithreading y concurrencia",
+              "name": "Multithreading e hilos virtuales en Java, explicados",
+              "description": "Hilos, estado compartido, pools de hilos, CompletableFuture e hilos virtuales en Java 25: qué resuelve cada uno, dónde falla y cómo elegir entre ellos.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/advanced/multithreading.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Conceptos avanzados de Java",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Conceptos avanzados de Java",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#advanced"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Multithreading y concurrencia",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/advanced/multithreading.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#advanced">Conceptos avanzados de Java</a> / Multithreading y concurrencia
+            </nav>
+            <h1>Multithreading y concurrencia</h1>
+            <p class="topic-subtitle">Hilos, sincronización, pools de hilos e hilos virtuales en Java en producción</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">diciembre de 2026</time></p>
+            <a href="../../index.html#advanced" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS CONCURRENCY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es la concurrencia y por qué importa?</h2>
+                <p>Un <strong>hilo</strong> es la unidad de ejecución más pequeña de la JVM. Todo programa Java empieza con un hilo (el hilo principal). <strong>Concurrencia</strong> significa estructurar un programa para que varias tareas puedan avanzar en periodos de tiempo que se solapan: de verdad en paralelo en varios núcleos de CPU, o intercaladas en un solo núcleo.</p>
+
+                <p>El problema que resuelve: el hardware moderno tiene muchos núcleos y la mayoría de las aplicaciones pasan mucho tiempo esperando: respuestas de red, consultas a la base de datos, lecturas de ficheros. Un programa de un solo hilo desperdicia ese tiempo de espera. La concurrencia permite que la CPU haga trabajo útil mientras la E/S está en curso, y reparte el trabajo de CPU entre los núcleos.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">customer/AccountPageService.java</span></figcaption>
+                    <pre><code><span class="comment">// Three independent queries, one after the other. The thread spends
+// almost all of these 150ms blocked on the network, doing nothing.</span>
+<span class="class-name">Customer</span>              customer  = db.findCustomer(id);      <span class="comment">// 50ms</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt;           orders    = db.findRecentOrders(id);  <span class="comment">// 50ms</span>
+<span class="class-name">List</span>&lt;<span class="class-name">ShippingAddress</span>&gt; addresses = db.findAddresses(id);     <span class="comment">// 50ms</span>
+<span class="comment">// Total: ~150ms — the sum of all three</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">customer/AccountPageService.java</span></figcaption>
+                    <pre><code><span class="comment">// The queries do not depend on each other, so all three are in flight at
+// once. The page waits for the slowest one instead of the sum.</span>
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Customer</span>&gt;              fc = <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; db.findCustomer(id), ioPool);
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt;&gt;           fo = <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; db.findRecentOrders(id), ioPool);
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">List</span>&lt;<span class="class-name">ShippingAddress</span>&gt;&gt; fa = <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; db.findAddresses(id), ioPool);
+<span class="class-name">CompletableFuture</span>.allOf(fc, fo, fa).join();
+<span class="comment">// Total: ~50ms. ioPool is a dedicated executor: blocking I/O must not run
+// on ForkJoinPool.commonPool(), which is sized for CPU work.</span></code></pre>
+                </figure>
+
+                <pre><code><span class="comment">/*
+ *  Concurrency vs Parallelism:
+ *
+ *  CONCURRENCY  — multiple tasks in progress at overlapping times
+ *                 Can run on a single core via time-slicing
+ *                 About STRUCTURE: how you design the program
+ *
+ *  PARALLELISM  — multiple tasks literally executing at the same instant
+ *                 Requires multiple cores
+ *                 About EXECUTION: hardware running things simultaneously
+ *
+ *  All parallel programs are concurrent.
+ *  Not all concurrent programs are parallel.
+ *
+ *  Java gives you concurrency primitives.
+ *  The OS and JVM decide what actually runs in parallel.
+ */</span></code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Hilos de plataforma frente a hilos virtuales (Java 21)</div>
+                    <p>Los hilos tradicionales de Java son <strong>hilos de plataforma</strong>: cada uno se corresponde 1:1 con un hilo del sistema operativo, con una pila reservada fuera del heap (1MB por defecto en plataformas de 64 bits), así que una JVM ejecuta como mucho unos pocos miles. Java 21 introdujo los <strong>hilos virtuales</strong>: hilos ligeros gestionados por la JVM que se desmontan del hilo del sistema operativo mientras están bloqueados en E/S. Puedes ejecutar <em>millones</em> de hilos virtuales. Esto cambia el modelo de concurrencia de base para las aplicaciones limitadas por E/S; lo vemos en detalle más adelante.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — THREAD BASICS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Lo básico de los hilos</h2>
+
+                <h3>Crear y arrancar hilos</h3>
+                <pre><code><span class="comment">// ❌ Extending Thread — locks you into single inheritance</span>
+<span class="keyword">class</span> <span class="class-name">MyThread</span> <span class="keyword">extends</span> <span class="class-name">Thread</span> {
+    <span class="annotation">@Override</span> <span class="keyword">public void</span> <span class="function">run</span>() { <span class="class-name">System</span>.out.println(<span class="string">"running"</span>); }
+}
+
+<span class="comment">// ✅ Runnable — separates task from thread mechanism</span>
+<span class="class-name">Thread</span> t = <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; <span class="class-name">System</span>.out.println(<span class="string">"running"</span>));
+t.setName(<span class="string">"worker-1"</span>);  <span class="comment">// name shows in stack traces — always do this</span>
+t.setDaemon(<span class="keyword">true</span>);       <span class="comment">// JVM exits even if this thread is still running</span>
+t.start();               <span class="comment">// creates new thread, calls run() asynchronously</span>
+<span class="comment">// t.run();              // ❌ NO — executes on the CALLING thread, no new thread</span>
+
+<span class="comment">// join(): wait for thread to finish</span>
+t.join();                <span class="comment">// current thread blocks until t completes</span>
+t.join(<span class="number">5000</span>);            <span class="comment">// timeout: wait at most 5 seconds</span></code></pre>
+
+                <h3>Ciclo de vida de un hilo</h3>
+                <pre><code><span class="comment">/*
+ *  NEW → RUNNABLE → (BLOCKED | WAITING | TIMED_WAITING) → TERMINATED
+ *
+ *  NEW           thread created, start() not called yet
+ *  RUNNABLE      running or ready; scheduler decides when it gets CPU
+ *  BLOCKED       waiting to acquire a monitor lock (synchronized)
+ *  WAITING       waiting indefinitely: Object.wait(), Thread.join(), LockSupport.park()
+ *  TIMED_WAITING waiting with timeout: sleep(n), wait(n), join(n)
+ *  TERMINATED    run() returned or threw uncaught exception
+ *
+ *  Virtual threads report the same states. Underneath, a blocked virtual
+ *  thread is also UNMOUNTED: it is parked on the heap and holds no OS thread.
+ */</span>
+
+<span class="comment">// Inspect state programmatically</span>
+<span class="class-name">Thread</span> t = <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; {
+    <span class="keyword">try</span> { <span class="class-name">Thread</span>.sleep(<span class="number">2000</span>); } <span class="keyword">catch</span> (<span class="class-name">InterruptedException</span> e) {
+        <span class="class-name">Thread</span>.currentThread().interrupt();  <span class="comment">// ✅ restore interrupted status</span>
+    }
+});
+t.start();
+t.getState();  <span class="comment">// Thread.State.TIMED_WAITING</span>
+t.join();
+t.getState();  <span class="comment">// Thread.State.TERMINATED</span></code></pre>
+
+                <figure class="demo" data-demo="thread-states" hidden></figure>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Restaura siempre el estado de interrupción</div>
+                    <pre><code><span class="comment">// ❌ Swallowing InterruptedException destroys the interruption signal</span>
+<span class="keyword">try</span> { <span class="class-name">Thread</span>.sleep(<span class="number">1000</span>); } <span class="keyword">catch</span> (<span class="class-name">InterruptedException</span> e) {
+    e.printStackTrace();  <span class="comment">// interrupt flag is now cleared — caller never knows</span>
+}
+
+<span class="comment">// ✅ Option 1: propagate upward (cleanest when possible)</span>
+<span class="keyword">void</span> <span class="function">myMethod</span>() <span class="keyword">throws</span> <span class="class-name">InterruptedException</span> {
+    <span class="class-name">Thread</span>.sleep(<span class="number">1000</span>);
+}
+
+<span class="comment">// ✅ Option 2: restore the flag so callers can detect it</span>
+<span class="keyword">try</span> { <span class="class-name">Thread</span>.sleep(<span class="number">1000</span>); } <span class="keyword">catch</span> (<span class="class-name">InterruptedException</span> e) {
+    <span class="class-name">Thread</span>.currentThread().interrupt();
+}</code></pre>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — THREAD POOLS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Pools de hilos y ExecutorService</h2>
+                <p>Crear un <code>Thread</code> de plataforma nuevo por tarea es caro (una llamada al sistema y una pila reservada cada vez) y descontrolado: 10.000 peticiones concurrentes crearían 10.000 hilos y agotarían la memoria. Los pools de hilos reutilizan un conjunto fijo de hilos y encolan las tareas que sobran.</p>
+
+                <pre><code><span class="comment">// ✅ Fixed pool — bounded parallelism, predictable resource usage</span>
+<span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">10</span>);
+
+<span class="comment">// Submit Runnable (fire-and-forget)</span>
+pool.execute(() -&gt; processOrder(order));
+
+<span class="comment">// Submit Callable — returns a Future with the result</span>
+<span class="class-name">Future</span>&lt;<span class="class-name">Customer</span>&gt; future = pool.submit(() -&gt; db.findCustomer(id));
+<span class="class-name">Customer</span> customer = future.get();            <span class="comment">// blocks until done</span>
+<span class="class-name">Customer</span> sameCustomer = future.get(<span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// waits at most 5s, then TimeoutException</span>
+
+<span class="comment">// Always shut down the pool — otherwise the JVM won't exit</span>
+pool.shutdown();                     <span class="comment">// stop accepting new tasks, finish queued ones</span>
+<span class="keyword">if</span> (!pool.awaitTermination(<span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS)) {
+    pool.shutdownNow();              <span class="comment">// still running after 30s: interrupt the tasks</span>
+}
+
+<span class="comment">// ✅ try-with-resources (Java 19+)</span>
+<span class="keyword">try</span> (<span class="class-name">ExecutorService</span> exec = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">4</span>)) {
+    exec.submit(() -&gt; processA());
+    exec.submit(() -&gt; processB());
+}  <span class="comment">// auto-shutdown and await termination</span></code></pre>
+
+                <h3>Elegir el pool adecuado</h3>
+                <table>
+                    <tr>
+                        <th>Método factoría</th>
+                        <th>Comportamiento</th>
+                        <th>Cuándo usarla</th>
+                    </tr>
+                    <tr>
+                        <td><code>newFixedThreadPool(n)</code></td>
+                        <td>Exactamente n hilos, cola sin límite</td>
+                        <td>Trabajo de CPU, paralelismo acotado</td>
+                    </tr>
+                    <tr>
+                        <td><code>newCachedThreadPool()</code></td>
+                        <td>Crece sin límite, los hilos ociosos caducan a los 60 s</td>
+                        <td>Muchas tareas cortas: peligroso bajo carga</td>
+                    </tr>
+                    <tr>
+                        <td><code>newSingleThreadExecutor()</code></td>
+                        <td>1 hilo, tareas encoladas en orden</td>
+                        <td>Procesamiento secuencial, bucles de eventos</td>
+                    </tr>
+                    <tr>
+                        <td><code>newScheduledThreadPool(n)</code></td>
+                        <td>Tareas programadas o periódicas</td>
+                        <td>Jobs tipo cron, reintentos con espera</td>
+                    </tr>
+                    <tr>
+                        <td><code>newVirtualThreadPerTaskExecutor()</code></td>
+                        <td>Un hilo virtual por tarea (Java 21)</td>
+                        <td>Trabajo limitado por E/S: sustituye a los pools fijos grandes</td>
+                    </tr>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">newCachedThreadPool() es una trampa bajo carga</div>
+                    <p>Si las tareas llegan más rápido de lo que terminan, el pool crea hilos sin límite: potencialmente miles, hasta agotar la memoria. Para servicios en producción, usa siempre un pool <strong>acotado</strong> con una cola definida y una política de rechazo, o hilos virtuales (Java 21).</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — SYNCHRONISATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Sincronización: proteger el estado compartido</h2>
+
+                <h3>El problema de las condiciones de carrera</h3>
+                <pre><code><span class="comment">// count++ is NOT atomic — it compiles to three operations:
+//   1. read count
+//   2. increment
+//   3. write count
+// Two threads can interleave these steps and lose updates.</span>
+
+<span class="keyword">class</span> <span class="class-name">UnsafeCounter</span> {
+    <span class="keyword">private int</span> count = <span class="number">0</span>;
+    <span class="keyword">public void</span> <span class="function">increment</span>() { count++; }  <span class="comment">// ❌ race condition</span>
+}
+
+<span class="comment">// Two threads each calling increment() 1000 times:</span>
+<span class="comment">// Expected: 2000. Actual: 1743, 1891, 1950 — varies every run.</span></code></pre>
+
+                <h3>synchronized: la solución más simple, pero gruesa</h3>
+                <pre><code><span class="keyword">class</span> <span class="class-name">SyncCounter</span> {
+    <span class="keyword">private int</span> count = <span class="number">0</span>;
+
+    <span class="comment">// Method-level: locks on 'this' — only one thread in any synchronized method</span>
+    <span class="keyword">public synchronized void</span>    <span class="function">increment</span>() { count++; }
+    <span class="keyword">public synchronized int</span>     <span class="function">getCount</span>()   { <span class="keyword">return</span> count; }
+
+    <span class="comment">// Block-level: finer grain — lock only the critical section</span>
+    <span class="keyword">public void</span> <span class="function">doWork</span>() {
+        <span class="comment">// expensive non-critical work here (no lock held)</span>
+        <span class="keyword">synchronized</span> (<span class="keyword">this</span>) {
+            count++;  <span class="comment">// lock held only for the minimum time</span>
+        }
+        <span class="comment">// more non-critical work (no lock held)</span>
+    }
+}</code></pre>
+
+                <h3>AtomicInteger: sin bloqueos, la preferida para contadores</h3>
+                <pre><code><span class="keyword">import</span> java.util.concurrent.atomic.*;
+
+<span class="keyword">class</span> <span class="class-name">AtomicCounter</span> {
+    <span class="keyword">private final</span> <span class="class-name">AtomicInteger</span> count = <span class="keyword">new</span> <span class="class-name">AtomicInteger</span>(<span class="number">0</span>);
+
+    <span class="keyword">public void</span> <span class="function">increment</span>()        { count.incrementAndGet(); }
+    <span class="keyword">public int</span>  <span class="function">getCount</span>()          { <span class="keyword">return</span> count.get(); }
+    <span class="keyword">public void</span> <span class="function">addIfPositive</span>(<span class="keyword">int</span> n) {
+        <span class="comment">// compareAndSet: atomic "check then act" — no lock needed</span>
+        count.updateAndGet(current -&gt; current &gt; <span class="number">0</span> ? current + n : current);
+    }
+}
+<span class="comment">// Also: AtomicLong, AtomicBoolean, AtomicReference&lt;T&gt;
+// LongAdder: even better for high-contention increment-only counters</span></code></pre>
+
+                <h3>ReentrantLock: un lock explícito con más control</h3>
+                <pre><code><span class="keyword">import</span> java.util.concurrent.locks.*;
+
+<span class="keyword">class</span> <span class="class-name">LockCounter</span> {
+    <span class="keyword">private final</span> <span class="class-name">ReentrantLock</span> lock = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>();
+    <span class="keyword">private int</span> count = <span class="number">0</span>;
+
+    <span class="keyword">public void</span> <span class="function">increment</span>() {
+        lock.lock();
+        <span class="keyword">try</span> {
+            count++;
+        } <span class="keyword">finally</span> {
+            lock.unlock();  <span class="comment">// ALWAYS unlock in finally — even if exception thrown</span>
+        }
+    }
+
+    <span class="comment">// tryLock: non-blocking attempt — avoid deadlocks</span>
+    <span class="keyword">public boolean</span> <span class="function">tryIncrement</span>() {
+        <span class="keyword">if</span> (lock.tryLock()) {
+            <span class="keyword">try</span> { count++; <span class="keyword">return true</span>; }
+            <span class="keyword">finally</span> { lock.unlock(); }
+        }
+        <span class="keyword">return false</span>;  <span class="comment">// couldn't acquire lock — do something else</span>
+    }
+}
+<span class="comment">// ReentrantReadWriteLock: multiple concurrent readers, exclusive writers
+// StampedLock (Java 8+): optimistic reads — even faster for read-heavy workloads</span></code></pre>
+
+                <h3>volatile: visibilidad sin atomicidad</h3>
+                <pre><code><span class="keyword">class</span> <span class="class-name">StopFlag</span> {
+    <span class="comment">// Without volatile, the JIT may read 'running' once and hoist it out of
+    // the loop. Thread B could see true forever after Thread A sets it to false.</span>
+    <span class="keyword">private volatile boolean</span> running = <span class="keyword">true</span>;
+
+    <span class="keyword">public void</span> <span class="function">stop</span>()   { running = <span class="keyword">false</span>; }
+    <span class="keyword">public boolean</span> <span class="function">isRunning</span>() { <span class="keyword">return</span> running; }
+}
+
+<span class="comment">// volatile guarantees: a write is visible to every later read of the variable
+// volatile does NOT make compound operations (check-then-act) atomic
+// For compound ops: use AtomicXxx or synchronized</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — CONCURRENCY HAZARDS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Peligros de la concurrencia</h2>
+
+                <h3>Deadlock</h3>
+                <pre><code><span class="comment">// Classic deadlock: two threads acquire locks in opposite order</span>
+<span class="class-name">Object</span> lockA = <span class="keyword">new</span> <span class="class-name">Object</span>();
+<span class="class-name">Object</span> lockB = <span class="keyword">new</span> <span class="class-name">Object</span>();
+
+<span class="class-name">Thread</span> t1 = <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; {
+    <span class="keyword">synchronized</span> (lockA) {                   <span class="comment">// t1 acquires A</span>
+        pause();                              <span class="comment">// any delay widens the window</span>
+        <span class="keyword">synchronized</span> (lockB) { ... }         <span class="comment">// t1 waits for B — held by t2</span>
+    }
+});
+<span class="class-name">Thread</span> t2 = <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; {
+    <span class="keyword">synchronized</span> (lockB) {                   <span class="comment">// t2 acquires B</span>
+        pause();
+        <span class="keyword">synchronized</span> (lockA) { ... }         <span class="comment">// t2 waits for A — held by t1</span>
+    }
+});
+<span class="comment">// Both threads wait forever — deadlock</span>
+
+<span class="comment">// ✅ Prevention: always acquire locks in the same global order</span>
+<span class="keyword">synchronized</span> (lockA) { <span class="keyword">synchronized</span> (lockB) { ... } }  <span class="comment">// both threads: A then B</span>
+
+<span class="comment">// ✅ Or, with ReentrantLock instead of monitors, give up after a timeout
+// (tryLock with a timeout throws InterruptedException)</span>
+<span class="class-name">ReentrantLock</span> stockLock = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>();
+<span class="class-name">ReentrantLock</span> orderLock = <span class="keyword">new</span> <span class="class-name">ReentrantLock</span>();
+<span class="keyword">if</span> (stockLock.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
+    <span class="keyword">try</span> {
+        <span class="keyword">if</span> (orderLock.tryLock(<span class="number">100</span>, <span class="class-name">TimeUnit</span>.MILLISECONDS)) {
+            <span class="keyword">try</span> { <span class="comment">/* do work */</span> } <span class="keyword">finally</span> { orderLock.unlock(); }
+        }
+    } <span class="keyword">finally</span> { stockLock.unlock(); }
+}
+<span class="comment">// Diagnose: jcmd &lt;pid&gt; Thread.print (or jstack &lt;pid&gt;) ends with
+// "Found one Java-level deadlock" and the threads involved</span></code></pre>
+
+                <h3>Livelock e inanición</h3>
+                <pre><code><span class="comment">/*
+ *  LIVELOCK: threads keep reacting to each other but make no progress.
+ *  Two threads that each release their lock and retry when tryLock() fails
+ *  can do this forever, in step. Fix: randomised retry delay, backoff.
+ *
+ *  STARVATION: a thread keeps losing the race for a lock (unfair locks let
+ *  a newly arriving thread barge ahead of waiting ones). Thread priorities
+ *  are mostly ignored by the OS, so they do not help. Fix: shorter critical
+ *  sections, or a fair lock (new ReentrantLock(true)) at a throughput cost.
+ */</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — CONCURRENT COLLECTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Colecciones concurrentes</h2>
+                <p>Nunca uses <code>HashMap</code>, <code>ArrayList</code> ni <code>HashSet</code> desde varios hilos sin sincronización externa. El JDK ofrece alternativas thread-safe con mejor rendimiento que envolverlas con <code>Collections.synchronized*()</code>.</p>
+
+                <pre><code><span class="comment">// ConcurrentHashMap — reads take no lock; a write to an empty bin is a CAS,
+// a write to a non-empty bin locks only that bin's first node</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Integer</span>&gt; map = <span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;();
+map.put(<span class="string">"key"</span>, <span class="number">1</span>);
+map.computeIfAbsent(<span class="string">"key"</span>, k -&gt; expensive());  <span class="comment">// atomic: compute + insert if absent</span>
+map.merge(<span class="string">"key"</span>, <span class="number">1</span>, <span class="class-name">Integer</span>::sum);            <span class="comment">// atomic: increment counter</span>
+
+<span class="comment">// CopyOnWriteArrayList — writes copy the array; reads are lock-free</span>
+<span class="comment">// Use when reads &gt;&gt; writes (listener lists, config snapshots)</span>
+<span class="class-name">List</span>&lt;<span class="class-name">EventListener</span>&gt; listeners = <span class="keyword">new</span> <span class="class-name">CopyOnWriteArrayList</span>&lt;&gt;();
+
+<span class="comment">// BlockingQueue — thread-safe producer-consumer channel</span>
+<span class="class-name">BlockingQueue</span>&lt;<span class="class-name">Task</span>&gt; queue = <span class="keyword">new</span> <span class="class-name">LinkedBlockingQueue</span>&lt;&gt;(<span class="number">100</span>);  <span class="comment">// bounded</span>
+queue.put(task);         <span class="comment">// blocks if full</span>
+<span class="class-name">Task</span> t = queue.take();   <span class="comment">// blocks if empty</span>
+queue.offer(task, <span class="number">1</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// waits up to 1s for space, then returns false</span>
+
+<span class="comment">// ConcurrentLinkedQueue — lock-free FIFO, high throughput</span>
+<span class="class-name">Queue</span>&lt;<span class="class-name">Event</span>&gt; events = <span class="keyword">new</span> <span class="class-name">ConcurrentLinkedQueue</span>&lt;&gt;();
+
+<span class="comment">/*
+ *  Cheat sheet:
+ *  HashMap          → ConcurrentHashMap
+ *  ArrayList        → CopyOnWriteArrayList (read-heavy) or synchronised wrapper
+ *  LinkedList queue → LinkedBlockingQueue (producer-consumer) or ConcurrentLinkedQueue
+ *  TreeMap          → ConcurrentSkipListMap (sorted, lock-free)
+ *  TreeSet          → ConcurrentSkipListSet
+ */</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — COMPLETABLEFUTURE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>CompletableFuture: pipelines asíncronos</h2>
+                <p><code>CompletableFuture</code> (Java 8+) es la API moderna para el cálculo asíncrono. Sustituye al <code>Future</code> a pelo —que solo podía bloquear y no se podía componer— por un modelo de pipeline fluido.</p>
+
+                <pre><code><span class="comment">// Basic async task. Without an executor argument it runs on
+// ForkJoinPool.commonPool(); pass your own for blocking I/O (see the end)</span>
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Customer</span>&gt; future = <span class="class-name">CompletableFuture</span>
+    .supplyAsync(() -&gt; db.findCustomer(id), ioPool);
+
+<span class="comment">// Chain transformations (non-blocking)</span>
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">String</span>&gt; emailFuture = future
+    .thenApply(<span class="class-name">Customer</span>::getEmail)                 <span class="comment">// transform the result when it arrives</span>
+    .thenApply(<span class="class-name">String</span>::toLowerCase);
+
+<span class="comment">// Compose: next step is itself async</span>
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt;&gt; ordersFuture = future
+    .thenCompose(customer -&gt; orderService.recentOrdersAsync(customer.getId()));  <span class="comment">// flatMap equivalent</span>
+
+<span class="comment">// Combine two independent futures</span>
+<span class="class-name">CompletableFuture</span>&lt;<span class="class-name">ProductPage</span>&gt; page = <span class="class-name">CompletableFuture</span>
+    .supplyAsync(() -&gt; catalog.findProduct(sku), ioPool)
+    .thenCombine(
+        <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; stock.available(sku), ioPool),
+        (product, available) -&gt; <span class="keyword">new</span> <span class="class-name">ProductPage</span>(product, available)
+    );
+
+<span class="comment">// Wait for ALL to complete</span>
+<span class="class-name">CompletableFuture</span>.allOf(future1, future2, future3).join();
+
+<span class="comment">// First one to complete wins</span>
+<span class="class-name">CompletableFuture</span>.anyOf(primary, fallback).thenAccept(result -&gt; handle(result));
+
+<span class="comment">// Error handling: ex arrives wrapped in a CompletionException</span>
+future
+    .exceptionally(ex -&gt; { log.error(<span class="string">"failed"</span>, ex); <span class="keyword">return</span> guestCustomer; })
+    .whenComplete((result, ex) -&gt; audit.log(result, ex));  <span class="comment">// runs on success and on failure</span>
+
+<span class="comment">// The ioPool used above: blocking calls must not run on the common pool,
+// which has only (cores - 1) threads shared by the whole JVM</span>
+<span class="class-name">ExecutorService</span> ioPool = <span class="class-name">Executors</span>.newVirtualThreadPerTaskExecutor();</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — VIRTUAL THREADS (JAVA 21)
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Hilos virtuales (Java 21): el cambio de juego</h2>
+                <p>Los hilos de plataforma reservan cada uno una pila de 1MB y se corresponden 1:1 con hilos del sistema operativo, así que un servicio ejecuta unos pocos miles antes de que dominen los costes de memoria y de planificación. Los hilos virtuales (finales en Java 21, JEP 444) cuestan de unos cientos de bytes a unos pocos KB, viven en el heap y los planifica la JVM. Puedes ejecutar <strong>millones a la vez</strong>. Cuando un hilo virtual se bloquea en E/S, en un lock o en <code>sleep()</code>, se <em>desmonta</em> de su hilo portador, que queda libre para ejecutar otros hilos virtuales.</p>
+
+                <pre><code><span class="comment">// Create virtual threads</span>
+<span class="class-name">Thread</span> vt = <span class="class-name">Thread</span>.ofVirtual().name(<span class="string">"vt-1"</span>).start(() -&gt; handleRequest());
+<span class="class-name">Thread</span>.startVirtualThread(() -&gt; handleRequest());  <span class="comment">// shorthand</span>
+
+<span class="comment">// One virtual thread per task — the recommended pattern for I/O-bound work</span>
+<span class="keyword">try</span> (<span class="class-name">ExecutorService</span> exec = <span class="class-name">Executors</span>.newVirtualThreadPerTaskExecutor()) {
+    <span class="keyword">for</span> (<span class="class-name">Request</span> req : requests) {
+        exec.submit(() -&gt; process(req));  <span class="comment">// each request gets its own virtual thread</span>
+    }
+}  <span class="comment">// auto-shutdown</span>
+
+<span class="comment">// In Spring Boot (3.2+, including 4.2) — one line in application.properties:</span>
+<span class="comment">// spring.threads.virtual.enabled=true</span>
+<span class="comment">// Tomcat and Jetty then handle each request on a virtual thread, and
+// @Async, @Scheduled and the Kafka listeners use them too</span>
+
+<span class="comment">/*
+ *  What virtual threads solve:
+ *  ─────────────────────────────────────────────────────
+ *  BEFORE (platform threads):
+ *    Thread pool of 200. Request does: DB query (50ms) + API call (100ms).
+ *    200 threads → 200 concurrent requests max.
+ *    During I/O, threads are BLOCKED — wasting OS resources.
+ *
+ *  AFTER (virtual threads):
+ *    One virtual thread per request. While blocked on DB/API, the carrier
+ *    thread is freed. 10,000 concurrent requests, one carrier per core.
+ *    Throughput limited by I/O capacity, not thread count.
+ *
+ *  What virtual threads do NOT solve:
+ *  ─────────────────────────────────────────────────────
+ *  CPU-bound work: if your code burns CPU, virtual threads don't help.
+ *  Use ForkJoinPool or parallel streams for CPU-bound parallelism.
+ *
+ *  Pinning: until Java 23, blocking inside synchronized PINNED the virtual
+ *  thread to its carrier. Since Java 24 (JEP 491) it unmounts normally.
+ *  It is still pinned inside native code (JNI, foreign functions), so a
+ *  blocking native call holds a carrier for its whole duration.
+ *
+ *  Scarce resources: a pool of 10 DB connections is still 10 connections.
+ *  A million virtual threads queue on it; bound them with the pool or a
+ *  Semaphore, never by keeping a small thread pool.
+ */</span></code></pre>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">Hilos virtuales frente a programación reactiva</div>
+                    <p>Los frameworks reactivos (WebFlux/Reactor) resuelven el mismo problema de escalabilidad —no bloquear hilos durante la E/S— pero a costa de un modelo de programación completamente distinto (callbacks, Mono/Flux, ninguna llamada bloqueante en ningún sitio). Los hilos virtuales consiguen el mismo throughput con código imperativo y bloqueante. Para servicios nuevos de estilo bloqueante en Java 21+ (y sin la salvedad del pinning en <code>synchronized</code> desde Java 24), los hilos virtuales son la opción más sencilla. Lo reactivo sigue teniendo sentido para controlar la backpressure y para el streaming de eventos.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — STRUCTURED CONCURRENCY (JAVA 21)
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Concurrencia estructurada (preview en Java 25)</h2>
+                <p>La concurrencia estructurada trata un grupo de tareas concurrentes como una sola unidad de trabajo: si una tarea falla, las demás se cancelan. Así se evita el problema del "hilo perdido", en el que una subtarea falla sin avisar mientras el padre sigue adelante.</p>
+                <p>Sigue siendo una API en preview en Java 25, 26 y 27, y ha cambiado entre previews; está previsto que sea definitiva en JDK 28. El código de abajo es la forma de Java 25.</p>
+
+                <pre><code><span class="comment">// Classic problem: manual subtask management is error-prone</span>
+<span class="class-name">Future</span>&lt;<span class="class-name">Customer</span>&gt; fc = exec.submit(() -&gt; fetchCustomer(customerId));
+<span class="class-name">Future</span>&lt;<span class="class-name">Product</span>&gt;  fp = exec.submit(() -&gt; fetchProduct(productId));
+<span class="comment">// If fetchCustomer() throws, fetchProduct() keeps running — wasted resources</span>
+
+<span class="comment">// Structured concurrency (JDK 25, JEP 505 — needs --enable-preview):
+// subtasks live and die with the scope that forked them</span>
+<span class="keyword">try</span> (<span class="keyword">var</span> scope = <span class="class-name">StructuredTaskScope</span>.open()) {
+    <span class="class-name">Subtask</span>&lt;<span class="class-name">Customer</span>&gt; sc = scope.fork(() -&gt; fetchCustomer(customerId));
+    <span class="class-name">Subtask</span>&lt;<span class="class-name">Product</span>&gt;  sp = scope.fork(() -&gt; fetchProduct(productId));
+
+    scope.join();   <span class="comment">// default policy: wait for all to succeed; the first failure
+                    // cancels the others and join() throws FailedException</span>
+
+    <span class="class-name">Customer</span> customer = sc.get();
+    <span class="class-name">Product</span>  product  = sp.get();
+}
+<span class="comment">// Scope closes: no subtask can outlive this block.
+// Java 21-24 previews used new StructuredTaskScope.ShutdownOnFailure() and
+// throwIfFailed(); those classes were removed in JDK 25 in favour of open()
+// plus a Joiner (e.g. Joiner.anySuccessfulResultOrThrow() for a race).</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Prefiere los objetos inmutables y el confinamiento (un hilo es dueño de los datos) a los locks: el estado que nunca se comparte no puede tener carreras.</li>
+                        <li>Usa las piezas de <code>java.util.concurrent</code> —<code>ConcurrentHashMap</code>, <code>BlockingQueue</code>, atómicos, executors— antes de escribir tu propia coordinación.</li>
+                        <li>Ejecuta la E/S bloqueante en hilos virtuales o en un executor dedicado, nunca en <code>ForkJoinPool.commonPool()</code>.</li>
+                        <li>Restaura el flag de interrupción (<code>Thread.currentThread().interrupt()</code>) cuando captures <code>InterruptedException</code> y no puedas relanzarla.</li>
+                        <li>Ponles nombre a hilos y pools: en un thread dump, <code>order-import-3</code> se explica solo; <code>pool-7-thread-2</code>, no.</li>
+                        <li>Limita el acceso a los recursos escasos (conexiones, APIs de terceros) con un pool o un <code>Semaphore</code>, sobre todo con hilos virtuales.</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No llames a <code>run()</code> cuando quieres decir <code>start()</code>, y no crees un hilo de plataforma por tarea.</li>
+                        <li>No uses <code>Executors.newCachedThreadPool()</code> ni una cola sin límite en un servicio que recibe tráfico de fuera.</li>
+                        <li>No confíes en <code>volatile</code> para comprobar-y-actuar ni para leer-modificar-escribir: da visibilidad, no atomicidad.</li>
+                        <li>No metas hilos virtuales en un pool ni los limites con un pool fijo pequeño; son baratos de crear y están pensados para ser uno por tarea.</li>
+                        <li>No mantengas un lock mientras llamas a código que no controlas, ni mientras haces E/S.</li>
+                        <li>No te tragues <code>InterruptedException</code> con un <code>catch</code> vacío o un <code>printStackTrace()</code>.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre un proceso y un hilo?</summary>
+                        <p>Un proceso es un programa independiente con su propio espacio de memoria. Los hilos viven dentro de un proceso y comparten su heap. Cambiar de contexto entre hilos es más barato que entre procesos porque los hilos comparten memoria: no hace falta cambiar de espacio de direcciones. Varios hilos de la misma JVM comparten el heap, pero cada uno tiene su propia pila.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre start() y run()?</summary>
+                        <p><code>start()</code> crea un hilo nuevo del sistema operativo y programa la ejecución del método <code>run()</code> en él. <code>run()</code> llamado directamente ejecuta el método en el hilo <em>que llama</em>: no se crea ningún hilo y no hay concurrencia. Es el error de principiante más común.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es una condición de carrera?</summary>
+                        <p>Cuando dos hilos acceden a la vez a un estado mutable compartido y la corrección del resultado depende del orden en que se intercalan. <code>count++</code> son tres operaciones (leer, incrementar, escribir): dos hilos pueden leer el mismo valor y escribir los dos el mismo valor incrementado, con lo que se pierde una actualización.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre synchronized y volatile?</summary>
+                        <p><code>synchronized</code> da exclusión mutua (un solo hilo en el bloque a la vez) Y visibilidad (lo que un hilo escribió antes de liberar el lock lo ve el siguiente hilo que lo adquiere). <code>volatile</code> solo da visibilidad: una escritura en la variable la ven todas las lecturas posteriores, pero las operaciones compuestas NO son atómicas. Usa <code>volatile</code> para flags simples, y <code>synchronized</code> o <code>AtomicXxx</code> para operaciones compuestas.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+
+                    <details class="qa">
+                        <summary>¿Qué es el Java Memory Model y por qué importa?</summary>
+                        <p>El JMM define cuándo se hacen visibles para otros hilos las escrituras de un hilo. Sin sincronización, la JVM y la CPU pueden reordenar instrucciones, guardar valores en registros o aplazar escrituras a la memoria principal para ganar rendimiento. El JMM establece relaciones <em>happens-before</em>: una escritura que ocurre-antes (happens-before) de una lectura tiene garantizada su visibilidad. Los bloques sincronizados, las escrituras volatile y el start/join de hilos crean aristas happens-before. Sin ellas no tienes ninguna garantía de visibilidad, parezca lo que parezca el código.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre ConcurrentHashMap y Collections.synchronizedMap()?</summary>
+                        <p><code>synchronizedMap</code> envuelve cada método con un único lock sobre todo el mapa: todas las operaciones se serializan, un hilo cada vez. <code>ConcurrentHashMap</code> (desde Java 8) no usa lock para leer, inserta en un bin vacío con un CAS y, en los demás casos, bloquea solo el primer nodo del bin que se escribe, así que las escrituras en bins distintos avanzan en paralelo. (El lock striping, un conjunto fijo de 16 locks de segmento, era el diseño de Java 7). También ofrece operaciones compuestas atómicas (<code>computeIfAbsent</code>, <code>merge</code>) que <code>synchronizedMap</code> no puede garantizar de forma atómica. Con contención, <code>ConcurrentHashMap</code> es muchísimo más rápido.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es el problema del pinning con los hilos virtuales?</summary>
+                        <p>Un hilo virtual está <em>fijado</em> (pinned) cuando no puede desmontarse de su hilo portador mientras se bloquea. Mientras está fijado se comporta como un hilo de plataforma: bloquea al portador. Con mucha concurrencia, todos los portadores pueden acabar fijados, y el throughput se hunde al tamaño del pool de portadores. En Java 21 a 23, bloquearse dentro de <code>synchronized</code> fijaba el hilo, y el consejo era usar <code>ReentrantLock</code> en los caminos calientes. Java 24 (JEP 491) eliminó ese caso, así que en Java 25 <code>synchronized</code> está bien. El pinning se mantiene en los frames nativos (JNI, llamadas a funciones foráneas); <code>-Djdk.tracePinnedThreads</code> se eliminó, y el evento JFR <code>jdk.VirtualThreadPinned</code> es la forma de encontrarlo.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuándo seguirías usando programación reactiva (WebFlux) en lugar de hilos virtuales?</summary>
+                        <p>Los hilos virtuales resuelven el cuello de botella de escalabilidad, pero no dan backpressure: un productor rápido puede desbordar a un consumidor lento sin ningún mecanismo de señalización. Los frameworks reactivos lo modelan explícitamente con <code>Flux</code>/<code>Mono</code> y su protocolo request-n. Usa reactivo cuando: (1) procesas flujos de eventos sin fin donde la backpressure importa, (2) todo el pipeline —librerías incluidas— ya es reactivo, (3) necesitas un control fino de la planificación y del buffering. Para APIs REST normales con llamadas a base de datos o HTTP, los hilos virtuales son más sencillos y suficientes.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../fundamentals/lambda-streams.html" class="related-link"> <span class="related-icon">λ</span>Lambdas y streams </a> <a href="../fundamentals/collections.html" class="related-link"> <span class="related-icon">📚</span>Collections Framework </a> <a href="../fundamentals/exceptions.html" class="related-link"> <span class="related-icon">⚠️</span>Gestión de excepciones </a> <a href="design-patterns.html" class="related-link"> <span class="related-icon">🧱</span>Patrones de diseño </a> <a href="jvm-internals.html" class="related-link"> <span class="related-icon">🔬</span>Funcionamiento interno de la JVM </a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=74d42b67"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+    <script src="../../../js/demos.js?v=ec25fc7f"></script>
+</body>
+</html>
+

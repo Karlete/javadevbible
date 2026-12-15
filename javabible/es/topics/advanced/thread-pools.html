@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pools de hilos y ExecutorService en Java: guía - JavaDev Bible</title>
+    <meta name="description" content="Cómo funcionan ExecutorService y ThreadPoolExecutor, cómo dimensionar un pool, elegir su política de rechazo, apagarlo bien y cuándo usar hilos virtuales.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/thread-pools.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/thread-pools.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/advanced/thread-pools.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Pools de hilos y ExecutorService en Java: guía">
+    <meta property="og:description" content="Cómo funcionan ExecutorService y ThreadPoolExecutor, cómo dimensionar un pool, elegir su política de rechazo, apagarlo bien y cuándo usar hilos virtuales.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/advanced/thread-pools.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=75283dc1">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Pools de hilos y ExecutorService",
+              "name": "Pools de hilos y ExecutorService en Java: guía",
+              "description": "Cómo funcionan ExecutorService y ThreadPoolExecutor, cómo dimensionar un pool, elegir su política de rechazo, apagarlo bien y cuándo usar hilos virtuales.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/advanced/thread-pools.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Conceptos avanzados de Java",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Conceptos avanzados de Java",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#advanced"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Pools de hilos y ExecutorService",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/advanced/thread-pools.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#advanced">Conceptos avanzados de Java</a> / Pools de hilos y ExecutorService
+            </nav>
+            <h1>Pools de hilos y ExecutorService</h1>
+            <p class="topic-subtitle">De Executors.newFixedThreadPool a los internos de ThreadPoolExecutor y el dimensionado correcto de un pool</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-12-15">diciembre de 2026</time></p>
+            <a href="../../index.html#advanced" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué son los pools de hilos y por qué existen?</h2>
+                <p>Crear un hilo de plataforma es caro: la JVM reserva una pila (1MB por defecto en plataformas de 64 bits), el sistema operativo crea un hilo del kernel y cada hilo ejecutable de más añade sobrecoste por cambios de contexto. Crear un hilo nuevo por tarea a escala significa miles de hilos compitiendo por la CPU, la mayoría sin hacer nada más que dormir o esperar.</p>
+
+                <p>Un <strong>pool de hilos</strong> lo resuelve manteniendo un número fijo de hilos trabajadores reutilizables. Las tareas se envían a una cola y los trabajadores libres las recogen. Cada trabajador se crea una vez, la primera vez que hace falta, y después ejecuta una tarea tras otra.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/OrderImportJob.java</span></figcaption>
+                    <pre><code><span class="comment">// Thread-per-task: 10,000 orders = 10,000 platform threads at once.
+// Nothing limits it, so a big file ends in OutOfMemoryError or thrashing.</span>
+<span class="keyword">for</span> (<span class="class-name">Order</span> order : imported) {
+    <span class="keyword">new</span> <span class="class-name">Thread</span>(() -&gt; orderService.place(order)).start();
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/OrderImportJob.java</span></figcaption>
+                    <pre><code><span class="comment">// 20 reusable workers; the other orders wait in the queue instead of each
+// getting a thread. try-with-resources waits for all of them to finish.</span>
+<span class="keyword">try</span> (<span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">20</span>)) {
+    <span class="keyword">for</span> (<span class="class-name">Order</span> order : imported) {
+        pool.submit(() -&gt; orderService.place(order));
+    }
+}</code></pre>
+                </figure>
+
+                <pre><code><span class="comment">/*
+ *  Internal flow:
+ *
+ *  submit(task) ──► [Task Queue] ──► [Worker Thread 1]
+ *                                 ──► [Worker Thread 2]
+ *                                 ──► [Worker Thread N]
+ *                   (tasks wait)       (pick up next task when free)
+ */</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — EXECUTORSERVICE API
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>La API de ExecutorService</h2>
+
+                <h3>submit frente a execute</h3>
+                <pre><code><span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">4</span>);
+
+<span class="comment">// execute(Runnable) — fire and forget, no result; an exception goes to the
+// thread's uncaught exception handler (printed to stderr) and kills that worker</span>
+pool.execute(() -&gt; processEvent(event));
+
+<span class="comment">// submit(Callable) — returns a Future; an exception is stored in it and nobody
+// sees it unless someone calls future.get()</span>
+<span class="class-name">Future</span>&lt;<span class="class-name">Report</span>&gt; future = pool.submit(() -&gt; generateReport(params));
+
+<span class="comment">// Always use get() with timeout — never block indefinitely</span>
+<span class="keyword">try</span> {
+    <span class="class-name">Report</span> report = future.get(<span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS);
+} <span class="keyword">catch</span> (<span class="class-name">TimeoutException</span> e) {
+    future.cancel(<span class="keyword">true</span>);   <span class="comment">// interrupt the task</span>
+    <span class="keyword">throw new</span> <span class="class-name">ServiceException</span>(<span class="string">"Report generation timed out"</span>);
+} <span class="keyword">catch</span> (<span class="class-name">ExecutionException</span> e) {
+    <span class="keyword">throw new</span> <span class="class-name">ServiceException</span>(<span class="string">"Report generation failed"</span>, e.getCause());
+}</code></pre>
+
+                <h3>invokeAll e invokeAny: operaciones por lotes</h3>
+                <pre><code><span class="class-name">List</span>&lt;<span class="class-name">Callable</span>&lt;<span class="class-name">Price</span>&gt;&gt; tasks = providers.stream()
+    .map(p -&gt; (<span class="class-name">Callable</span>&lt;<span class="class-name">Price</span>&gt;) () -&gt; p.fetchPrice(sku))
+    .toList();
+
+<span class="comment">// invokeAll: wait for ALL to complete (or timeout) — returns in submission order</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Future</span>&lt;<span class="class-name">Price</span>&gt;&gt; results = pool.invokeAll(tasks, <span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);
+<span class="keyword">for</span> (<span class="class-name">Future</span>&lt;<span class="class-name">Price</span>&gt; f : results) {
+    <span class="keyword">if</span> (!f.isCancelled()) prices.add(f.get());  <span class="comment">// timed-out tasks are cancelled;
+                                               // get() still throws if the task failed</span>
+}
+
+<span class="comment">// invokeAny: return the first SUCCESSFUL result, cancel the rest</span>
+<span class="comment">// Perfect for "try multiple sources, take fastest" pattern</span>
+<span class="class-name">Price</span> best = pool.invokeAny(tasks, <span class="number">3</span>, <span class="class-name">TimeUnit</span>.SECONDS);</code></pre>
+
+                <h3>Apagado: apaga siempre, siempre</h3>
+                <pre><code><span class="comment">// ✅ Graceful shutdown pattern</span>
+<span class="keyword">void</span> <span class="function">shutdownGracefully</span>(<span class="class-name">ExecutorService</span> pool) {
+    pool.shutdown();  <span class="comment">// reject new tasks, let queued tasks finish</span>
+    <span class="keyword">try</span> {
+        <span class="keyword">if</span> (!pool.awaitTermination(<span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS)) {
+            pool.shutdownNow();  <span class="comment">// interrupt running tasks</span>
+            <span class="keyword">if</span> (!pool.awaitTermination(<span class="number">10</span>, <span class="class-name">TimeUnit</span>.SECONDS)) {
+                log.error(<span class="string">"Pool did not terminate"</span>);
+            }
+        }
+    } <span class="keyword">catch</span> (<span class="class-name">InterruptedException</span> e) {
+        pool.shutdownNow();
+        <span class="class-name">Thread</span>.currentThread().interrupt();  <span class="comment">// restore interrupt status</span>
+    }
+}
+
+<span class="comment">// ✅ Java 19+: ExecutorService implements AutoCloseable</span>
+<span class="keyword">try</span> (<span class="class-name">ExecutorService</span> pool = <span class="class-name">Executors</span>.newFixedThreadPool(<span class="number">4</span>)) {
+    pool.submit(task1);
+    pool.submit(task2);
+}  <span class="comment">// close(): shutdown(), then waits for the tasks to finish</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — THREADPOOLEXECUTOR INTERNALS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>ThreadPoolExecutor por dentro</h2>
+                <p>Los métodos factoría fixed, cached, single y scheduled de <code>Executors</code> se construyen sobre <code>ThreadPoolExecutor</code> (<code>newWorkStealingPool</code> es un <code>ForkJoinPool</code>, y <code>newVirtualThreadPerTaskExecutor</code> no tiene pool). Entender sus parámetros es imprescindible para ajustarlo en producción: los valores por defecto de las factorías rara vez son los correctos para tu carga.</p>
+
+                <pre><code><span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>(
+    <span class="number">4</span>,                              <span class="comment">// corePoolSize: threads kept alive even when idle</span>
+    <span class="number">16</span>,                             <span class="comment">// maximumPoolSize: max threads when queue is full</span>
+    <span class="number">60L</span>, <span class="class-name">TimeUnit</span>.SECONDS,          <span class="comment">// keepAliveTime: idle extra threads terminated after</span>
+    <span class="keyword">new</span> <span class="class-name">LinkedBlockingQueue</span>&lt;&gt;(<span class="number">1000</span>), <span class="comment">// workQueue: bounded — critical for production</span>
+    factory,                         <span class="comment">// threadFactory: names the threads (see below)</span>
+    <span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>.<span class="class-name">CallerRunsPolicy</span>()  <span class="comment">// rejection: queue full and at max threads</span>
+);
+
+<span class="comment">/*
+ *  Task submission flow:
+ *
+ *  submit(task)
+ *    │
+ *    ├─ threads < corePoolSize?     → create new core thread
+ *    │
+ *    ├─ queue not full?             → add to queue (existing threads will pick up)
+ *    │
+ *    ├─ threads < maximumPoolSize?  → create non-core thread (temporary)
+ *    │
+ *    └─ queue full AND at max?      → RejectedExecutionHandler fires
+ */</span></code></pre>
+
+                <h3>Una thread factory con nombres: innegociable en producción</h3>
+                <pre><code><span class="comment">// Anonymous threads in stack traces = debugging nightmare
+// "pool-3-thread-7 threw an exception" tells you nothing</span>
+
+<span class="comment">// Java 21+: the Thread builder makes a factory that numbers its threads
+// order-processor-0, order-processor-1, ...</span>
+<span class="class-name">ThreadFactory</span> factory = <span class="class-name">Thread</span>.ofPlatform()
+    .name(<span class="string">"order-processor-"</span>, <span class="number">0</span>)
+    .factory();
+
+<span class="comment">// Before Java 21, the same by hand:</span>
+<span class="class-name">ThreadFactory</span> legacyFactory = <span class="keyword">new</span> <span class="class-name">ThreadFactory</span>() {
+    <span class="keyword">private final</span> <span class="class-name">AtomicInteger</span> count = <span class="keyword">new</span> <span class="class-name">AtomicInteger</span>();
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="class-name">Thread</span> <span class="function">newThread</span>(<span class="class-name">Runnable</span> r) {
+        <span class="keyword">return new</span> <span class="class-name">Thread</span>(r, <span class="string">"order-processor-"</span> + count.getAndIncrement());
+    }
+};
+<span class="comment">// Leave these threads non-daemon: a daemon thread is killed mid-task when
+// the JVM exits, and a half-placed order is worse than a slower shutdown.</span></code></pre>
+
+                <h3>Políticas de rechazo</h3>
+                <pre><code><span class="comment">/*
+ *  AbortPolicy (default)  — throws RejectedExecutionException to the
+ *                           caller of submit(); the task is not run
+ *
+ *  CallerRunsPolicy       — task runs on the submitting thread
+ *                           Natural backpressure: slows down producers
+ *                           ✅ Recommended for most services
+ *
+ *  DiscardPolicy          — task silently dropped
+ *                           ❌ Almost never correct — you lose work
+ *
+ *  DiscardOldestPolicy    — drops the oldest queued task to make room
+ *                           ❌ Also rarely correct
+ */</span>
+
+<span class="comment">// Custom policy: log + metric + controlled fail</span>
+<span class="keyword">new</span> <span class="class-name">RejectedExecutionHandler</span>() {
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">rejectedExecution</span>(<span class="class-name">Runnable</span> r, <span class="class-name">ThreadPoolExecutor</span> executor) {
+        metrics.increment(<span class="string">"pool.rejections"</span>);
+        log.error(<span class="string">"Task rejected — queue={}, active={}"</span>,
+                  executor.getQueue().size(), executor.getActiveCount());
+        <span class="keyword">throw new</span> <span class="class-name">RejectedExecutionException</span>(<span class="string">"Service overloaded"</span>);
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — POOL SIZING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Dimensionar un pool: la ciencia</h2>
+                <p>Un tamaño de pool equivocado es uno de los bugs de rendimiento más comunes en los servicios Java. Demasiado pequeño: throughput limitado. Demasiado grande: sobrecoste por cambios de contexto, presión de memoria, contención de E/S.</p>
+
+                <pre><code><span class="comment">/*
+ *  Little's Law applied to thread pools:
+ *
+ *  N = λ × W
+ *
+ *  N  = number of threads needed
+ *  λ  = task arrival rate (tasks/sec)
+ *  W  = average task duration (seconds)
+ *
+ *  Example: 500 req/s, each takes 200ms average
+ *  N = 500 × 0.2 = 100 threads minimum for full throughput
+ *
+ *  ─────────────────────────────────────────────────────
+ *  CPU-BOUND tasks (image processing, crypto, computation):
+ *
+ *  threads = N_cpu + 1
+ *
+ *  +1 for when a thread stalls on GC or page fault.
+ *  More threads just means context-switching overhead.
+ *
+ *  ─────────────────────────────────────────────────────
+ *  I/O-BOUND tasks (DB, HTTP, files):
+ *
+ *  threads = N_cpu × (1 + wait_time / compute_time)
+ *
+ *  Example: 8 cores, task spends 90% waiting on DB
+ *  threads = 8 × (1 + 0.9 / 0.1) = 8 × 10 = 80
+ *
+ *  Java 21 virtual threads remove this calculation for I/O-bound work.
+ */</span>
+
+<span class="keyword">int</span> cores = <span class="class-name">Runtime</span>.getRuntime().availableProcessors();
+
+<span class="comment">// CPU-bound pool</span>
+<span class="class-name">ExecutorService</span> cpuPool = <span class="class-name">Executors</span>.newFixedThreadPool(cores + <span class="number">1</span>);
+
+<span class="comment">// I/O-bound pool (rule of thumb: 2–10x cores, measure your wait ratio)</span>
+<span class="class-name">ExecutorService</span> ioPool  = <span class="class-name">Executors</span>.newFixedThreadPool(cores * <span class="number">4</span>);
+
+<span class="comment">// Or for I/O-bound on Java 21: virtual threads eliminate the guessing</span>
+<span class="class-name">ExecutorService</span> vtPool  = <span class="class-name">Executors</span>.newVirtualThreadPerTaskExecutor();</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Dimensionado consciente del contenedor: crítico en Kubernetes</div>
+                    <pre><code><span class="comment">// Since Java 10 (and 8u191) the JVM reads the container's cgroup CPU limit
+// (-XX:+UseContainerSupport, on by default on Linux), so availableProcessors()
+// returns 2 for a container limited to 2 CPUs on a 64-core host.
+
+// The trap: since Java 19 the JVM ignores CPU shares, which is what a
+// Kubernetes CPU *request* sets. A pod with a request but no CPU *limit*
+// sees every core of the node: 64, and a "cores + 1" pool of 65 threads.
+
+// ✅ Fix: set a CPU limit, or tell the JVM explicitly
+// -XX:ActiveProcessorCount=2  ← overrides what availableProcessors() returns
+
+// ✅ Always log what the JVM decided, so a wrong pool size is visible</span>
+<span class="keyword">int</span> effectiveCpus = <span class="class-name">Runtime</span>.getRuntime().availableProcessors();
+log.info(<span class="string">"Sizing pool for {} CPUs"</span>, effectiveCpus);</code></pre>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — SCHEDULED EXECUTOR
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>ScheduledExecutorService</h2>
+                <p>El sustituto moderno de <code>Timer</code>. <code>Timer</code> usa un único hilo para todas las tareas: una tarea lenta retrasa a todas las demás, y una excepción no capturada mata el timer para siempre. <code>ScheduledExecutorService</code> no tiene ninguno de estos problemas.</p>
+
+                <pre><code><span class="class-name">ScheduledExecutorService</span> scheduler = <span class="class-name">Executors</span>.newScheduledThreadPool(<span class="number">2</span>,
+    r -&gt; { <span class="class-name">Thread</span> t = <span class="keyword">new</span> <span class="class-name">Thread</span>(r, <span class="string">"scheduler"</span>); t.setDaemon(<span class="keyword">true</span>); <span class="keyword">return</span> t; });
+
+<span class="comment">// schedule: run once after delay</span>
+scheduler.schedule(() -&gt; retryFailedPayments(), <span class="number">30</span>, <span class="class-name">TimeUnit</span>.MINUTES);
+
+<span class="comment">// scheduleAtFixedRate: next run starts N units after PREVIOUS START</span>
+<span class="comment">// If a run takes longer than the period, the next one starts late, right
+// after it — runs of the same task never overlap</span>
+scheduler.scheduleAtFixedRate(() -&gt; {
+    metrics.report();
+}, <span class="number">0</span>, <span class="number">1</span>, <span class="class-name">TimeUnit</span>.MINUTES);
+
+<span class="comment">// scheduleWithFixedDelay: next run starts N units after PREVIOUS END</span>
+<span class="comment">// Guarantees a gap between runs — use for tasks of variable duration</span>
+scheduler.scheduleWithFixedDelay(() -&gt; {
+    processPendingOrders();  <span class="comment">// takes unpredictable time</span>
+}, <span class="number">0</span>, <span class="number">5</span>, <span class="class-name">TimeUnit</span>.SECONDS);  <span class="comment">// always 5s gap after completion</span>
+
+<span class="comment">// Uncaught exceptions in scheduled tasks SILENTLY STOP the schedule
+// The future completes exceptionally — no more executions, no log output</span>
+<span class="class-name">ScheduledFuture</span>&lt;?&gt; handle = scheduler.scheduleAtFixedRate(() -&gt; {
+    <span class="keyword">try</span> {
+        doWork();
+    } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
+        log.error(<span class="string">"Scheduled task failed — will retry next cycle"</span>, e);
+        <span class="comment">// Don't rethrow: that would cancel the schedule</span>
+    }
+}, <span class="number">0</span>, <span class="number">1</span>, <span class="class-name">TimeUnit</span>.MINUTES);</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — FORKJOINPOOL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>ForkJoinPool: divide y vencerás</h2>
+                <p><code>ForkJoinPool</code> está diseñado para <strong>trabajo recursivo y de CPU</strong> que se puede dividir en subtareas. Usa <em>work stealing</em>: los hilos libres roban tareas de las colas de los hilos ocupados, maximizando el uso de la CPU. Es el motor de los parallel streams y del comportamiento por defecto de <code>CompletableFuture</code>.</p>
+
+                <pre><code><span class="comment">// Direct use: RecursiveTask returns a result</span>
+<span class="keyword">class</span> <span class="class-name">SumTask</span> <span class="keyword">extends</span> <span class="class-name">RecursiveTask</span>&lt;<span class="class-name">Long</span>&gt; {
+    <span class="keyword">private static final int</span> THRESHOLD = <span class="number">10_000</span>;
+    <span class="keyword">private final long</span>[] array;
+    <span class="keyword">private final int</span> from, to;
+
+    <span class="function">SumTask</span>(<span class="keyword">long</span>[] array, <span class="keyword">int</span> from, <span class="keyword">int</span> to) {
+        <span class="keyword">this</span>.array = array; <span class="keyword">this</span>.from = from; <span class="keyword">this</span>.to = to;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected</span> <span class="class-name">Long</span> <span class="function">compute</span>() {
+        <span class="keyword">int</span> size = to - from;
+        <span class="keyword">if</span> (size &lt;= THRESHOLD) {
+            <span class="comment">// Base case: compute directly</span>
+            <span class="keyword">long</span> sum = <span class="number">0</span>;
+            <span class="keyword">for</span> (<span class="keyword">int</span> i = from; i &lt; to; i++) sum += array[i];
+            <span class="keyword">return</span> sum;
+        }
+        <span class="comment">// Recursive case: split and fork</span>
+        <span class="keyword">int</span> mid = from + size / <span class="number">2</span>;
+        <span class="class-name">SumTask</span> left  = <span class="keyword">new</span> <span class="class-name">SumTask</span>(array, from, mid);
+        <span class="class-name">SumTask</span> right = <span class="keyword">new</span> <span class="class-name">SumTask</span>(array, mid, to);
+        left.fork();                     <span class="comment">// schedule left asynchronously</span>
+        <span class="keyword">long</span> rightResult = right.compute(); <span class="comment">// compute right on current thread</span>
+        <span class="keyword">return</span> left.join() + rightResult;   <span class="comment">// wait for left, combine</span>
+    }
+}
+
+<span class="keyword">long</span>[] data = <span class="comment">/* large array */</span> <span class="keyword">new long</span>[<span class="number">10_000_000</span>];
+<span class="class-name">ForkJoinPool</span> pool = <span class="class-name">ForkJoinPool</span>.commonPool();  <span class="comment">// shared across JVM</span>
+<span class="keyword">long</span> total = pool.invoke(<span class="keyword">new</span> <span class="class-name">SumTask</span>(data, <span class="number">0</span>, data.length));
+
+<span class="comment">// For custom parallelism level (avoid monopolising common pool):</span>
+<span class="class-name">ForkJoinPool</span> custom = <span class="keyword">new</span> <span class="class-name">ForkJoinPool</span>(<span class="number">4</span>);
+<span class="keyword">long</span> result = custom.submit(<span class="keyword">new</span> <span class="class-name">SumTask</span>(data, <span class="number">0</span>, data.length)).get();</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">commonPool frente a un ForkJoinPool propio</div>
+                    <p><code>ForkJoinPool.commonPool()</code> lo comparten los parallel streams, <code>CompletableFuture.supplyAsync()</code> (cuando no se indica executor) y cualquier código que lo use directamente. Las tareas bloqueantes en el common pool (E/S, locks) dejan sin hilos a todos los demás. Para trabajo de E/S en <code>CompletableFuture</code>, pasa siempre un executor dedicado. Para trabajo paralelo de CPU, el common pool es adecuado.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — MONITORING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Vigilar la salud del pool</h2>
+                <p>Un pool de hilos que se satura sin avisar es uno de los problemas de producción más difíciles de diagnosticar. Expón métricas desde el principio.</p>
+
+                <pre><code><span class="comment">// Works when the pool really is a ThreadPoolExecutor (see above)</span>
+<span class="class-name">ThreadPoolExecutor</span> tpe = (<span class="class-name">ThreadPoolExecutor</span>) pool;
+
+<span class="comment">// Key metrics to expose (Micrometer, Prometheus, etc.)</span>
+tpe.getPoolSize();           <span class="comment">// current number of threads</span>
+tpe.getActiveCount();        <span class="comment">// threads actively executing tasks</span>
+tpe.getCorePoolSize();       <span class="comment">// core thread count</span>
+tpe.getMaximumPoolSize();    <span class="comment">// max thread count</span>
+tpe.getQueue().size();       <span class="comment">// tasks waiting — KEY signal for saturation</span>
+tpe.getQueue().remainingCapacity(); <span class="comment">// 0 = about to reject</span>
+tpe.getCompletedTaskCount(); <span class="comment">// total tasks completed since pool creation</span>
+tpe.getTaskCount();          <span class="comment">// total submitted</span>
+
+<span class="comment">// Micrometer publishes all of the above as gauges, registered once</span>
+<span class="class-name">ExecutorService</span> monitored = <span class="class-name">ExecutorServiceMetrics</span>.monitor(registry, pool, <span class="string">"order-import"</span>);
+
+<span class="comment">// Lifecycle hook for what Micrometer cannot see: failures</span>
+<span class="class-name">ThreadPoolExecutor</span> withFailureCount = <span class="keyword">new</span> <span class="class-name">ThreadPoolExecutor</span>(<span class="number">4</span>, <span class="number">16</span>, <span class="number">60L</span>, <span class="class-name">TimeUnit</span>.SECONDS,
+        <span class="keyword">new</span> <span class="class-name">LinkedBlockingQueue</span>&lt;&gt;(<span class="number">1000</span>)) {
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">afterExecute</span>(<span class="class-name">Runnable</span> r, <span class="class-name">Throwable</span> ex) {
+        <span class="comment">// ex is only set for execute(). A task given to submit() is wrapped in a
+        // FutureTask that catches its exception, so ex arrives null.</span>
+        <span class="keyword">if</span> (ex != <span class="keyword">null</span>) failures.increment();
+    }
+};</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Crea los pools con tamaños explícitos, una cola acotada y una política de rechazo elegida a propósito.</li>
+                        <li>Dimensiona los pools de CPU a partir del número de núcleos y los de E/S a partir del tiempo de espera medido, o usa hilos virtuales para el trabajo de E/S.</li>
+                        <li>Ponles nombre a los hilos y registra en el log, al arrancar, el número de núcleos que detectó la JVM.</li>
+                        <li>Apaga todos los pools: <code>shutdown()</code>, <code>awaitTermination()</code> y luego <code>shutdownNow()</code>, o try-with-resources en Java 19+.</li>
+                        <li>Llama a <code>get()</code> con un timeout y gestiona <code>ExecutionException</code>, o el fallo de la tarea no lo verá nadie.</li>
+                        <li>Captura y registra las excepciones dentro de las tareas programadas para que un fallo no detenga la planificación.</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No uses <code>newCachedThreadPool()</code> ni la cola sin límite de <code>newFixedThreadPool()</code> para trabajo que llega de fuera.</li>
+                        <li>No ejecutes E/S bloqueante en <code>ForkJoinPool.commonPool()</code>: lo comparten los parallel streams y <code>CompletableFuture</code>.</li>
+                        <li>No uses <code>DiscardPolicy</code> salvo que perder la tarea sea de verdad aceptable.</li>
+                        <li>No crees un pool nuevo por petición o por llamada; créalo una vez y reutilízalo.</li>
+                        <li>No metas hilos virtuales en un pool: usa <code>newVirtualThreadPerTaskExecutor()</code> y limita el recurso escaso, no los hilos.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+
+                    <details class="qa">
+                        <summary>¿Por qué usar un pool de hilos en lugar de crear los hilos a mano?</summary>
+                        <p>Crear hilos es caro (reservar un hilo del sistema operativo, memoria para la pila). Crear un hilo por tarea a escala significa miles de hilos compitiendo por la CPU, agotando la memoria y provocando demasiados cambios de contexto. Un pool de hilos crea los hilos una vez y los reutiliza, y encola las tareas que sobran en lugar de crear hilos nuevos.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre execute() y submit()?</summary>
+                        <p><code>execute(Runnable)</code> devuelve void: no hay forma de obtener un resultado ni de capturar excepciones (se pasan al uncaught exception handler del hilo). <code>submit(Callable)</code> devuelve un <code>Future</code>: puedes obtener el resultado, y las excepciones se guardan hasta que se llama a <code>future.get()</code>, donde llegan envueltas en <code>ExecutionException</code>.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué pasa si no llamas a shutdown() en un ExecutorService?</summary>
+                        <p>Los hilos trabajadores del pool no son daemon por defecto y mantienen viva la JVM indefinidamente, incluso después de que <code>main()</code> retorne. Es una fuga de recursos: los hilos consumen memoria y recursos del sistema operativo sin hacer ningún trabajo.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+
+                    <details class="qa">
+                        <summary>Explica el flujo de envío de tareas de ThreadPoolExecutor.</summary>
+                        <p>(1) Si los hilos en ejecución son &lt; <code>corePoolSize</code>, se crea un hilo core nuevo aunque haya hilos ociosos. (2) Si ya está en el tamaño core, intenta encolar la tarea. Si la cola la acepta, retorna: los hilos existentes la recogerán. (3) Si la cola está llena y los hilos en ejecución son &lt; <code>maximumPoolSize</code>, se crea un hilo temporal no core. (4) Si está en el máximo y la cola está llena, salta el manejador de rechazo. Por eso, con una cola <em>sin límite</em> (como en <code>Executors.newFixedThreadPool</code>), <code>maximumPoolSize</code> no sirve de nada: la cola nunca se llena, así que nunca se crean hilos extra.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué peligro tiene Executors.newCachedThreadPool() en producción?</summary>
+                        <p><code>newCachedThreadPool()</code> usa una <code>SynchronousQueue</code> (capacidad cero) y <code>maximumPoolSize = Integer.MAX_VALUE</code>. Cada tarea enviada o encuentra un hilo ocioso o crea uno nuevo: no hay cola ni límite superior. Con carga sostenida crea miles de hilos y acaba en <code>OutOfMemoryError</code>. En producción, usa siempre <code>ThreadPoolExecutor</code> directamente, con una cola acotada y tamaños core/max explícitos.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es el work stealing y cuándo rinde ForkJoinPool mejor que un pool fijo?</summary>
+                        <p>En un pool fijo, todos los hilos comparten una cola de tareas y compiten por ella. En <code>ForkJoinPool</code>, cada trabajador tiene su propia cola doble (deque). Un trabajador mete y saca sus propias subtareas por un extremo (sin contención) y, cuando está libre, roba del extremo <em>opuesto</em> de la deque de otro trabajador, donde están las subtareas más antiguas y normalmente más grandes. Así se reduce la contención y todos los hilos se mantienen ocupados. ForkJoinPool rinde mejor que los pools fijos en tareas recursivas de divide y vencerás, con muchas subtareas y tareas cortas. Para tareas independientes de duración parecida, un pool fijo es más sencillo e igual de eficiente.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cómo gestionas las excepciones no capturadas en las tareas programadas?</summary>
+                        <p>Una excepción no capturada en una tarea de <code>scheduleAtFixedRate</code> cancela sin avisar todas las ejecuciones futuras: el <code>ScheduledFuture</code> termina con excepción y no se programan más ejecuciones. La solución: envolver el cuerpo de la tarea en un try-catch que registre el error y NO lo relance. Para detectar la cancelación silenciosa, llama a <code>future.get()</code> de vez en cuando: lanzará <code>ExecutionException</code> si la tarea falló. El <code>@Scheduled</code> de Spring se comporta de otra forma: su manejador de errores por defecto para tareas repetitivas registra la excepción y mantiene la planificación, y se puede configurar un <code>ErrorHandler</code> propio en el <code>ThreadPoolTaskScheduler</code>.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="multithreading.html" class="related-link"> <span class="related-icon">🧵</span>Multithreading y concurrencia </a> <a href="synchronization.html" class="related-link"> <span class="related-icon">🔒</span>Mecanismos de sincronización </a> <a href="../fundamentals/lambda-streams.html" class="related-link"> <span class="related-icon">λ</span>Lambdas y streams </a> <a href="jvm-internals.html" class="related-link"> <span class="related-icon">🔬</span>Funcionamiento interno de la JVM </a> <a href="../../../topics/modern-stack/resilience4j.html" class="related-link"><span class="related-icon">🛟</span>Resilience4j: tolerancia a fallos para Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=74d42b67"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+
