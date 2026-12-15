@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gradle for Java: Kotlin DSL &amp; Build Basics - JavaDev Bible</title>
-    <meta name="description" content="Incremental builds, the task graph, and dependency configurations that actually matter">
+    <meta name="description" content="Gradle for Java developers: the Kotlin DSL, dependency configurations, api versus implementation, incremental builds, the build cache and multi-project builds.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/gradle.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/gradle.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/gradle.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/gradle.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Gradle for Java: Kotlin DSL &amp; Build Basics">
-    <meta property="og:description" content="Incremental builds, the task graph, and dependency configurations that actually matter">
+    <meta property="og:description" content="Gradle for Java developers: the Kotlin DSL, dependency configurations, api versus implementation, incremental builds, the build cache and multi-project builds.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/build-tools/gradle.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Gradle Basics",
               "name": "Gradle for Java: Kotlin DSL & Build Basics",
-              "description": "Incremental builds, the task graph, and dependency configurations that actually matter",
+              "description": "Gradle for Java developers: the Kotlin DSL, dependency configurations, api versus implementation, incremental builds, the build cache and multi-project builds.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/build-tools/gradle.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Gradle Basics</h1>
             <p class="topic-subtitle">Incremental builds, the task graph, and dependency configurations that actually matter</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Gradle 9.9 · Spring Boot 4.2 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#build-tools" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -178,6 +182,8 @@ dependencies {
     <span class="comment">// Boot 4 test starters are per technology and bring spring-boot-starter-test along</span>
     testImplementation(<span class="string">"org.springframework.boot:spring-boot-starter-webmvc-test"</span>)
     testImplementation(<span class="string">"org.springframework.boot:spring-boot-starter-data-jpa-test"</span>)
+    <span class="comment">// Gradle's test task needs the JUnit Platform launcher on the test runtime classpath</span>
+    testRuntimeOnly(<span class="string">"org.junit.platform:junit-platform-launcher"</span>)
 }
 
 tasks.test { useJUnitPlatform() }
@@ -212,7 +218,8 @@ tasks.test { useJUnitPlatform() }
     testRuntimeOnly(<span class="string">"org.junit.platform:junit-platform-launcher"</span>)
 
     <span class="comment">// api vs implementation — ONLY matters if you're building a library
-    // consumed by other projects/modules</span>
+    // consumed by other projects/modules, and api exists only once the
+    // module applies the java-library plugin instead of plain java</span>
     <span class="comment">// (in the ordering module of a multi-project shop:)</span>
     api(project(<span class="string">":catalog"</span>))  <span class="comment">// Product appears in ordering's public methods → consumers need it</span>
     implementation(<span class="string">"com.github.ben-manes.caffeine:caffeine"</span>)  <span class="comment">// ordering's private cache — hidden from consumers</span>
@@ -221,18 +228,18 @@ tasks.test { useJUnitPlatform() }
 
                 <div class="info-box tip">
                     <div class="info-box-title">api vs implementation — why it matters for build speed</div>
-                    <p>If module B exposes a type from dependency X as part of its own public
-                        API, and module A depends on B via <code>implementation</code>,
-                        consumers of A <strong>cannot see X</strong> on their compile classpath —
-                        which breaks if they actually need it. Using <code>api</code> exposes X
-                        transitively, as Maven always does by default. But there's a real cost to
-                        defaulting to <code>api</code> everywhere: any change to X forces
-                        recompilation of every consumer down the chain. Use
-                        <code>implementation</code> by default; reach for <code>api</code> only
-                        when a dependency genuinely leaks into your own public method signatures.
-                        This distinction is exactly what makes large multi-module Gradle builds
-                        compile faster than the Maven equivalent — fewer unnecessary
-                        recompilations.</p>
+                    <p>A dependency declared with <code>implementation</code> is on the
+                        consumer's runtime classpath but not on its compile classpath: the
+                        consumer cannot import its classes. That is right for Caffeine inside
+                        <code>ordering</code>, an internal detail. It is wrong for
+                        <code>catalog</code>, whose <code>Product</code> appears in
+                        <code>ordering</code>'s public methods, so callers need it to compile:
+                        that one is <code>api</code>, which behaves like a Maven compile-scope
+                        dependency. Defaulting to <code>api</code> everywhere has a cost: any
+                        change to the dependency recompiles every consumer down the chain. Use
+                        <code>implementation</code> by default and <code>api</code> only for what
+                        appears in your own public signatures; fewer unnecessary recompilations
+                        are a large part of why big multi-project Gradle builds stay fast.</p>
                 </div>
             </section>
 
@@ -280,7 +287,7 @@ org.gradle.jvmargs=-Xmx2g
 <span class="comment"># Command-line equivalents for a one-off run</span>
 ./gradlew build --parallel
 ./gradlew build --build-cache
-./gradlew build --no-daemon   <span class="comment"># disable the daemon — only for CI isolation, not local dev</span></code></pre>
+./gradlew build --no-daemon   <span class="comment"># a fresh JVM for this one build: slower, only when the daemon itself is the suspect</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">The build cache vs the daemon — different things</div>
@@ -304,21 +311,29 @@ org.gradle.jvmargs=-Xmx2g
 rootProject.name = <span class="string">"shop"</span>
 include(<span class="string">"catalog"</span>, <span class="string">"ordering"</span>, <span class="string">"app"</span>)
 
-<span class="comment">// Root build.gradle.kts — shared config applied to every subproject</span>
-subprojects {
-    apply(plugin = <span class="string">"java"</span>)
-    repositories { mavenCentral() }
-    java { toolchain { languageVersion.set(JavaLanguageVersion.of(<span class="number">25</span>)) } }
+<span class="comment">// buildSrc/src/main/kotlin/shop.java-conventions.gradle.kts — a convention
+// plugin: the shared setup, written once and applied by each subproject.
+// (buildSrc/build.gradle.kts applies the `kotlin-dsl` plugin to compile it.)</span>
+plugins {
+    `java-library`
 }
+repositories { mavenCentral() }
+java { toolchain { languageVersion.set(JavaLanguageVersion.of(<span class="number">25</span>)) } }
 
-<span class="comment">// Project-specific dependency, including a project-to-project dependency</span>
-project(<span class="string">":ordering"</span>) {
-    dependencies {
-        implementation(project(<span class="string">":catalog"</span>))  <span class="comment">// depends on the sibling 'catalog' module's output directly</span>
-    }
+<span class="comment">// ordering/build.gradle.kts — each subproject owns its dependencies</span>
+plugins {
+    id(<span class="string">"shop.java-conventions"</span>)
+}
+dependencies {
+    api(project(<span class="string">":catalog"</span>))  <span class="comment">// depends on the sibling 'catalog' project's output directly</span>
 }</code></pre>
                 <p>Gradle computes the build order from these project-to-project dependencies
-                    automatically — same principle as Maven's reactor, different syntax.</p>
+                    automatically — same principle as Maven's reactor, different syntax. Older
+                    builds put shared setup in <code>subprojects { }</code> or
+                    <code>allprojects { }</code> blocks in the root script; Gradle now recommends
+                    convention plugins instead, because each project then states what it applies
+                    and the type-safe Kotlin accessors (<code>java { }</code>,
+                    <code>implementation(...)</code>) work in every script.</p>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -358,8 +373,9 @@ tasks.named&lt;Jar&gt;(<span class="string">"jar"</span>) {
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>The Gradle Wrapper</h2>
-                <pre><code><span class="comment"># Generate/update the wrapper to pin a specific Gradle version</span>
-gradle wrapper --gradle-version 9.9.2
+                <pre><code><span class="comment"># Update the pinned Gradle version (run it twice: the second run uses the new
+# version to regenerate the wrapper scripts themselves)</span>
+./gradlew wrapper --gradle-version 9.9.4
 
 <span class="comment"># Everyone — devs and CI — uses the wrapper, never a locally-installed gradle</span>
 ./gradlew build      <span class="comment"># Unix/Mac</span>
@@ -377,6 +393,32 @@ gradlew.bat build    <span class="comment"># Windows</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Always run Gradle through the wrapper, and commit <code>gradlew</code>, <code>gradlew.bat</code> and <code>gradle/wrapper/</code>.</li>
+                        <li>Use the Kotlin DSL, a version catalog for versions and convention plugins for shared setup.</li>
+                        <li>Default to <code>implementation</code>; use <code>api</code> only for types in your public signatures.</li>
+                        <li>Set the Java version with a toolchain, so the build does not depend on the JDK that launched it.</li>
+                        <li>Turn on the build cache and the configuration cache, and fix what the configuration cache reports.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't configure other projects from the root script with <code>subprojects { }</code> or <code>allprojects { }</code>.</li>
+                        <li>Don't read environment variables or system properties directly in build logic; use providers so the configuration cache can track them.</li>
+                        <li>Don't add custom tasks without declared inputs and outputs: Gradle cannot skip or cache them.</li>
+                        <li>Don't invoke a locally installed <code>gradle</code> in CI.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
                  SECTION 8 — INTERVIEW QUESTIONS
             ════════════════════════════════════════════ -->
             <section class="content-section">
@@ -388,11 +430,14 @@ gradlew.bat build    <span class="comment"># Windows</span></code></pre>
                     <details class="qa">
                         <summary>What is the difference between implementation and api?</summary>
                         <p>Both make a dependency available to compile and run your own module.
-                    <code>api</code> additionally exposes it transitively to anything that
-                    depends on your module — equivalent to how Maven dependencies normally work.
-                    <code>implementation</code> hides it from consumers entirely. Default to
-                    <code>implementation</code>; it produces faster builds because changes to a
-                    hidden dependency don't force recompilation of downstream consumers.</p>
+                    <code>api</code> additionally puts it on the compile classpath of anything that
+                    depends on your module — equivalent to how Maven compile-scope dependencies
+                    work — and needs the <code>java-library</code> plugin.
+                    <code>implementation</code> keeps it off consumers' compile classpath; it
+                    still reaches their runtime classpath, because your code needs it to run.
+                    Default to <code>implementation</code>; it produces faster builds because
+                    changes to a hidden dependency don't force recompilation of downstream
+                    consumers.</p>
                     </details>
 
                     <details class="qa">
@@ -415,29 +460,30 @@ gradlew.bat build    <span class="comment"># Windows</span></code></pre>
 
                     <details class="qa">
                         <summary>How does Gradle's incremental build model differ fundamentally from Maven's lifecycle?</summary>
-                        <p>Maven's lifecycle always executes every phase up to the one requested — there
-                    is no built-in mechanism to skip a phase whose inputs haven't changed.
-                    Gradle models the build as a DAG (directed acyclic graph) of tasks with
-                    declared inputs and outputs; before executing a task, Gradle hashes its
-                    inputs and compares against the last successful execution, marking it
-                    <code>UP-TO-DATE</code> and skipping it entirely if nothing changed. Combined
-                    with the build cache (which can be shared across machines/CI), this means a
-                    large multi-module project can see dramatic speedups on incremental changes —
-                    Maven re-validates and recompiles modules it doesn't need to, while Gradle
-                    genuinely skips them.</p>
+                        <p>Maven's lifecycle always executes every phase up to the one requested; some
+                    plugins avoid work inside a phase (the compiler plugin skips compilation when
+                    no source is stale), but Surefire re-runs the tests, and caching outputs
+                    across builds needs the separate Maven Build Cache extension. Gradle models
+                    the build as a DAG (directed acyclic graph) of tasks with declared inputs
+                    and outputs; before executing a task, Gradle hashes its inputs and compares
+                    against the last successful execution, marking it <code>UP-TO-DATE</code>
+                    and skipping it entirely if nothing changed. With the build cache, outputs
+                    can even come from another machine or a CI run (<code>FROM-CACHE</code>).
+                    In a large multi-project build that is the difference between rebuilding
+                    the modules a change touches and rebuilding all of them.</p>
                     </details>
 
                     <details class="qa">
                         <summary>When would api leak cause a real production build problem?</summary>
-                        <p>If module B (a library) declares <code>implementation("commons:io:1.0")</code>
-                    but a method in B's own public API returns a type from
-                    <code>commons:io</code>, any consumer calling that method needs
-                    <code>commons:io</code> on its own compile classpath — but
-                    <code>implementation</code> hides it. The consumer's build fails with a
-                    "cannot find symbol" error referencing a type they never explicitly
-                    depended on. The fix is changing B's declaration to <code>api</code> for that
-                    specific dependency, making the leak explicit and intentional rather than an
-                    accidental compile failure downstream.</p>
+                        <p>If <code>ordering</code> declares <code>implementation(project(":catalog"))</code>
+                    but a public method of <code>ordering</code> returns a <code>Product</code>
+                    from <code>catalog</code>, any consumer calling that method needs
+                    <code>catalog</code> on its own compile classpath — but
+                    <code>implementation</code> keeps it off. The consumer's build fails with a
+                    "cannot access Product" or "cannot find symbol" error about a type it never
+                    depended on directly. The fix is declaring that one dependency as
+                    <code>api</code> (with the <code>java-library</code> plugin), which makes the
+                    exposure explicit instead of an accidental compile failure downstream.</p>
                     </details>
 
                     <details class="qa">
@@ -460,6 +506,12 @@ gradlew.bat build    <span class="comment"># Windows</span></code></pre>
                     </a>
                     <a href="scopes.html" class="related-link">
                         <span class="related-icon">🎯</span>Dependency Scopes
+                    </a>
+                    <a href="versions.html" class="related-link">
+                        <span class="related-icon">🔢</span>Version Management
+                    </a>
+                    <a href="lifecycle.html" class="related-link">
+                        <span class="related-icon">🔄</span>Maven Lifecycle Phases
                     </a>
                     <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>The Shop Project</a>
                 </div>

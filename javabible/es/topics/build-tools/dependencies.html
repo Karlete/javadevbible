@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión de dependencias y conflictos en Maven - JavaDev Bible</title>
+    <meta name="description" content="Cómo resuelve Maven dependencias transitivas y conflictos de versión, y cómo controlarlo con versiones directas, dependencyManagement, BOMs y exclusiones.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/dependencies.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/dependencies.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/dependencies.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/dependencies.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Gestión de dependencias y conflictos en Maven">
+    <meta property="og:description" content="Cómo resuelve Maven dependencias transitivas y conflictos de versión, y cómo controlarlo con versiones directas, dependencyManagement, BOMs y exclusiones.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/dependencies.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=75283dc1">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Gestión de dependencias",
+              "name": "Gestión de dependencias y conflictos en Maven",
+              "description": "Cómo resuelve Maven dependencias transitivas y conflictos de versión, y cómo controlarlo con versiones directas, dependencyManagement, BOMs y exclusiones.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/dependencies.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Herramientas de build",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Herramientas de build",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#build-tools"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Gestión de dependencias",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/dependencies.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#build-tools">Herramientas de build</a> / Gestión de dependencias
+            </nav>
+            <h1>Gestión de dependencias</h1>
+            <p class="topic-subtitle">Cómo resuelve Maven las dependencias transitivas, y qué hacer cuando las resuelve mal</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Maven 3 · Spring Boot 4.2 — <time datetime="2026-12-15">diciembre de 2026</time></p>
+            <a href="../../index.html#build-tools" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT ARE TRANSITIVE DEPENDENCIES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué son las dependencias transitivas?</h2>
+                <p>Cuando declaras una dependencia de la librería A, y A depende a su vez de la librería B, Maven resuelve y descarga B automáticamente: nunca declaras B tú. Esto es la <strong>resolución de dependencias transitivas</strong>, y es lo que hace que una sola declaración de <code>spring-boot-starter-webmvc</code> traiga decenas de JARs reales.</p>
+
+                <p>El problema que crea: en cualquier proyecto real, varias librerías dependen de forma transitiva de versiones distintas del mismo artefacto. Dos librerías diferentes pueden querer cada una una versión distinta de <code>httpclient5</code>. Maven tiene que elegir exactamente una; esta página trata de entender <em>cómo</em> elige, y de cómo tomar el control cuando elige mal. Para la sintaxis básica de las dependencias y los scopes, consulta <a href="scopes.html">Scopes de dependencias</a>; para la estructura completa del POM, consulta <a href="pom.html">Estructura del POM.xml</a>.</p>
+
+                <p>Los ejemplos salen de la <a href="../../project.html">tienda</a>, una aplicación Spring Boot 4 que además habla con dos servicios externos a través de sus librerías cliente: <code>parcelexpress-client</code> para las tarifas de envío y <code>ledgerline-tax-client</code> para el IVA. Las dos son inventadas para esta página; el conflicto que provocan, no.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">pom.xml</span></figcaption>
+                    <pre><code><span class="comment">&lt;!-- Every library of the web stack declared by hand, each with a version you
+     picked. Nothing guarantees spring-webmvc 7.1 works with this Tomcat or
+     this Jackson: you own the compatibility matrix now. --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-webmvc&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;7.1.0&lt;/<span class="keyword">version</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.apache.tomcat.embed&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;tomcat-embed-core&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;11.0.14&lt;/<span class="keyword">version</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;tools.jackson.core&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;jackson-databind&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;3.0.2&lt;/<span class="keyword">version</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+<span class="comment">&lt;!-- ...and a dozen more: spring-web, spring-context, micrometer, logging --&gt;</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">pom.xml</span></figcaption>
+                    <pre><code><span class="comment">&lt;!-- One declaration. The starter depends on everything above, and the
+     spring-boot-dependencies BOM (inherited from the parent) supplies
+     versions that were tested together. --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-webmvc&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+
+<span class="comment">&lt;!-- Run mvn dependency:tree to see the dozens of JARs it resolves to.
+     Spring Boot 4 renamed spring-boot-starter-web to -webmvc; the old
+     name still works but is deprecated. --&gt;</span></code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — HOW MAVEN RESOLVES CONFLICTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cómo resuelve Maven los conflictos de versión</h2>
+                <p>Cuando el grafo de dependencias contiene dos versiones distintas del mismo artefacto, Maven aplica <strong>"gana la definición más cercana"</strong>, no "gana la versión más nueva", algo que sorprende a casi todo el mundo la primera vez que se lo encuentra.</p>
+
+                <pre><code><span class="comment">/*
+ *  shop
+ *  ├── ledgerline-tax-client:2.3.0 ──▶ httpclient5:5.4.1   (depth 2)
+ *  └── parcelexpress-client:1.8.0  ──▶ httpclient5:5.1.3   (depth 2)
+ *
+ *  Same depth → first declared in YOUR pom.xml's &lt;dependencies&gt; wins.
+ *  If ledgerline-tax-client is declared first, 5.4.1 wins —
+ *  NOT because it's newer, but because of declaration order.
+ *  Swap the two declarations and the shop silently runs on 5.1.3.
+ *
+ *  Different depths:
+ *  shop
+ *  ├── httpclient5:5.4.1                                       (depth 1 — DIRECT)
+ *  └── parcelexpress-client:1.8.0  ──▶ httpclient5:5.1.3       (depth 2)
+ *
+ *  Depth 1 (direct dependency) ALWAYS wins over depth 2+, regardless
+ *  of version. This is the most reliable way to force a version:
+ *  declare it directly in your own pom.xml.
+ */</span></code></pre>
+
+                <pre><code><span class="comment"># See exactly what won and what got overridden ("omitted for conflict")</span>
+mvn dependency:tree -Dverbose
+
+<span class="comment"># Output excerpt:
+# [INFO] +- com.ledgerline:ledgerline-tax-client:jar:2.3.0:compile
+# [INFO] |  \- org.apache.httpcomponents.client5:httpclient5:jar:5.4.1:compile
+# [INFO] \- com.parcelexpress:parcelexpress-client:jar:1.8.0:compile
+# [INFO]    \- (org.apache.httpcomponents.client5:httpclient5:jar:5.1.3:compile - omitted for conflict with 5.4.1)</span></code></pre>
+
+                <h3>Tres formas de tomar el control, por orden de preferencia</h3>
+                <pre><code><span class="comment">// 1. ✅ BEST: declare the version directly — depth 1 always wins</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.apache.httpcomponents.client5&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;httpclient5&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;5.4.1&lt;/<span class="keyword">version</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+
+<span class="comment">// 2. ✅ BEST AT SCALE: pin it project-wide via dependencyManagement —
+// no need to also add it as a direct dependency, applies to ALL modules</span>
+&lt;<span class="keyword">dependencyManagement</span>&gt;
+    &lt;<span class="keyword">dependencies</span>&gt;
+        &lt;<span class="keyword">dependency</span>&gt;
+            &lt;<span class="keyword">groupId</span>&gt;org.apache.httpcomponents.client5&lt;/<span class="keyword">groupId</span>&gt;
+            &lt;<span class="keyword">artifactId</span>&gt;httpclient5&lt;/<span class="keyword">artifactId</span>&gt;
+            &lt;<span class="keyword">version</span>&gt;5.4.1&lt;/<span class="keyword">version</span>&gt;
+        &lt;/<span class="keyword">dependency</span>&gt;
+    &lt;/<span class="keyword">dependencies</span>&gt;
+&lt;/<span class="keyword">dependencyManagement</span>&gt;
+
+<span class="comment">// 3. Last resort: exclude it from the offending parent and declare separately —
+// more maintenance burden (you must remember to re-declare it)</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;com.parcelexpress&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;parcelexpress-client&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">exclusions</span>&gt;
+        &lt;<span class="keyword">exclusion</span>&gt;
+            &lt;<span class="keyword">groupId</span>&gt;org.apache.httpcomponents.client5&lt;/<span class="keyword">groupId</span>&gt;
+            &lt;<span class="keyword">artifactId</span>&gt;httpclient5&lt;/<span class="keyword">artifactId</span>&gt;
+        &lt;/<span class="keyword">exclusion</span>&gt;
+    &lt;/<span class="keyword">exclusions</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Un conflicto resuelto en silencio no es un conflicto resuelto</div>
+                    <p>Maven siempre elige <em>una</em> versión y el build termina bien: por sí solo nunca falla el build por una diferencia de versiones. Eso significa que un cambio de API incompatible a nivel binario entre 5.1.3 y 5.4.1 puede compilar sin problemas y explotar en ejecución con <code>NoSuchMethodError</code>, lejos de donde nació el conflicto. Trata cualquier entrada inesperada en <code>dependency:tree -Dverbose</code> como algo que hay que comprobar activamente, no ignorarlo porque el build salió en verde. Para que los conflictos sí hagan fallar el build, añade la regla <code>dependencyConvergence</code> del plugin Maven Enforcer: cada discrepancia tendrá que resolverse de forma explícita, normalmente en <code>dependencyManagement</code>.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — BOM IMPORTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Importar un BOM</h2>
+                <p>Un <strong>Bill of Materials</strong> (BOM) es un artefacto con packaging <code>pom</code> que solo contiene <code>dependencyManagement</code>: un conjunto coordinado de versiones fijadas que publica un proyecto para que sus usuarios nunca tengan que adivinar qué versiones funcionan juntas.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml</span></figcaption>
+                    <pre><code>&lt;<span class="keyword">dependencyManagement</span>&gt;
+    &lt;<span class="keyword">dependencies</span>&gt;
+        &lt;<span class="keyword">dependency</span>&gt;
+            &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+            &lt;<span class="keyword">artifactId</span>&gt;spring-boot-dependencies&lt;/<span class="keyword">artifactId</span>&gt;
+            &lt;<span class="keyword">version</span>&gt;4.2.0&lt;/<span class="keyword">version</span>&gt;
+            &lt;<span class="keyword">type</span>&gt;pom&lt;/<span class="keyword">type</span>&gt;
+            &lt;<span class="keyword">scope</span>&gt;import&lt;/<span class="keyword">scope</span>&gt;  <span class="comment">&lt;!-- merges its dependencyManagement into yours --&gt;</span>
+        &lt;/<span class="keyword">dependency</span>&gt;
+    &lt;/<span class="keyword">dependencies</span>&gt;
+&lt;/<span class="keyword">dependencyManagement</span>&gt;
+
+<span class="comment">// Now declare without a version — the BOM supplies it</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-data-jpa&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                </figure>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">spring-boot-starter-parent frente a importar el BOM directamente</div>
+                    <p>Cuando heredas de <code>spring-boot-starter-parent</code>, obtienes el BOM de Spring Boot <em>y</em> la configuración por defecto de los plugins <em>y</em> el filtrado de recursos, pero un proyecto solo puede tener UN <code>&lt;parent&gt;</code>. Si tu proyecto ya tiene su propio parent (un POM padre común de la empresa, por ejemplo), no puedes heredar también de Spring Boot. La solución: importa <code>spring-boot-dependencies</code> como BOM en lugar de heredar de <code>spring-boot-starter-parent</code>; así obtienes la gestión de versiones sin renunciar a tu propio parent.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — EXCLUDING DEPENDENCIES (PRACTICAL CASE)
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Una exclusión práctica: cambiar el servidor embebido</h2>
+                <p>La exclusión clásica del mundo real no sirve para arreglar un conflicto, sino para sustituir una implementación que llega de forma transitiva por una alternativa.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml</span></figcaption>
+                    <pre><code><span class="comment">// Spring Boot's web MVC starter pulls in embedded Tomcat by default —
+// exclude it to run on Jetty instead. (Undertow is no longer an option:
+// Spring Boot 4 dropped it because it does not support Servlet 6.1.)</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-webmvc&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">exclusions</span>&gt;
+        &lt;<span class="keyword">exclusion</span>&gt;
+            &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+            &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-tomcat&lt;/<span class="keyword">artifactId</span>&gt;
+        &lt;/<span class="keyword">exclusion</span>&gt;
+    &lt;/<span class="keyword">exclusions</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-jetty&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — VERSION RANGES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Rangos de versiones, y por qué no deberías usarlos</h2>
+                <pre><code><span class="comment">// Maven supports mathematical version ranges</span>
+&lt;<span class="keyword">version</span>&gt;[1.0,2.0)&lt;/<span class="keyword">version</span>&gt;   <span class="comment">&lt;!-- &gt;=1.0, &lt;2.0 --&gt;</span>
+&lt;<span class="keyword">version</span>&gt;[1.5,)&lt;/<span class="keyword">version</span>&gt;     <span class="comment">&lt;!-- &gt;=1.5, no upper bound --&gt;</span>
+&lt;<span class="keyword">version</span>&gt;(,2.0]&lt;/<span class="keyword">version</span>&gt;     <span class="comment">&lt;!-- &lt;=2.0 --&gt;</span></code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Evita los rangos de versiones en los builds de producción</div>
+                    <p>Un rango significa que la versión exacta resuelta puede cambiar entre builds sin que cambie nada en tu <code>pom.xml</code>: el build deja de ser reproducible. El mismo commit puede producir binarios distintos según el momento en que se compile. Fija versiones exactas (con propiedades o un BOM) y actualiza de forma deliberada con <code>mvn versions:display-dependency-updates</code> en lugar de dejar que el rango se desplace en silencio. Un rango dentro de una librería de la que dependes tiene el mismo efecto en tu build; fija ese artefacto en <code>dependencyManagement</code> para recuperar la decisión.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — DIAGNOSTIC COMMANDS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Referencia de comandos de diagnóstico</h2>
+                <pre><code><span class="comment"># Full dependency tree with conflict resolution shown</span>
+mvn dependency:tree -Dverbose
+
+<span class="comment"># Filter to one artifact — find where it's coming from</span>
+mvn dependency:tree -Dincludes=org.apache.httpcomponents.client5
+
+<span class="comment"># Declared-but-unused, or used-but-undeclared dependencies
+# (the latter is a real risk: it compiles because of a transitive dependency
+# that could disappear if an unrelated library changes)</span>
+mvn dependency:analyze
+
+<span class="comment"># Pull down sources/javadoc jars for IDE navigation</span>
+mvn dependency:sources
+mvn dependency:resolve -Dclassifier=javadoc
+
+<span class="comment"># Check for newer available versions across all dependencies</span>
+mvn versions:display-dependency-updates</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Deja que un BOM (el parent de Spring Boot o <code>spring-boot-dependencies</code>) decida las versiones, y escribe una versión solo para lo que no gestiona.</li>
+                        <li>Arregla un conflicto una sola vez en <code>dependencyManagement</code> en lugar de con exclusiones en cada camino.</li>
+                        <li>Lee <code>mvn dependency:tree -Dverbose</code> después de añadir o actualizar una dependencia.</li>
+                        <li>Declara cada librería que tu código importa directamente, aunque ya llegue de forma transitiva (<code>mvn dependency:analyze</code> te las lista).</li>
+                        <li>Añade la regla <code>dependencyConvergence</code> del Enforcer cuando una elección silenciosa de versión ya te haya hecho daño.</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No uses rangos de versiones.</li>
+                        <li>No sobrescribas una versión que gestiona el BOM de Spring Boot sin un motivo, como un parche de seguridad, y un comentario que lo diga.</li>
+                        <li>No excluyas una dependencia transitiva sin comprobar que nada la necesita en ejecución.</li>
+                        <li>No tomes un build en verde como prueba de que un conflicto es inofensivo.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+
+                    <details class="qa">
+                        <summary>¿Qué es una dependencia transitiva?</summary>
+                        <p>Una dependencia de una dependencia. Si tu proyecto depende de la librería A, y A depende de la librería B, B llega automáticamente como dependencia transitiva: nunca la declaras tú.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué hace el elemento exclusions?</summary>
+                        <p>Impide que una dependencia transitiva concreta llegue a través de una dependencia declarada. Usos habituales: quitar una versión conflictiva o vulnerable, o sustituir una implementación (excluir Tomcat para usar Jetty).</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué muestra <code>mvn dependency:tree</code> y cuándo recurres a él?</summary>
+                        <p>Imprime el grafo de dependencias resuelto: cada artefacto que acaba en el classpath y qué dependencia directa lo trajo. Recurres a él en cuanto aparece una clase que nunca declaraste, o una librería se ejecuta en una versión que no esperabas. <code>-Dincludes=org.slf4j</code> filtra la salida a un grupo, y <code>-Dverbose</code> lista además las versiones que perdieron un conflicto, que es como ves que dos caminos pedían versiones distintas del mismo jar.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+
+                    <details class="qa">
+                        <summary>Explica "gana la definición más cercana" y por qué puede elegir en silencio la versión equivocada.</summary>
+                        <p>Maven resuelve los conflictos de versión por profundidad en el árbol de dependencias: gana la declaración menos profunda, sea cual sea la versión más nueva o más correcta. Una dependencia directa (profundidad 1) siempre gana a una transitiva (profundidad 2 o más). A igual profundidad, decide el orden de declaración en el POM. Esto significa que añadir una dependencia sin relación que declara una versión antigua de una librería compartida, antes en tu POM, puede bajar de versión en silencio algo de lo que dependes, sin ningún aviso, porque Maven siempre resuelve <em>alguna</em> versión y el build termina bien sea cual sea la compatibilidad binaria.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué preferir dependencyManagement a una exclusión más redeclaración para arreglar conflictos?</summary>
+                        <p><code>dependencyManagement</code> aplica la versión fijada a todo el proyecto (o a todo un reactor multimódulo si se declara en el parent), automáticamente, para cada dependencia actual y futura que traiga ese artefacto de forma transitiva, sin exclusiones en ninguna parte. La exclusión más redeclaración solo arregla la dependencia en la que la aplicaste; si más adelante una segunda librería sin relación trae la misma versión conflictiva, tendrías que repetir la exclusión también ahí. No escala y es fácil de olvidar.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué hace realmente importar un BOM, y qué gana cuando dos BOMs gestionan el mismo artefacto?</summary>
+                        <p>Una dependencia con <code>&lt;type&gt;pom&lt;/type&gt;</code> y <code>&lt;scope&gt;import&lt;/scope&gt;</code> dentro de <code>&lt;dependencyManagement&gt;</code> copia las versiones gestionadas del BOM en tu propio <code>dependencyManagement</code>. No añade ninguna dependencia al classpath; solo decide la versión de los artefactos que declaras sin ella. Las versiones que gestionas tú en el mismo POM tienen prioridad sobre las importadas, y entre dos BOMs importados gana el que se declara primero. Ese orden importa en la práctica: importar el BOM de Testcontainers después del de Spring Boot significa que se usa la versión de Testcontainers que gestiona Boot, no la que querías fijar.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="maven.html" class="related-link"> <span class="related-icon">📜</span>¿Qué es Maven? </a> <a href="pom.html" class="related-link"> <span class="related-icon">📄</span>Estructura del POM.xml </a> <a href="scopes.html" class="related-link"> <span class="related-icon">🎯</span>Scopes de dependencias </a> <a href="versions.html" class="related-link"> <span class="related-icon">🔢</span>Gestión de versiones </a> <a href="gradle.html" class="related-link"> <span class="related-icon">🐘</span>Fundamentos de Gradle </a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=74d42b67"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+

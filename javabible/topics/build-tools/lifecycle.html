@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Maven Build Lifecycle: Phases &amp; Goals - JavaDev Bible</title>
-    <meta name="description" content="The 23 phases of the default lifecycle, and how plugin goals bind to them">
+    <meta name="description" content="The phases of Maven's default, clean and site lifecycles, how plugin goals bind to them, and how to add or skip work without breaking the build.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/lifecycle.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/lifecycle.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/build-tools/lifecycle.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/build-tools/lifecycle.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Maven Build Lifecycle: Phases &amp; Goals">
-    <meta property="og:description" content="The 23 phases of the default lifecycle, and how plugin goals bind to them">
+    <meta property="og:description" content="The phases of Maven's default, clean and site lifecycles, how plugin goals bind to them, and how to add or skip work without breaking the build.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/build-tools/lifecycle.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Maven Lifecycle Phases",
               "name": "Maven Build Lifecycle: Phases & Goals",
-              "description": "The 23 phases of the default lifecycle, and how plugin goals bind to them",
+              "description": "The phases of Maven's default, clean and site lifecycles, how plugin goals bind to them, and how to add or skip work without breaking the build.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/build-tools/lifecycle.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Maven Lifecycle Phases</h1>
             <p class="topic-subtitle">The 23 phases of the default lifecycle, and how plugin goals bind to them</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Maven 3 — <time datetime="2026-12-15">December 2026</time></p>
             <a href="../../index.html#build-tools" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -112,7 +116,7 @@
                     <em>tools</em> to do each step. The lifecycle gives every project the same
                     named checkpoints; plugins decide what actually runs at each one. This is why
                     <code>mvn test</code> means the same conceptual thing whether your project
-                    uses JUnit 4, JUnit 5, or TestNG — the phase is universal, the tool behind it
+                    uses JUnit 6, JUnit 4 or TestNG — the phase is universal, the tool behind it
                     isn't.</p>
 
                 <figure class="code-file is-before">
@@ -161,7 +165,7 @@ compile                   <span class="comment"># ★ compile src/main/java → 
 <span class="comment">test-compile             </span> <span class="comment"># compile src/test/java</span>
 <span class="comment">process-test-classes     </span> <span class="comment"># post-process compiled test classes</span>
 test                       <span class="comment"># ★ run unit tests (Surefire)</span>
-<span class="comment">prepare-package          </span> <span class="comment"># pre-packaging hook (e.g. Spring Boot repackage groundwork)</span>
+<span class="comment">prepare-package          </span> <span class="comment"># last chance to change what goes into the package</span>
 package                   <span class="comment"># ★ bundle into jar/war in target/</span>
 <span class="comment">pre-integration-test     </span> <span class="comment"># set up environment for integration tests (start containers, etc.)</span>
 <span class="comment">integration-test         </span> <span class="comment"># run integration tests (Failsafe)</span>
@@ -172,17 +176,21 @@ deploy                    <span class="comment"># ★ upload artifact to a remot
 
                 <p><strong>★ marks the phases you'll actually type as commands daily</strong> —
                     everything else is invoked implicitly because it runs before whichever ★
-                    phase you called.</p>
+                    phase you called. Maven 4, still in release candidates in December 2026,
+                    keeps these phases and adds <code>before:</code> and <code>after:</code> hooks
+                    for each of them.</p>
 
                 <div class="info-box tip">
                     <div class="info-box-title">Why so many "invisible" phases exist</div>
                     <p>Phases like <code>generate-sources</code> or
                         <code>process-test-classes</code> are rarely named directly — they exist
                         so plugins have a guaranteed, well-defined slot to hook into without
-                        clashing with each other. Code generators (Lombok's annotation
-                        processing, Protobuf compilation, OpenAPI client generation) bind to
-                        <code>generate-sources</code> specifically so their output is ready
-                        before the real <code>compile</code> phase runs.</p>
+                        clashing with each other. Plugins that write Java source files (Protobuf,
+                        OpenAPI Generator, jOOQ) bind to <code>generate-sources</code> and register
+                        their output folder as a source root, so the <code>compile</code> phase
+                        finds it. Annotation processors such as Lombok and MapStruct are a
+                        different mechanism: they run inside <code>compiler:compile</code> itself
+                        and need no phase of their own.</p>
                 </div>
             </section>
 
@@ -248,7 +256,7 @@ deploy                  &rarr; deploy<span class="operator">:</span>deploy
 <span class="comment">// Run a goal directly, bypassing the lifecycle entirely (no preceding phases)
 // — useful for one-off checks, not for a real build</span>
 mvn checkstyle:check
-mvn compiler:compile      <span class="comment">// compiles WITHOUT running validate/initialize first</span></code></pre>
+mvn compiler:compile      <span class="comment">// compiles WITHOUT generate-sources or process-resources running first</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">Phase invocation vs goal invocation</div>
@@ -279,6 +287,31 @@ mvn package -Dspotbugs.skip=true
     &lt;<span class="keyword">artifactId</span>&gt;maven-surefire-plugin&lt;/<span class="keyword">artifactId</span>&gt;
     &lt;<span class="keyword">configuration</span>&gt;&lt;<span class="keyword">skip</span>&gt;true&lt;/<span class="keyword">skip</span>&gt;&lt;/<span class="keyword">configuration</span>&gt;
 &lt;/<span class="keyword">plugin</span>&gt;</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Run a phase (<code>mvn verify</code>) for real builds, so everything before it runs in order.</li>
+                        <li>Use <code>mvn verify</code> in CI: it runs the integration tests and checks without installing anything.</li>
+                        <li>Bind cheap checks (formatting, enforcer rules) to an early phase so a build fails in seconds.</li>
+                        <li>Bind source generators to <code>generate-sources</code> and declare annotation processors in the compiler plugin.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't make <code>mvn clean install</code> the default command when <code>mvn verify</code> is enough; <code>install</code> only matters when another local build needs the artifact.</li>
+                        <li>Don't commit <code>&lt;skip&gt;true&lt;/skip&gt;</code> for a test or quality plugin to silence it.</li>
+                        <li>Don't invoke goals directly (<code>mvn compiler:compile</code>) as a build: the phases they depend on do not run.</li>
+                        <li>Don't bind a plugin to a phase later than the work that needs its output.</li>
+                    </ul>
+                </div>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -320,14 +353,16 @@ mvn package -Dspotbugs.skip=true
                     <div class="info-box-title">🔥 Senior level</div>
 
                     <details class="qa">
-                        <summary>Why do code generators (Lombok, Protobuf, OpenAPI generators) typically bind to generate-sources rather than some other phase?</summary>
-                        <p><code>generate-sources</code> runs before <code>compile</code> but after
-                    <code>initialize</code> — it's specifically designed as the phase where
-                    source code that doesn't exist yet gets created, guaranteeing it's on disk
-                    and ready before the compiler runs. Binding a generator any later (e.g. to
-                    <code>process-sources</code> or beyond) risks generated classes not being
-                    visible to the compiler in time; binding earlier risks build state not being
-                    initialised yet.</p>
+                        <summary>Why do source generators such as Protobuf or OpenAPI Generator bind to generate-sources, and why does Lombok not?</summary>
+                        <p><code>generate-sources</code> is the slot the lifecycle reserves for creating
+                    source files that do not exist yet. A generator bound there writes its files
+                    and adds the folder as a source root before <code>process-sources</code>
+                    (where other plugins may expect to see every source) and long before
+                    <code>compile</code>. Binding it to <code>compile</code> or later would be too
+                    late for the compiler to see the files. Lombok is not a separate generator: it is an
+                    annotation processor that <code>javac</code> runs during
+                    <code>compiler:compile</code>, declared in the compiler plugin's
+                    <code>annotationProcessorPaths</code>, so it needs no phase at all.</p>
                     </details>
 
                     <details class="qa">
@@ -366,6 +401,9 @@ mvn package -Dspotbugs.skip=true
                     </a>
                     <a href="dependencies.html" class="related-link">
                         <span class="related-icon">📦</span>Dependencies Management
+                    </a>
+                    <a href="gradle.html" class="related-link">
+                        <span class="related-icon">🐘</span>Gradle Basics
                     </a>
                     <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>The Shop Project</a>
                 </div>
