@@ -14,9 +14,12 @@
      index; on a topic page they go to the index with the box focused (and
      pre-filled with the selected text, if any). Topic pages also get a
      visible "Search" link next to "Back to Index".
+   - Back-to-top button, shown once the reader is two screens down: on a
+     phone the TOC is far above and a long page takes many swipes to climb
+     (restored 2026-12-15).
 
-   Removed on 2026-11-23 because no page used them: collapsible sections,
-   the back-to-top button, and a global sharePage() that fell back to alert().
+   Removed on 2026-11-23 because no page used them: collapsible sections
+   and a global sharePage() that fell back to alert().
    ========================================================================== */
 
 (function () {
@@ -135,7 +138,54 @@
         initializeLanguageSwitch();
         initializeCopyButtons();
         initializeInterviewAnswers();
+        initializeBackToTop();
     });
+
+    // ── Back to top ─────────────────────────────────────────────────────────
+    // Visibility is a data attribute so CSS owns the look; scroll work is
+    // batched into one requestAnimationFrame per frame.
+    function initializeBackToTop() {
+        if (!document.querySelector('.topic-content, .hero-section')) return;
+
+        const label = ES ? 'Volver arriba' : 'Back to top';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'back-to-top';
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        const icon = document.createElement('span');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = '↑';
+        button.appendChild(icon);
+
+        button.addEventListener('click', function () {
+            const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+            // Keyboard and screen-reader users land at the page title, not on a
+            // button that has just disappeared.
+            const title = document.querySelector('h1');
+            if (title) {
+                title.setAttribute('tabindex', '-1');
+                title.focus({ preventScroll: true });
+            }
+        });
+
+        let pending = false;
+        function update() {
+            pending = false;
+            const show = String(window.scrollY > window.innerHeight * 2);
+            if (button.dataset.visible !== show) button.dataset.visible = show;
+        }
+        window.addEventListener('scroll', function () {
+            if (!pending) {
+                pending = true;
+                window.requestAnimationFrame(update);
+            }
+        }, { passive: true });
+
+        document.body.appendChild(button);
+        update();
+    }
 
     // ── Interview answers (<details class="qa">) ────────────────────────────
 
