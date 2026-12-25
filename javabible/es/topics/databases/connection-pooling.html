@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Connection pooling de bases de datos con HikariCP - JavaDev Bible</title>
+    <meta name="description" content="Por qué toda aplicación Java en producción usa un pool de conexiones, cómo dimensionarlo bien y cómo diagnosticar los fallos más comunes en producción">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/connection-pooling.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/connection-pooling.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/connection-pooling.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/connection-pooling.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Connection pooling de bases de datos con HikariCP">
+    <meta property="og:description" content="Por qué toda aplicación Java en producción usa un pool de conexiones, cómo dimensionarlo bien y cómo diagnosticar los fallos más comunes en producción">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/databases/connection-pooling.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Connection pooling",
+              "name": "Connection pooling de bases de datos con HikariCP",
+              "description": "Por qué toda aplicación Java en producción usa un pool de conexiones, cómo dimensionarlo bien y cómo diagnosticar los fallos más comunes en producción",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/databases/connection-pooling.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Bases de datos y persistencia",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Bases de datos y persistencia",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#databases"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Connection pooling",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/databases/connection-pooling.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / Connection pooling
+            </nav>
+            <h1>Connection pooling</h1>
+            <p class="topic-subtitle">Por qué toda aplicación Java en producción usa un pool de conexiones, cómo dimensionarlo bien y cómo diagnosticar los fallos más comunes en producción</p>
+            <p class="reviewed-stamp">Comprobado con HikariCP 7.1 · Spring Boot 4.2 · PostgreSQL 19 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#databases" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS IT AND WHY IT EXISTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es un pool de conexiones y qué problema resuelve?</h2>
+                <p>Abrir una conexión física a una base de datos es caro. La secuencia es: resolución DNS, handshake TCP de tres pasos, negociación TLS (en producción, siempre), autenticación en la base de datos e inicialización de la sesión en el servidor. En una red local son 5–20ms. En una red cloud entre zonas de disponibilidad pueden ser 50–200ms. Para una API que responde en 10ms, gastar 100ms por petición en establecer la conexión es el coste dominante; la consulta en sí es la parte barata.</p>
+
+                <p>Un pool de conexiones lo resuelve <strong>manteniendo abierto un conjunto de conexiones físicas y reutilizándolas</strong>. Cuando tu código llama a <code>dataSource.getConnection()</code>, el pool te entrega una conexión ya abierta en menos de 1ms. Cuando llamas a <code>conn.close()</code>, la conexión no se destruye: vuelve al pool para el siguiente que la pida.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/OrderRepository.java — una conexión física nueva en cada llamada</span></figcaption>
+                    <pre><code><span class="keyword">public</span> <span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findById</span>(<span class="keyword">long</span> id) {
+    <span class="keyword">try</span> (<span class="class-name">Connection</span> conn = <span class="class-name">DriverManager</span>.getConnection(url, user, pass)) {
+        <span class="comment">// TCP + TLS + auth: 50-200ms BEFORE the query even starts</span>
+        <span class="comment">// Query execution: 1-5ms</span>
+        <span class="comment">// Total: 51-205ms, dominated by connection setup</span>
+    }
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/OrderRepository.java — toma prestada una conexión ya abierta</span></figcaption>
+                    <pre><code><span class="keyword">public</span> <span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findById</span>(<span class="keyword">long</span> id) {
+    <span class="keyword">try</span> (<span class="class-name">Connection</span> conn = dataSource.getConnection()) {
+        <span class="comment">// Pool borrow: &lt;1ms</span>
+        <span class="comment">// Query execution: 1-5ms</span>
+        <span class="comment">// Total: 2-6ms</span>
+    }
+    <span class="comment">// conn.close() returns it to the pool; no TCP teardown</span>
+}</code></pre>
+                </figure>
+
+                <p>El ciclo de vida del pool: lo que ocurre de verdad al arrancar y en cada petición:</p>
+                <table>
+                    <thead>
+                        <tr><th>Conexión</th><th>Al arrancar (<code>minimumIdle</code> creadas de antemano)</th><th>Bajo carga</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>C-01</td><td>libre</td><td><strong>ocupada</strong></td></tr>
+                        <tr><td>C-02</td><td>libre</td><td>libre</td></tr>
+                        <tr><td>C-03</td><td>libre</td><td><strong>ocupada</strong></td></tr>
+                        <tr><td>C-04</td><td>libre</td><td><strong>ocupada</strong></td></tr>
+                        <tr><td>C-05</td><td>libre</td><td>libre</td></tr>
+                    </tbody>
+                </table>
+                <p><code>dataSource.getConnection()</code> entrega una conexión libre que ya está abierta: sin handshake TCP ni autenticación. <code>conn.close()</code> <strong>no</strong> cierra el socket: el pool intercepta la llamada y vuelve a marcar la conexión como libre. Por eso olvidar <code>close()</code> es una fuga, no solo un descuido.</p>
+
+                <p>El pool tiene además una segunda ventaja menos evidente: limita el número total de conexiones concurrentes que tu aplicación puede abrir contra la base de datos. El <code>max_connections</code> por defecto de PostgreSQL es 100; el de MySQL, 151. Con un pool de 20, una aplicación Spring Boot con 500 hilos HTTP concurrentes sigue manteniendo solo 20 conexiones; los otros 480 hilos esperan a que quede una disponible. Sin pool, 500 peticiones concurrentes podrían abrir 500 conexiones y desbordar el límite de conexiones y la memoria del servidor de base de datos.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — HIKARICP: THE PRODUCTION DEFAULT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>HikariCP: la opción por defecto, y por qué</h2>
+                <p>HikariCP es el pool de conexiones por defecto de Spring Boot desde la versión 2.0 (2018). Supera de forma constante a las alternativas en los benchmarks, su código es pequeño y auditable, y la documentación de su autor sobre el tamaño del pool es la referencia más citada del sector. En 2026 no hay ninguna buena razón para elegir otro pool en un proyecto nuevo.</p>
+
+                <table>
+                    <tr><th>Pool</th><th>Situación en 2026</th><th>Cuándo te lo encontrarás</th></tr>
+                    <tr><td><strong>HikariCP</strong></td><td>Por defecto en Spring Boot, el mejor rendimiento</td><td>Todos los proyectos nuevos</td></tr>
+                    <tr><td>Apache DBCP2</td><td>Maduro, con mantenimiento activo</td><td>Proyectos legacy, o cuando ya usas el stack de Apache Commons</td></tr>
+                    <tr><td>c3p0</td><td>Antiguo; sigue publicando versiones, pero rara vez se elige en proyectos nuevos</td><td>Configuraciones XML de Hibernate legacy anteriores a 2015</td></tr>
+                    <tr><td>Tomcat JDBC Pool</td><td>Bueno, incluido con Tomcat</td><td>Despliegues con Tomcat embebido anteriores al cambio de Spring Boot a HikariCP</td></tr>
+                </table>
+
+                <h3>Dependencia</h3>
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml (fragmento)</span></figcaption>
+                    <pre><code><span class="comment">&lt;!-- HikariCP is included transitively with any Spring Boot data starter --&gt;</span>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-data-jpa&lt;/artifactId&gt;
+&lt;/dependency&gt;
+
+<span class="comment">&lt;!-- Or for JDBC-only projects --&gt;</span>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-jdbc&lt;/artifactId&gt;
+&lt;/dependency&gt;
+<span class="comment">&lt;!-- Both bring in HikariCP automatically; no separate dependency needed --&gt;</span></code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — CONFIGURATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Configuración: todos los parámetros que importan</h2>
+
+                <h3>application.properties de Spring Boot</h3>
+                <figure class="code-file">
+                    <figcaption><span class="code-path">src/main/resources/application.properties</span></figcaption>
+                    <pre><code><span class="comment"># Essential — the three you must always set</span>
+spring.datasource.url=jdbc:postgresql://localhost:5432/shop
+spring.datasource.username=app
+<span class="comment"># never hardcode the password; use an env var or a secrets manager</span>
+spring.datasource.password=${DB_PASSWORD}
+
+<span class="comment"># HikariCP — the settings that actually matter in production</span>
+<span class="comment"># (comments on their own line: after a value they become part of it)</span>
+<span class="comment"># appears in logs and metrics; name it meaningfully</span>
+spring.datasource.hikari.pool-name=ShopPool
+<span class="comment"># see Sizing section — don't guess</span>
+spring.datasource.hikari.maximum-pool-size=20
+<span class="comment"># keep at least this many connections alive</span>
+spring.datasource.hikari.minimum-idle=10
+<span class="comment"># 5s: how long to wait for a connection from the pool</span>
+spring.datasource.hikari.connection-timeout=5000
+<span class="comment"># 29 min: shorter than any limit of the database or the network (see below)</span>
+spring.datasource.hikari.max-lifetime=1740000
+<span class="comment"># 2 min (the default since HikariCP 6.2.1): ping idle connections so nothing closes them</span>
+spring.datasource.hikari.keepalive-time=120000
+<span class="comment"># 5 min: remove idle connections above minimum-idle</span>
+spring.datasource.hikari.idle-timeout=300000
+
+<span class="comment"># Leak detection — enable in dev/staging, optional in prod</span>
+<span class="comment"># warn if a connection is held &gt;10s without being returned</span>
+spring.datasource.hikari.leak-detection-threshold=10000</code></pre>
+                </figure>
+
+                <h3>Qué hace realmente cada parámetro</h3>
+                <table>
+                    <tr><th>Parámetro</th><th>Qué controla</th><th>Recomendación en producción</th></tr>
+                    <tr><td><code>maximum-pool-size</code></td><td>Máximo total de conexiones abiertas (libres + activas)</td><td>Empieza en 10; súbelo solo ante una presión medida. Consulta la sección sobre el tamaño.</td></tr>
+                    <tr><td><code>minimum-idle</code></td><td>Mínimo de conexiones que se mantienen vivas cuando hay poco tráfico</td><td>Igual que <code>maximum-pool-size</code> para una latencia constante; menor en entornos con recursos limitados</td></tr>
+                    <tr><td><code>connection-timeout</code></td><td>Cuánto espera quien pide una conexión cuando el pool está lleno</td><td>5000ms (5s). No 30s: si el pool lleva 30 segundos lleno, algo ya está roto</td></tr>
+                    <tr><td><code>max-lifetime</code></td><td>Edad máxima de una conexión antes de retirarla y sustituirla</td><td>Menor que cualquier límite de tiempo de conexión de la base de datos o de la red; mira la advertencia más abajo</td></tr>
+                    <tr><td><code>keepalive-time</code></td><td>Frecuencia de una consulta ligera de keepalive en las conexiones libres</td><td>Menor que el timeout de inactividad más corto del camino (firewall, balanceador, base de datos). 120s es seguro en la mayoría de las nubes</td></tr>
+                    <tr><td><code>leak-detection-threshold</code></td><td>Escribe un warning en el log si una conexión se retiene más de este valor en milisegundos</td><td>Siempre activo en dev/staging. En producción añade un coste menor, pero detecta pronto las fugas reales</td></tr>
+                </table>
+
+                <div class="info-box important">
+                    <div class="info-box-title"><code>max-lifetime</code> debe ser menor que cualquier límite del camino, o las conexiones morirán dentro del pool</div>
+                    <p>Algo ajeno al pool puede cerrar una conexión. MySQL cierra las inactivas tras <code>wait_timeout</code> (8 horas por defecto). PostgreSQL no las cierra salvo que configures <code>idle_session_timeout</code>, pero los firewalls, las pasarelas NAT y los balanceadores suelen descartar las conexiones inactivas a los pocos minutos, sin avisar a ninguna de las partes. HikariCP comprueba una conexión antes de prestarla si lleva más de 500 ms sin usarse, y la descarta si está muerta, así que el síntoma habitual es un warning <code>Failed to validate connection</code> y una petición lenta. Si la conexión muere mientras se está usando, la consulta falla con <code>"Connection reset"</code> o <code>"An I/O error occurred while sending to the backend"</code>. Dos ajustes lo evitan: <code>keepalive-time</code> hace ping a las conexiones libres para que no venza ningún timeout de inactividad, y <code>max-lifetime</code> sustituye cada conexión antes de que alcance un límite de edad total. HikariCP recomienda un <code>max-lifetime</code> varios segundos menor que cualquiera de esos límites; su valor por defecto es de 30 minutos.</p>
+                </div>
+
+                <h3>Propiedades específicas del driver de MySQL</h3>
+                <pre><code><span class="comment"># These properties live on the MySQL JDBC driver, not HikariCP itself.
+# They're meaningful for MySQL; don't copy them to a PostgreSQL project.
+# PostgreSQL's driver handles statement caching internally.</span>
+
+spring.datasource.hikari.data-source-properties.cachePrepStmts=true
+spring.datasource.hikari.data-source-properties.prepStmtCacheSize=250
+spring.datasource.hikari.data-source-properties.prepStmtCacheSqlLimit=2048
+spring.datasource.hikari.data-source-properties.useServerPrepStmts=true
+spring.datasource.hikari.data-source-properties.rewriteBatchedStatements=true</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — POOL SIZING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El tamaño del pool: la realidad contraria a la intuición</h2>
+                <p>El error más común con los pools de conexiones es hacerlos demasiado grandes. La intuición, "más conexiones, más throughput", es errónea. Un servidor de base de datos tiene un número fijo de núcleos y discos. Añadir más conexiones de las que la CPU y el subsistema de E/S pueden atender a la vez provoca cambios de contexto y presión de memoria en la base de datos, lo que <em>reduce</em> el throughput.</p>
+
+                <h3>La fórmula de HikariCP</h3>
+                <pre><code><span class="comment">// Starting point published by the PostgreSQL project and quoted in HikariCP's documentation:</span>
+<span class="comment">// connections = (core_count × 2) + effective_spindle_count</span>
+<span class="comment">//</span>
+<span class="comment">// core_count is that of the DATABASE server, without hyper-threading.</span>
+<span class="comment">// The spindle count dates from hard disks; with SSDs, treat the result as a first guess to measure.</span>
+<span class="comment">//</span>
+<span class="comment">// For a 4-core database server: (4 × 2) + 1 = 9 → round to 10</span>
+<span class="comment">// For an 8-core database server: (8 × 2) + 1 = 17 → round to 20</span>
+<span class="comment">//</span>
+<span class="comment">// Why so few?</span>
+<span class="comment">// The database server is what processes your queries.</span>
+<span class="comment">// If it has 8 cores, it can run about 8 queries at the same instant.</span>
+<span class="comment">// A pool of 100 connections competing for 8 cores means 92 are waiting —</span>
+<span class="comment">// they add scheduling overhead and memory usage without adding throughput.</span></code></pre>
+
+                <h3>Dimensionar para tu carga real</h3>
+                <pre><code><span class="comment">// Little's Law: connections_needed = request_rate × avg_query_time
+//
+// Example:
+//   500 requests/second
+//   Average time a connection is held: 8ms (includes query + result mapping)
+//   connections_needed = 500 × 0.008 = 4
+//
+// Add 2-3× buffer for spikes: pool size = 10-12
+//
+// This is dramatically smaller than most developers expect.
+// A well-tuned application handles thousands of requests/second with 10-20 connections.</span>
+
+<span class="comment">// Common scenarios with reasonable starting points</span>
+
+<span class="comment">// Scenario A: typical REST API, fast queries (&lt;10ms), 4-core database server</span>
+spring.datasource.hikari.maximum-pool-size=10
+spring.datasource.hikari.minimum-idle=5
+
+<span class="comment">// Scenario B: report-heavy API, queries 50-500ms, 8-core database server</span>
+spring.datasource.hikari.maximum-pool-size=20
+spring.datasource.hikari.minimum-idle=10
+
+<span class="comment">// Scenario C: batch processing, long-running queries, low concurrency</span>
+<span class="comment">// (a longer connection-timeout: a batch can afford to wait)</span>
+spring.datasource.hikari.maximum-pool-size=5
+spring.datasource.hikari.minimum-idle=2
+spring.datasource.hikari.connection-timeout=60000</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Los hilos virtuales (Java 21+) cambian el cálculo del tamaño</div>
+                    <p>Tradicionalmente, el tamaño del pool está ligado al número de hilos de plataforma, porque cada hilo de plataforma bloqueado retiene una conexión a la base de datos mientras espera la E/S. Con hilos virtuales (<code>spring.threads.virtual.enabled=true</code> en Spring Boot 3.2+), los hilos de plataforma se liberan durante la E/S bloqueante de JDBC, pero la conexión JDBC en sí sigue retenida. La consecuencia: puedes tener un millón de hilos virtuales pidiendo datos, pero el tamaño del pool sigue limitando cuántas consultas se ejecutan a la vez. Los hilos virtuales hacen que agotar los hilos de plataforma sea menos problemático, pero <em>no</em> eliminan el agotamiento del pool de conexiones. Más bien al contrario: como los hilos virtuales hacen trivial lanzar más llamadas concurrentes a la base de datos, un pool demasiado pequeño se convierte antes en el cuello de botella. Ajusta el tamaño del pool según la capacidad de la base de datos (la fórmula de arriba), no según el número de hilos.</p>
+                </div>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Ten en cuenta todas las instancias al dimensionar</div>
+                    <p>Si despliegas tres instancias de tu aplicación y cada una tiene un pool de 20, el servidor de base de datos ve 60 conexiones. El <code>max_connections</code> por defecto de PostgreSQL es 100: tres instancias de 40 lo agotarían. Conexiones totales a la base de datos = <code>pool_size × instance_count</code>. Conoce ese número y asegúrate de que cabe en los límites de la base de datos, con margen para conexiones de administración y crecimiento futuro.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — MONITORING AND DIAGNOSIS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Monitorización: qué vigilar y qué significan los números</h2>
+                <p>El agotamiento del pool es el incidente de producción relacionado con la base de datos más común que en realidad no es un problema de la base de datos. Entender qué métricas vigilar y qué indican te permite diagnosticar la causa raíz en lugar de limitarte a aumentar el tamaño del pool (lo que a menudo enmascara el problema real en vez de arreglarlo).</p>
+
+                <h3>Métricas de Spring Boot Actuator</h3>
+                <figure class="code-file">
+                    <figcaption><span class="code-path">src/main/resources/application.properties</span></figcaption>
+                    <pre><code><span class="comment"># Expose the metrics endpoints</span>
+management.endpoints.web.exposure.include=health,metrics
+management.endpoint.health.show-details=when-authorized</code></pre>
+                </figure>
+
+                <pre><code><span class="comment"># The three HikariCP metrics that matter:</span>
+
+GET /actuator/metrics/hikaricp.connections.active
+<span class="comment"># How many connections are currently in use by application code.
+# Normal: varies with load. Alarming: consistently at maximum-pool-size.</span>
+
+GET /actuator/metrics/hikaricp.connections.pending
+<span class="comment"># How many threads are waiting for a connection from an exhausted pool.
+# Normal: 0. Any sustained non-zero value means your pool is too small
+# OR you have a connection leak OR you have slow queries holding connections.</span>
+
+GET /actuator/metrics/hikaricp.connections.acquire
+<span class="comment"># Time spent waiting to acquire a connection.
+# Normal: &lt;1ms. Degrading: 10-50ms. Critical: &gt;100ms or timeouts.</span></code></pre>
+
+                <h3>Leer la salida del log de HikariCP</h3>
+                <pre><code><span class="comment"># Enable at INFO for pool lifecycle events; DEBUG for per-connection events</span>
+logging.level.com.zaxxer.hikari=INFO
+
+<span class="comment"># Periodic pool stats (logged every 30s by default at DEBUG):</span>
+<span class="comment"># ShopPool - Pool stats (total=20, active=3, idle=17, waiting=0)</span>
+<span class="comment">#                                   ↑ max size  ↑ in use  ↑ ready  ↑ should be 0</span>
+
+<span class="comment"># What to alarm on:</span>
+<span class="comment"># waiting > 0  → threads blocked waiting for a connection</span>
+<span class="comment"># active = total for sustained periods → pool fully saturated</span>
+<span class="comment"># active = 0 but application is slow → not a pool problem; look at query performance</span></code></pre>
+
+                <h3>Diagnosticar los tres fallos más comunes</h3>
+                <pre><code><span class="comment">// FAILURE 1: "Connection is not available, request timed out after 5000ms"
+// (java.sql.SQLTransientConnectionException)
+//
+// This means the pool was exhausted for 5+ seconds. Root causes in order of frequency:
+//
+// A) Connection leak — code obtained a connection and never returned it.
+//    Fix: enable leak detection. The next leak will log a stack trace showing where.</span>
+spring.datasource.hikari.leak-detection-threshold=5000
+<span class="comment">//    logs a stack trace if a connection is held for more than 5s</span>
+<span class="comment">//
+// B) Slow queries holding connections for too long.
+//    Fix: find and optimize the slow queries with EXPLAIN ANALYZE.
+//    Check: logging.level.org.hibernate.SQL=DEBUG + format_sql=true
+//
+// C) Pool genuinely too small for the load.
+//    Fix: increase maximum-pool-size — but only after ruling out A and B.
+//    Increasing pool size with a leak just makes the leak slower to manifest.</span></code></pre>
+
+                <pre><code><span class="comment">// FAILURE 2: "Failed to validate connection", "Connection reset" or
+// "An I/O error occurred while sending to the backend"
+//
+// Something outside the pool closed the connection: a firewall or load balancer that drops
+// idle connections, a database restart, or a timeout configured in the database.
+//
+// Fix: a keepalive shorter than the shortest idle timeout on the path,
+//      and a max-lifetime shorter than any limit on the connection's total age.
+//      Here: 28 min for a 30 min limit, and a ping every minute.</span>
+spring.datasource.hikari.max-lifetime=1680000
+spring.datasource.hikari.keepalive-time=60000</code></pre>
+
+                <pre><code><span class="comment">// FAILURE 3: "FATAL: sorry, too many clients already" (PostgreSQL)
+// or "ERROR 1040 (HY000): Too many connections" (MySQL)
+//
+// The total connections from all application instances exceed the database limit.
+// Fix: reduce pool size per instance or increase max_connections on the database.
+//
+// On PostgreSQL, check current connections:</span>
+<span class="keyword">SELECT</span> count(*), state <span class="keyword">FROM</span> pg_stat_activity <span class="keyword">GROUP BY</span> state;
+<span class="comment">-- active: currently executing a query
+-- idle: connected but waiting (your pool's idle connections)
+-- idle in transaction: connected with an open transaction — investigate these</span></code></pre>
+
+                <h3>Inspeccionar el pool desde el código (cuando no hay Actuator)</h3>
+                <pre><code><span class="annotation">@Component</span>
+<span class="keyword">public class</span> <span class="class-name">PoolHealthChecker</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">HikariDataSource</span> dataSource;
+
+    <span class="keyword">public</span> <span class="class-name">PoolHealthChecker</span>(<span class="class-name">DataSource</span> dataSource) <span class="keyword">throws</span> <span class="class-name">SQLException</span> {
+        <span class="keyword">this</span>.dataSource = dataSource.unwrap(<span class="class-name">HikariDataSource</span>.<span class="keyword">class</span>);   <span class="comment">// works even if the DataSource is wrapped</span>
+    }
+
+    <span class="keyword">public</span> <span class="class-name">PoolStats</span> <span class="function">stats</span>() {
+        <span class="class-name">HikariPoolMXBean</span> pool = dataSource.getHikariPoolMXBean();
+        <span class="keyword">return new</span> <span class="class-name">PoolStats</span>(
+            pool.getTotalConnections(),
+            pool.getActiveConnections(),
+            pool.getIdleConnections(),
+            pool.getThreadsAwaitingConnection()
+        );
+    }
+}
+
+<span class="keyword">public record</span> <span class="class-name">PoolStats</span>(<span class="keyword">int</span> total, <span class="keyword">int</span> active, <span class="keyword">int</span> idle, <span class="keyword">int</span> waiting) {
+    <span class="keyword">public boolean</span> <span class="function">isExhausted</span>() { <span class="keyword">return</span> waiting > <span class="number">0</span>; }
+    <span class="keyword">public double</span> <span class="function">utilizationRate</span>() { <span class="keyword">return</span> total == <span class="number">0</span> ? <span class="number">0</span> : (<span class="keyword">double</span>) active / total; }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — MULTIPLE DATASOURCES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Varios DataSources: primaria y réplica de lectura</h2>
+                <p>Un patrón habitual en producción es dirigir las consultas de solo lectura a una réplica y las escrituras a la base de datos primaria. Esto requiere dos pools separados. La autoconfiguración de Spring Boot solo gestiona un DataSource; si hay varios, los configuras a mano.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">src/main/resources/application.properties</span></figcaption>
+                    <pre><code><span class="comment"># Two datasources: writes go to the primary, reports to a read replica</span>
+<span class="comment"># Primary (read-write)</span>
+<span class="comment"># (jdbc-url, not url: the names are HikariCP's own properties)</span>
+app.datasource.primary.jdbc-url=jdbc:postgresql://primary-db:5432/shop
+app.datasource.primary.username=app_rw
+app.datasource.primary.password=${DB_PRIMARY_PASSWORD}
+app.datasource.primary.maximum-pool-size=20
+app.datasource.primary.pool-name=PrimaryPool
+
+<span class="comment"># Read replica: read-only, and with a larger pool because it handles more reads</span>
+app.datasource.replica.jdbc-url=jdbc:postgresql://replica-db:5432/shop
+app.datasource.replica.username=app_ro
+app.datasource.replica.password=${DB_REPLICA_PASSWORD}
+app.datasource.replica.maximum-pool-size=30
+app.datasource.replica.read-only=true
+app.datasource.replica.pool-name=ReplicaPool</code></pre>
+                </figure>
+
+                <pre><code><span class="annotation">@Configuration</span>
+<span class="keyword">public class</span> <span class="class-name">DataSourceConfig</span> {
+
+    <span class="comment">// The empty constructor matters: Spring binds the properties afterwards, and the pool</span>
+    <span class="comment">// starts with the first getConnection(). new HikariDataSource(config) starts the pool</span>
+    <span class="comment">// at once and seals its configuration, so the binding would fail.</span>
+    <span class="annotation">@Bean</span>
+    <span class="annotation">@Primary</span>
+    <span class="annotation">@ConfigurationProperties</span>(<span class="string">"app.datasource.primary"</span>)
+    <span class="keyword">public</span> <span class="class-name">HikariDataSource</span> primaryDataSource() {
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">HikariDataSource</span>();
+    }
+
+    <span class="annotation">@Bean</span>
+    <span class="annotation">@ConfigurationProperties</span>(<span class="string">"app.datasource.replica"</span>)
+    <span class="keyword">public</span> <span class="class-name">HikariDataSource</span> replicaDataSource() {
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">HikariDataSource</span>();
+    }
+}</code></pre>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">catalog/ProductReportRepository.java</span></figcaption>
+                    <pre><code><span class="comment">// Using the replica explicitly in a read-only repository</span>
+<span class="annotation">@Repository</span>
+<span class="keyword">public class</span> <span class="class-name">ProductReportRepository</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">JdbcTemplate</span> replicaJdbc;
+
+    <span class="keyword">public</span> <span class="function">ProductReportRepository</span>(<span class="annotation">@Qualifier</span>(<span class="string">"replicaDataSource"</span>) <span class="class-name">DataSource</span> replica) {
+        <span class="keyword">this</span>.replicaJdbc = <span class="keyword">new</span> <span class="class-name">JdbcTemplate</span>(replica);
+    }
+
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">ProductSalesReport</span>&gt; <span class="function">topSellersByRevenue</span>(<span class="keyword">int</span> limit) {
+        <span class="keyword">return</span> replicaJdbc.query(<span class="string">"""
+            SELECT p.sku, p.name, SUM(oi.quantity * oi.unit_price) AS revenue
+            FROM products p
+            JOIN order_items oi ON oi.product_id = p.id
+            JOIN orders o ON o.id = oi.order_id AND o.status = 'PAID'
+            GROUP BY p.id, p.sku, p.name
+            ORDER BY revenue DESC
+            LIMIT ?
+            """</span>, <span class="keyword">this</span>::mapRow, limit);
+    }
+}</code></pre>
+                </figure>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El retraso de replicación es un problema real al dirigir lecturas a una réplica</div>
+                    <p>Una réplica de lectura es asíncrona. Una escritura recién confirmada en la primaria puede tardar entre milisegundos y segundos en verse en la réplica, según la carga y la red. Si un usuario escribe datos y necesita leerlos de inmediato, dirigir esa lectura a una réplica puede devolver datos obsoletos. Los patrones habituales son: leer siempre tus propias escrituras de la primaria durante una breve ventana de tiempo tras escribir; o usar una sesión fija (sticky) que dirija las peticiones del usuario a la primaria durante un periodo configurable después de cualquier escritura. Nunca des por hecho que los datos de la réplica son coherentes de inmediato con los de la primaria.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Pon <code>max-lifetime</code> por debajo de cualquier límite de conexión de la base de datos o de la red, y <code>keepalive-time</code> por debajo de sus timeouts de inactividad</li>
+                        <li>Pon <code>connection-timeout</code> en 5 segundos, no en 30: si el pool lleva 30 segundos agotado, ya tienes un incidente; fallar rápido permite a quien llama reintentar o devolver antes un error</li>
+                        <li>Activa <code>leak-detection-threshold</code> en todos los entornos que no sean producción; bastan 10 segundos para detectar la mayoría de las fugas durante el desarrollo</li>
+                        <li>Pon nombre a tu pool con <code>pool-name</code>: todas las líneas de log y las métricas lo incluyen, lo que facilita buscarlo cuando tienes varios DataSources</li>
+                        <li>Calcula <code>pool_size × instance_count</code> y comprueba que cabe en el <code>max_connections</code> de la base de datos antes de desplegar</li>
+                        <li>Usa las métricas de Actuator para vigilar <code>hikaricp.connections.pending</code>: cualquier valor distinto de cero bajo carga sostenida es la primera señal de un problema de capacidad o de una fuga</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No pongas <code>maximum-pool-size</code> en 100 o más por defecto: casi siempre empeora el rendimiento en lugar de mejorarlo, y puede agotar el límite de conexiones de la base de datos</li>
+                        <li>No aumentes el tamaño del pool como primera respuesta a un timeout: antes diagnostica si la causa es una fuga, una consulta lenta o una saturación real</li>
+                        <li>No retengas una conexión abierta mientras haces trabajo ajeno a la base de datos: ni llamadas HTTP, ni E/S de ficheros, ni sleep() dentro de un bloque try que tenga una conexión</li>
+                        <li>No copies las propiedades <code>cachePrepStmts</code> y <code>prepStmtCacheSize</code> de MySQL a una configuración de PostgreSQL: son del driver de MySQL, y otros drivers las ignoran en silencio o emiten warnings</li>
+                        <li>No des por hecho que los hilos virtuales eliminan la necesidad de dimensionar el pool: reducen el agotamiento de hilos de plataforma, pero el pool de conexiones sigue siendo el límite estricto de concurrencia en la base de datos</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué es un pool de conexiones y por qué es necesario?</summary>
+                        <p>Un pool de conexiones mantiene un conjunto de conexiones ya abiertas a la base de datos que el código de la aplicación toma prestadas y devuelve. Sin él, cada llamada a la base de datos abriría una conexión TCP física nueva, una operación de 50–200ms que domina el tiempo total de la petición cuando las consultas son rápidas. El pool también limita el número total de conexiones, lo que evita que la aplicación desborde la capacidad del servidor de base de datos bajo carga.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué ocurre cuando se llama a <code>conn.close()</code> en una conexión de un pool?</summary>
+                        <p>No se cierra nada físicamente. La conexión vuelve al pool y queda marcada como disponible para el siguiente. La implementación de <code>close()</code> del pool restablece el estado de la conexión (hace rollback de las transacciones abiertas y restaura el auto-commit) y la deja disponible de nuevo. La conexión TCP real solo se cierra cuando el pool la retira por <code>max-lifetime</code> o por un error.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué controla <code>maximum-pool-size</code>?</summary>
+                        <p>El número total de conexiones físicas a la base de datos que el pool mantiene en un momento dado, tanto activas (en uso) como libres (en espera). Si todas están activas y una petición nueva intenta tomar una, espera hasta <code>connection-timeout</code> milisegundos a que quede alguna disponible antes de lanzar una excepción.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Tu aplicación lanza <code>HikariPool-1 - Connection is not available, request timed out after 5000ms</code> con carga moderada. Subir <code>maximum-pool-size</code> de 10 a 50 lo arregla. Seis semanas después vuelve el mismo error. ¿Qué está pasando probablemente y cuál es la forma correcta de diagnosticarlo?</summary>
+                        <p>La causa raíz probable es una fuga de conexiones: código que toma una conexión y nunca la devuelve, ya sea por un bug en la gestión de excepciones o porque un camino del código que debería usar try-with-resources no lo hace. Aumentar el tamaño del pool retrasó el agotamiento, pero no arregló la fuga; con tiempo y tráfico suficientes, el nuevo pool más grande también se agotará. Lo correcto es poner <code>leak-detection-threshold</code> en un valor bajo (5000ms) y buscar en los logs warnings con un stack trace que señale dónde se obtuvo la conexión que nunca se devolvió. Una vez arreglada la fuga, el tamaño del pool puede volver a un valor calibrado por la carga real, no por la rapidez con que la fuga lo agota.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Las primeras peticiones del día son lentas y el log muestra warnings <code>Failed to validate connection</code> de HikariCP. Las siguientes van bien. ¿Cuál es la causa más probable y cómo se arregla?</summary>
+                        <p>Algo cerró durante la noche las conexiones inactivas: a menudo un firewall, una pasarela NAT o un balanceador, a veces la propia base de datos. HikariCP comprueba cualquier conexión que lleve más de 500 ms sin usarse antes de prestarla, así que rara vez entrega una muerta, pero las primeras peticiones pagan las comprobaciones fallidas y la apertura de conexiones nuevas. Si la red descarta paquetes en silencio, cada comprobación puede tardar hasta que venza su timeout. La solución es poner <code>keepalive-time</code> por debajo del timeout de inactividad más corto del camino, para que las conexiones libres reciban un ping y nunca caduquen, y <code>max-lifetime</code> por debajo de cualquier límite de edad total de una conexión.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Activas los hilos virtuales con <code>spring.threads.virtual.enabled=true</code>. Un compañero sostiene que ahora puedes subir <code>maximum-pool-size</code> a 500 porque los hilos virtuales abaratan la E/S bloqueante. ¿Es correcto?</summary>
+                        <p>No. Los hilos virtuales resuelven el agotamiento de hilos de plataforma: un hilo virtual bloqueado en E/S de JDBC cede su hilo portador, que puede ejecutar otros hilos virtuales. Pero la conexión JDBC en sí sigue retenida durante toda la consulta. Con <code>maximum-pool-size=500</code> le estarías pidiendo al servidor de base de datos que gestione 500 consultas concurrentes, cada una con su conexión: es un problema de recursos de la base de datos, no de hilos. Un servidor de base de datos con 8 núcleos puede procesar a la vez unas 8-16 consultas; 500 conexiones compitiendo por esos núcleos añaden coste de planificación y presión de memoria, lo que reduce el throughput. El tamaño correcto del pool lo determina la capacidad de la base de datos (núcleos × 2 + número de discos, ajustado a la carga), no cuántos hilos virtuales puede crear la JVM.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="jdbc.html" class="related-link"><span class="related-icon">🔌</span>JDBC</a> <a href="../../../topics/jakarta-ee/jpa.html" class="related-link"><span class="related-icon">🗃️</span>JPA (Java Persistence API)</a> <a href="transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../advanced/multithreading.html" class="related-link"><span class="related-icon">🧵</span>Multithreading y concurrencia</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

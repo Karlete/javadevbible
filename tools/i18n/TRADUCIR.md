@@ -92,6 +92,18 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | filter chain | cadena de filtros |
 | reverse proxy | proxy inverso |
 | deprecated for removal | obsoleto y pendiente de eliminación |
+| connection pool / pool sizing | pool de conexiones / tamaño del pool |
+| connection leak | fuga de conexiones |
+| read replica | réplica de lectura |
+| dirty / non-repeatable / phantom read | lectura sucia / no repetible / fantasma |
+| lost update | actualización perdida |
+| isolation level | nivel de aislamiento |
+| optimistic / pessimistic locking | locking optimista / pesimista |
+| object-relational impedance mismatch | desajuste de impedancia objeto-relacional |
+| window function | función de ventana |
+| keyset pagination | paginación por clave |
+| rollback, snapshot isolation, write skew, gap lock, CTE, fsync | igual (en inglés) |
+| raw JDBC | JDBC a pelo |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 

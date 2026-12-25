@@ -79,6 +79,7 @@
             </nav>
             <h1>Entity Relationships</h1>
             <p class="topic-subtitle">How JPA maps foreign keys to Java objects — the ownership rules, the cascade traps, and the N+1 problem that will hit you in production</p>
+            <p class="reviewed-stamp">Checked against Hibernate 7.4 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#databases" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -375,14 +376,16 @@
                         declared but not guaranteed. For the inverse side (the side
                         with <code>mappedBy</code>), Hibernate cannot use a proxy
                         because it needs to check whether a row even exists — which
-                        requires a query. Without bytecode enhancement (Hibernate's
-                        <code>hibernate-enhance-maven-plugin</code> with
-                        <code>enableLazyInitialization=true</code>), the
+                        requires a query. Without bytecode enhancement (Hibernate's <code>hibernate-maven-plugin</code>, called
+                    <code>hibernate-enhance-maven-plugin</code> before Hibernate 7), the
                         <code>@OneToOne</code> inverse side will always load eagerly
-                        regardless of the declared fetch type. If this relationship
-                        is performance-sensitive, use bytecode enhancement or switch
-                        to <code>@MapsId</code> (Pattern B), where Hibernate can proxy
-                        because the ID is always known.</p>
+                        regardless of the declared fetch type. This affects <code>Customer.shippingAddress</code> in Pattern B, but not in Pattern A,
+                    where <code>customers</code> holds the foreign key. If this
+                    relationship is performance-sensitive, use bytecode enhancement, or
+                    keep <code>@MapsId</code> and remove the inverse field: both rows
+                    share the ID, so
+                    <code>addressRepository.findById(customer.getId())</code> loads the
+                    address only when you need it.</p>
                 </div>
             </section>
 
@@ -556,9 +559,9 @@ spring.jpa.properties.hibernate.default_batch_fetch_size=20</code></pre>
                         <code>FetchType.EAGER</code> prevents N+1. It doesn't — it
                         makes N+1 happen at load time instead of at access time,
                         making it harder to notice and impossible to opt out of.
-                        Every <code>findAll()</code> and every
-                        <code>findById()</code> will join the eager association,
-                        even when the caller doesn't need it. Keep everything LAZY
+                        Every <code>findById()</code> joins the eager association, and every
+                    <code>findAll()</code>, which runs as JPQL, fires the extra queries
+                    right after loading the list, even when the caller doesn't need it. Keep everything LAZY
                         and use JOIN FETCH or EntityGraph for the specific queries
                         that need the association.</p>
                 </div>
@@ -590,19 +593,19 @@ spring.jpa.properties.hibernate.default_batch_fetch_size=20</code></pre>
                     <tr><td><code>ALL</code></td><td>Everything</td><td>Correct only for strictly dependent children (order items, line items, addresses)</td></tr>
                 </table>
 
-                <pre><code><span class="comment">// orphanRemoval = true: removing an item from the collection issues a DELETE
-// Without it: removing from the collection just sets the FK to NULL</span>
+                <pre><code><span class="comment">// orphanRemoval = true: removing an item from the collection issues a DELETE</span>
+<span class="comment">// Without it: nothing happens in the database, because items is the inverse side (mappedBy)</span>
 
 <span class="class-name">Order</span> order = orderRepo.findById(<span class="number">1L</span>).orElseThrow();
 order.getItems().remove(<span class="number">0</span>);   <span class="comment">// with orphanRemoval=true → DELETE FROM order_items WHERE id = ?</span>
-                              <span class="comment">// without orphanRemoval   → UPDATE order_items SET order_id = NULL WHERE id = ?</span>
-orderRepo.save(order);
+                              <span class="comment">// without orphanRemoval   → no SQL at all: the row stays in the table</span>
+<span class="comment">// no save() needed inside a transaction: the order is already managed</span>
 
 <span class="comment">// CASCADE REMOVE + orphanRemoval decision matrix:
 //
 // Order → OrderItem   YES: items cannot exist without the order
 // Customer → Order    NO:  orders are financial records, retain even if customer is deleted
-// Product → Category  NO:  category can exist independently; use FK constraint instead</span></code></pre>
+// OrderItem → Product NO:  the product exists independently of who buys it</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -657,8 +660,8 @@ orderRepo.save(order);
                         <summary>What is <code>orphanRemoval = true</code> and when should you use it?</summary>
                         <p><code>orphanRemoval = true</code> means that when a child entity
                     is removed from its parent's collection, JPA issues a DELETE for
-                    that child. Without it, removing from the collection only sets
-                    the foreign key to null. Use it when children are strictly
+                    that child. Without it, removing a child from a <code>mappedBy</code> collection does nothing in the
+                    database, because that is the inverse side. Use it when children are strictly
                     dependent on the parent and cannot exist independently — order
                     items that belong to an order are the canonical example. Don't
                     use it on relationships where the child has independent meaning,
@@ -710,13 +713,13 @@ orderRepo.save(order);
                     Hibernate can't distinguish "no associated entity" from "entity
                     exists but not yet loaded" without querying. The result: the
                     inverse side loads eagerly to determine existence, ignoring the
-                    <code>LAZY</code> declaration. Solutions: use bytecode
-                    enhancement via <code>hibernate-enhance-maven-plugin</code>
-                    with <code>enableLazyInitialization = true</code>, which
-                    instruments the proxy to handle nullable associations correctly;
-                    or restructure to use <code>@MapsId</code> (shared primary key),
-                    where Hibernate knows the FK equals the PK and can create a proxy
-                    unconditionally.</p>
+                    <code>LAZY</code> declaration. Solutions: use bytecode enhancement (<code>hibernate-maven-plugin</code>), which
+                    instruments the entity so the field itself loads on first access;
+                    make the relationship unidirectional, with <code>@MapsId</code> on
+                    the child and no inverse field, and load the child by the shared ID;
+                    or put the foreign key on the side you read from. Using
+                    <code>@MapsId</code> while keeping the inverse field does not help:
+                    that side still has to check whether the row exists.</p>
                     </details>
 
                     <details class="qa">

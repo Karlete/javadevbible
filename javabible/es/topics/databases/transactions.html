@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transacciones de base de datos: ACID y aislamiento - JavaDev Bible</title>
+    <meta name="description" content="Qué hace de verdad el motor de base de datos al hacer commit: anomalías de concurrencia, niveles de aislamiento, locks de fila, deadlocks y JDBC">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/transactions.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/transactions.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/transactions.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/transactions.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Transacciones de base de datos: ACID y aislamiento">
+    <meta property="og:description" content="Qué hace de verdad el motor de base de datos al hacer commit: anomalías de concurrencia, niveles de aislamiento, locks de fila, deadlocks y JDBC">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/databases/transactions.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Transacciones (ACID)",
+              "name": "Transacciones de base de datos: ACID y aislamiento",
+              "description": "Qué hace de verdad el motor de base de datos al hacer commit: anomalías de concurrencia, niveles de aislamiento, locks de fila, deadlocks y JDBC",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/databases/transactions.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Bases de datos y persistencia",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Bases de datos y persistencia",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#databases"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Transacciones (ACID)",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/databases/transactions.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / Transacciones (ACID)
+            </nav>
+            <h1>Transacciones (ACID)</h1>
+            <p class="topic-subtitle">Qué hace de verdad el motor de base de datos al hacer commit: anomalías de concurrencia, niveles de aislamiento, locks de fila, deadlocks y JDBC</p>
+            <p class="reviewed-stamp">Comprobado con PostgreSQL 19 · Java 25 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#databases" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS A TRANSACTION AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es una transacción de base de datos y por qué existe?</h2>
+                <p>Una <strong>transacción</strong> es una secuencia de sentencias SQL que el motor de base de datos trata como una única unidad de trabajo indivisible, delimitada por <code>BEGIN</code> y por <code>COMMIT</code> o <code>ROLLBACK</code>. Todas las abstracciones de más alto nivel que usas (el <code>UserTransaction</code> de JTA, el <code>@Transactional</code> de Spring, el <code>EntityTransaction</code> de JPA) son en última instancia un envoltorio de este mismo mecanismo: desactivar el autocommit en una conexión JDBC, ejecutar sentencias y llamar a <code>commit()</code> o <code>rollback()</code> sobre esa misma conexión. Esta página cubre lo que hace el propio motor para que esa garantía se cumpla: el mecanismo en el que delegan todos los frameworks de esta Bible.</p>
+
+                <pre><code><span class="comment">-- WITHOUT an explicit transaction (autocommit ON, the JDBC default):
+-- each statement commits independently the instant it runs.</span>
+INSERT INTO orders (customer_id, status, total) VALUES (501, <span class="string">'PENDING'</span>, 129.90);
+<span class="comment">-- ↑ committed immediately, order row now permanent</span>
+UPDATE stock_levels SET quantity = quantity - 2 WHERE product_id = 42;
+<span class="comment">-- ↑ if the connection drops or this statement fails, the order above
+--   already exists in the database with no stock ever decremented.
+--   Two customers can now buy the last 2 units of the same product.</span>
+
+<span class="comment">-- WITH an explicit transaction: both statements share one fate.</span>
+BEGIN;
+INSERT INTO orders (customer_id, status, total)
+    VALUES (501, <span class="string">'PENDING'</span>, 129.90)
+    RETURNING id;                                 <span class="comment">-- id = 8842</span>
+UPDATE stock_levels SET quantity = quantity - 2
+    WHERE product_id = 42 AND quantity >= 2;      <span class="comment">-- guards against overselling</span>
+<span class="comment">-- application checks affected-row count here:
+-- 0 rows updated → insufficient stock → ROLLBACK, reject the order
+-- 1 row updated  → proceed → COMMIT</span>
+COMMIT;</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — ACID AT THE ENGINE LEVEL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>ACID: qué hace de verdad el motor para cada garantía</h2>
+                <p>ACID se recita mucho más de lo que se entiende. Cada letra corresponde a un mecanismo distinto dentro del motor de almacenamiento, y saber qué mecanismo impone cada garantía es lo que te permite razonar sobre los fallos en lugar de limitarte a recitar definiciones.</p>
+
+                <table>
+                    <tr><th>Propiedad</th><th>Garantía</th><th>Mecanismo</th><th>Qué NO cubre</th></tr>
+                    <tr>
+                        <td><strong>Atomicidad</strong></td>
+                        <td>Se aplican todas las sentencias de la transacción, o ninguna</td>
+                        <td>InnoDB y Oracle mantienen un undo log y lo usan para revertir una transacción incompleta. PostgreSQL escribe en cambio versiones nuevas de las filas: las de una transacción que nunca hizo commit simplemente no son visibles jamás</td>
+                        <td>El fallo parcial entre transacciones <em>confirmadas por separado</em> en servicios distintos: para eso existe el patrón Saga</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Consistencia</strong></td>
+                        <td>Todas las restricciones (FK, unique, check) se cumplen antes y después</td>
+                        <td>El comprobador de restricciones del motor, que se evalúa al hacer commit (o por sentencia, según la restricción)</td>
+                        <td>La consistencia de la lógica de negocio: que "el total de este pedido coincide con sus líneas" es responsabilidad de tu aplicación, no del motor</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Aislamiento</strong></td>
+                        <td>Las transacciones concurrentes no corrompen la visión de los datos de las demás</td>
+                        <td>Locks de fila y/o instantáneas MVCC: el mecanismo y su fuerza dependen por completo del nivel de aislamiento (sección 3)</td>
+                        <td>Un aislamiento perfecto por defecto: el nivel por defecto de la mayoría de los motores (READ COMMITTED) sigue permitiendo lecturas no repetibles y fantasma</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Durabilidad</strong></td>
+                        <td>Una vez que <code>COMMIT</code> responde, los datos sobreviven a una caída</td>
+                        <td>Las entradas del WAL se llevan a disco con <code>fsync</code> antes de devolver al cliente la confirmación del commit; las páginas de datos pueden volcarse después, sin prisa</td>
+                        <td>Un fallo del hardware de almacenamiento, un ajuste incorrecto de <code>fsync</code>/<code>synchronous_commit</code> o una réplica que no se ha puesto al día: son cuestiones de operación, no la garantía por defecto del motor</td>
+                    </tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — CONCURRENCY ANOMALIES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Anomalías de concurrencia: de qué protege realmente el aislamiento</h2>
+                <p>Los niveles de aislamiento existen para evitar anomalías concretas y bien definidas que ocurren cuando dos transacciones se ejecutan a la vez sobre las mismas filas. No puedes razonar sobre qué nivel elegir sin precisar antes qué anomalía quieres evitar.</p>
+
+                <table>
+                    <tr><th>Anomalía</th><th>Qué ocurre</th><th>Ejemplo</th></tr>
+                    <tr>
+                        <td><strong>Lectura sucia</strong></td>
+                        <td>T1 lee una fila que T2 ha modificado sin hacer commit. T2 hace rollback: T1 ha actuado sobre datos que nunca existieron</td>
+                        <td>T2 pone <code>stock = 0</code> a mitad de la transacción; T1 lee 0 y bloquea la venta; T2 hace rollback y resulta que el stock siempre fue 40</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Lectura no repetible</strong></td>
+                        <td>T1 lee una fila dos veces en la misma transacción y obtiene dos valores distintos porque T2 confirmó un cambio entre medias</td>
+                        <td>T1 lee <code>product.price = 19.90</code>, hace alguna validación y lo vuelve a leer para el cobro final: ahora es <code>24.90</code> porque entre medias se confirmó un cambio de precio</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Lectura fantasma</strong></td>
+                        <td>T1 ejecuta dos veces la misma consulta por <em>rango</em> y obtiene un <em>conjunto de filas</em> distinto porque T2 insertó o borró una fila que coincide</td>
+                        <td>T1 cuenta <code>orders WHERE status = 'PENDING'</code> dos veces para un informe; T2 inserta un pedido pendiente nuevo entre ambos recuentos, y los totales no coinciden dentro de la misma transacción</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Actualización perdida</strong></td>
+                        <td>T1 y T2 leen la misma fila, ambas calculan un valor nuevo a partir de lo leído y la última que hace commit sobrescribe en silencio el cambio de la otra: no son solo datos obsoletos, desaparece una escritura real</td>
+                        <td>T1 y T2 leen <code>stock = 10</code>, cada una resta su cantidad y escribe por su cuenta: gana la escritura con el commit posterior, el descuento de stock de un cliente se borra por completo y se acaba vendiendo más de lo que hay</td>
+                    </tr>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">READ COMMITTED no evita la actualización perdida, y es la anomalía que causa los incidentes reales de sobreventa</div>
+                    <p>De las cuatro anomalías, la actualización perdida es la que los desarrolladores más a menudo creen resuelta por su nivel de aislamiento por defecto. No lo está, en la mayoría de los motores, salvo que la propia escritura se exprese como una operación atómica. La solución es una única sentencia <code>UPDATE ... SET quantity = quantity - ?</code> (la base de datos calcula el valor nuevo a partir de la fila actual bajo su propio lock, así que no hay una ventana separada de "leer y luego escribir"), o el locking explícito (sección 4), o la comprobación optimista de versión (sección 7); nunca un leer-modificar-escribir ingenuo desde el código de la aplicación.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — ISOLATION LEVELS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Niveles de aislamiento, y dónde se apartan del estándar los motores reales</h2>
+                <p>El estándar SQL define cuatro niveles de aislamiento según las anomalías que permiten. En la práctica, los motores reales los implementan con mecanismos distintos (locking frente a instantáneas MVCC), y algunos dan garantías <em>más fuertes</em> de lo que exige el estándar para un nivel dado. Conocer el comportamiento de tu motor concreto, no solo la tabla ANSI, es lo que separa razonar bien sobre concurrencia de copiar recetas sin entenderlas.</p>
+
+                <table>
+                    <tr><th>Nivel de aislamiento</th><th>Lectura sucia</th><th>Lectura no repetible</th><th>Lectura fantasma</th><th>Por defecto en</th></tr>
+                    <tr>
+                        <td><strong>READ UNCOMMITTED</strong></td>
+                        <td>Posible</td>
+                        <td>Posible</td>
+                        <td>Posible</td>
+                        <td>Casi nada en producción: leer datos que nunca se confirmaron rara vez es aceptable</td>
+                    </tr>
+                    <tr>
+                        <td><strong>READ COMMITTED</strong></td>
+                        <td>Evitada</td>
+                        <td>Posible</td>
+                        <td>Posible</td>
+                        <td>PostgreSQL, Oracle, SQL Server: buen equilibrio por defecto entre throughput y seguridad para OLTP</td>
+                    </tr>
+                    <tr>
+                        <td><strong>REPEATABLE READ</strong></td>
+                        <td>Evitada</td>
+                        <td>Evitada</td>
+                        <td>Posible según el estándar</td>
+                        <td>MySQL/InnoDB</td>
+                    </tr>
+                    <tr>
+                        <td><strong>SERIALIZABLE</strong></td>
+                        <td>Evitada</td>
+                        <td>Evitada</td>
+                        <td>Evitada</td>
+                        <td>Conciliación financiera, informes regulatorios: correcto, pero caro con contención</td>
+                    </tr>
+                </table>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Dos motores lo llaman "REPEATABLE READ" y los dos superan el estándar sin decirlo</div>
+                    <p><strong>El REPEATABLE READ de PostgreSQL es snapshot isolation:</strong> la transacción ve una instantánea coherente de la base de datos tomada en su primera sentencia. Como todas las lecturas del resto de la transacción salen de esa misma instantánea congelada, no pueden aparecer filas fantasma: Postgres evita en la práctica las lecturas fantasma en este nivel, aunque el estándar SQL solo lo exija en SERIALIZABLE. Lo que Postgres <em>no</em> evita aquí es el conflicto entre escrituras: si dos transacciones intentan actualizar la misma fila desde sus respectivas instantáneas, la segunda espera a la primera y, si esta hace commit, recibe un fallo de serialización (SQLState <code>40001</code>) y debe reintentar. También permite el write skew, en el que dos transacciones leen los mismos datos y actualizan filas distintas; eso solo lo evita SERIALIZABLE.</p>
+                    <p><strong>El REPEATABLE READ de MySQL/InnoDB</strong> también evita en la práctica la mayoría de las lecturas fantasma. Un <code>SELECT</code> normal lee de una instantánea, como en PostgreSQL. Las lecturas con lock (<code>SELECT ... FOR UPDATE</code>), <code>UPDATE</code> y <code>DELETE</code> usan otro mecanismo: <em>gap locking</em> y <em>next-key locks</em>, que bloquean los rangos entre entradas del índice y no solo las filas que coinciden, de modo que un <code>INSERT</code> concurrente que caería dentro de un rango bloqueado queda bloqueado sin más, en lugar de ser simplemente invisible. A diferencia de PostgreSQL, no detecta la actualización perdida: una lectura normal seguida de una escritura sobrescribe el otro cambio. Por esto mismo InnoDB tiene más deadlocks en REPEATABLE READ que en READ COMMITTED: los gap locks entran en conflicto mucho más a menudo que los locks de filas exactas.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — LOCKING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Locks de fila: compartidos, exclusivos y <code>SKIP LOCKED</code></h2>
+                <p>Un <strong>lock compartido</strong> (de lectura) permite que otras transacciones también lean la fila, pero bloquea a las que escriben. Un <strong>lock exclusivo</strong> (de escritura) bloquea cualquier otro lock sobre esa fila hasta que se libera con el commit o el rollback. En los motores con MVCC, como PostgreSQL, Oracle e InnoDB, un <code>SELECT</code> normal no toma ningún lock de fila ni queda bloqueado: lee la última versión confirmada. <code>SELECT ... FOR UPDATE</code> toma explícitamente un lock exclusivo sobre las filas seleccionadas mientras dure la transacción.</p>
+
+                <pre><code><span class="comment">-- Prevent a lost update on inventory by locking the row before reading it</span>
+BEGIN;
+SELECT quantity FROM stock_levels WHERE product_id = 42 FOR UPDATE;
+<span class="comment">-- any other transaction's SELECT ... FOR UPDATE on product 42 now blocks here</span>
+UPDATE stock_levels SET quantity = quantity - 2 WHERE product_id = 42;
+COMMIT;   <span class="comment">-- lock released</span></code></pre>
+
+                <h3>El patrón de producción: <code>FOR UPDATE SKIP LOCKED</code></h3>
+                <p>Una cola de trabajos ingenua en la que varios procesos consultan la misma tabla con <code>FOR UPDATE</code> pone a todos en serie sobre la fila que se bloquea primero: el segundo se queda esperando. <code>SKIP LOCKED</code> le dice al motor que se salte sin más las filas ya bloqueadas por otra transacción, así que los procesos concurrentes toman cada uno una fila distinta en lugar de hacer cola. Es el mecanismo real que hay detrás de la mayoría de las implementaciones caseras de outbox y colas de trabajos, antes de recurrir a un broker de mensajería dedicado.</p>
+
+                <pre><code><span class="comment">-- Worker pattern: N processes competing for pending outbox events,
+-- each one claiming a different batch instead of blocking on the same rows</span>
+BEGIN;
+SELECT id, payload FROM outbox_events
+    WHERE status = <span class="string">'PENDING'</span>
+    ORDER BY created_at
+    LIMIT 10
+    FOR UPDATE SKIP LOCKED;
+
+UPDATE outbox_events SET status = <span class="string">'PROCESSING'</span>
+    WHERE id = ANY(:claimed_ids);
+COMMIT;
+<span class="comment">-- a second worker running the exact same query concurrently gets the
+-- NEXT 10 unlocked rows, not a block waiting for the first worker's lock</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — DEADLOCKS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Deadlocks: cómo se forman y cómo los resuelve el motor</h2>
+                <p>Un deadlock ocurre cuando dos transacciones tienen cada una un lock que la otra necesita, y cada una espera a que la otra lo libere. Ninguna puede avanzar. No es un bug de la base de datos: es un riesgo inherente a cualquier sistema que bloquea recursos, y se puede evitar por completo en la capa de la aplicación.</p>
+
+                <pre><code><span class="comment">-- Transaction 1: transferring stock from product 42 to product 77
+-- Transaction 2: transferring stock from product 77 to product 42
+-- Running concurrently, in opposite lock order:
+
+-- T1                                            T2
+-- ──────────────────────────────────────────────────────────────────────────────────────────
+-- BEGIN;                                        BEGIN;
+-- UPDATE stock_levels SET quantity=quantity-5   UPDATE stock_levels SET quantity=quantity-3
+--   WHERE product_id = 42;  -- locks 42           WHERE product_id = 77;  -- locks 77
+--                                               (both locks acquired so far)
+-- UPDATE stock_levels SET quantity=quantity+5   UPDATE stock_levels SET quantity=quantity+3
+--   WHERE product_id = 77;  -- BLOCKS,            WHERE product_id = 42;  -- BLOCKS,
+--   waiting for T2 to release 77                  waiting for T1 to release 42
+--
+-- Neither can proceed → circular wait → DEADLOCK</span></code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">El motor rompe el deadlock por ti, pero tu código tiene que gestionarlo</div>
+                    <p>Todos los motores de base de datos de producción ejecutan un detector de deadlocks que comprueba periódicamente el grafo de esperas ("waits-for") entre los locks activos. Cuando encuentra un ciclo, elige una transacción como víctima (en InnoDB, la que ha modificado menos filas; en PostgreSQL, aquella cuyo <code>deadlock_timeout</code> vence primero y descubre el ciclo) y la aborta con un error de deadlock detectado (SQLState <code>40P01</code> en PostgreSQL, <code>40001</code> en MySQL y SQL Server), mientras deja avanzar a la otra. Tu aplicación <strong>debe</strong> capturar ese error concreto y reintentar la transacción abortada; tratarlo como un fallo genérico y rendirse pierde la operación.</p>
+                </div>
+
+                <p>La solución estructural, la que de verdad evita los deadlocks en lugar de gestionarlos a posteriori, es <strong>adquirir siempre los locks de varias filas en el mismo orden</strong> en todo el código (por ejemplo, siempre por clave primaria ascendente):</p>
+
+                <pre><code><span class="comment">// Sort by ID before locking — every caller now acquires locks in the same
+// order, so the circular wait above becomes structurally impossible</span>
+<span class="annotation">@Transactional</span>   <span class="comment">// both locks must be held until the same commit</span>
+<span class="keyword">public</span> <span class="keyword">void</span> transferStock(<span class="class-name">Long</span> fromProductId, <span class="class-name">Long</span> toProductId, <span class="keyword">int</span> quantity) {
+    <span class="class-name">Long</span> first  = <span class="class-name">Math</span>.min(fromProductId, toProductId);
+    <span class="class-name">Long</span> second = <span class="class-name">Math</span>.max(fromProductId, toProductId);
+
+    <span class="comment">// Lock in ascending ID order regardless of transfer direction</span>
+    em.find(<span class="class-name">StockLevel</span>.<span class="keyword">class</span>, first,  <span class="class-name">LockModeType</span>.PESSIMISTIC_WRITE);
+    em.find(<span class="class-name">StockLevel</span>.<span class="keyword">class</span>, second, <span class="class-name">LockModeType</span>.PESSIMISTIC_WRITE);
+
+    <span class="comment">// ... apply the actual stock movement using fromProductId / toProductId</span>
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — JDBC TRANSACTION CONTROL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Control de transacciones con JDBC a pelo: lo que envuelven todos los frameworks</h2>
+                <p>El autocommit es <code>true</code> por defecto en una <code>Connection</code> de JDBC: cada sentencia hace commit por su cuenta en cuanto se ejecuta. La atomicidad de varias sentencias exige desactivarlo explícitamente y hacer rollback ante cualquier fallo. HikariCP hace rollback del trabajo abierto y restaura el autocommit cuando la conexión vuelve al pool, pero no todos los pools lo hacen, así que el ejemplo lo restaura explícitamente.</p>
+
+                <pre><code><span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">Long</span> customerId, <span class="class-name">Long</span> productId, <span class="keyword">int</span> quantity, <span class="class-name">BigDecimal</span> total) <span class="keyword">throws</span> <span class="class-name">SQLException</span> {
+    <span class="keyword">try</span> (<span class="class-name">Connection</span> conn = dataSource.getConnection()) {
+        conn.setAutoCommit(<span class="keyword">false</span>);
+
+        <span class="keyword">try</span> {
+            <span class="class-name">Long</span> orderId;
+            <span class="keyword">try</span> (<span class="class-name">PreparedStatement</span> insertOrder = conn.prepareStatement(
+                    <span class="string">"INSERT INTO orders (customer_id, status, total) VALUES (?, 'PENDING', ?)"</span>,
+                    <span class="class-name">Statement</span>.RETURN_GENERATED_KEYS)) {
+                insertOrder.setLong(1, customerId);
+                insertOrder.setBigDecimal(2, total);
+                insertOrder.executeUpdate();
+
+                <span class="keyword">try</span> (<span class="class-name">ResultSet</span> keys = insertOrder.getGeneratedKeys()) {
+                    keys.next();
+                    orderId = keys.getLong(1);
+                }
+            }
+
+            <span class="comment">// Savepoint: if the stock decrement fails due to insufficient stock,
+            // roll back only this part and mark the order as cancelled —
+            // without undoing the order row that was just inserted above.</span>
+            <span class="class-name">Savepoint</span> beforeStockUpdate = conn.setSavepoint(<span class="string">"beforeStockUpdate"</span>);
+
+            <span class="keyword">try</span> (<span class="class-name">PreparedStatement</span> decrementStock = conn.prepareStatement(
+                    <span class="string">"UPDATE stock_levels SET quantity = quantity - ? WHERE product_id = ? AND quantity >= ?"</span>)) {
+                decrementStock.setInt(1, quantity);
+                decrementStock.setLong(2, productId);
+                decrementStock.setInt(3, quantity);
+
+                <span class="keyword">if</span> (decrementStock.executeUpdate() == <span class="number">0</span>) {
+                    conn.rollback(beforeStockUpdate);
+                    cancelOrder(conn, orderId, <span class="string">"INSUFFICIENT_STOCK"</span>);
+                } <span class="keyword">else</span> {
+                    conn.releaseSavepoint(beforeStockUpdate);
+                }
+            }
+
+            conn.commit();
+
+        } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> | <span class="class-name">RuntimeException</span> e) {
+            conn.rollback();   <span class="comment">// for ANY failure: setAutoCommit(true) below would COMMIT whatever is still open</span>
+            <span class="keyword">throw</span> e;
+        } finally {
+            conn.setAutoCommit(<span class="keyword">true</span>);   <span class="comment">// HikariCP also does it on close(); other pools may not</span>
+        }
+    }
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Reintentar un deadlock con JDBC a pelo</div>
+                    <p>Captura explícitamente el SQLState del deadlock y reintenta un número limitado de veces, en lugar de tratar todas las <code>SQLException</code> igual:</p>
+                    <pre><code><span class="keyword">int</span> attempts = <span class="number">0</span>;
+<span class="keyword">while</span> (<span class="keyword">true</span>) {
+    <span class="keyword">try</span> {
+        placeOrder(customerId, productId, quantity, total);
+        <span class="keyword">break</span>;
+    } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
+        <span class="comment">// 40P01: deadlock in PostgreSQL. 40001: serialization failure, and deadlock in MySQL</span>
+        <span class="keyword">boolean</span> retryable = <span class="class-name">Set</span>.of(<span class="string">"40P01"</span>, <span class="string">"40001"</span>).contains(e.getSQLState());
+        <span class="keyword">if</span> (retryable &amp;&amp; ++attempts &lt; <span class="number">3</span>) {
+            continue;   <span class="comment">// the whole transaction was rolled back — safe to retry</span>
+        }
+        <span class="keyword">throw new</span> <span class="class-name">RuntimeException</span>(<span class="string">"Order failed after retries"</span>, e);
+    }
+}</code></pre>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — OPTIMISTIC vs PESSIMISTIC LOCKING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Locking optimista frente a pesimista, en SQL</h2>
+                <p>Ambas estrategias resuelven la actualización perdida de la sección 2, pero en momentos opuestos: el locking pesimista impide que el conflicto llegue a ocurrir; el optimista deja que ocurra y lo detecta al escribir.</p>
+
+                <pre><code><span class="comment">-- PESSIMISTIC: acquire the lock up front (see Section 4) — nobody else
+-- can even read-for-update this row until this transaction ends.</span>
+SELECT quantity FROM stock_levels WHERE product_id = 42 FOR UPDATE;
+UPDATE stock_levels SET quantity = quantity - 2 WHERE product_id = 42;
+
+<span class="comment">-- OPTIMISTIC: no lock at all — read the current version, write only if
+-- the version hasn't changed since. If another transaction committed
+-- first, this UPDATE affects 0 rows and the application must detect it.</span>
+SELECT quantity, version FROM stock_levels WHERE product_id = 42;   <span class="comment">-- version = 7</span>
+UPDATE stock_levels
+    SET quantity = quantity - 2, version = version + 1
+    WHERE product_id = 42 AND version = 7;
+<span class="comment">-- affected rows == 0 → someone else updated first → application retries
+--   or surfaces a conflict to the caller (JPA does exactly this via @Version,
+--   throwing OptimisticLockException — see JPA & Hibernate)</span></code></pre>
+
+                <table>
+                    <tr><th>Aspecto</th><th>Optimista</th><th>Pesimista</th></tr>
+                    <tr><td><strong>Cuándo aflora el conflicto</strong></td><td>Al escribir (0 filas afectadas)</td><td>Nunca: la segunda transacción simplemente espera</td></tr>
+                    <tr><td><strong>Lock que se retiene</strong></td><td>Ninguno</td><td>Lock de fila mientras dure la transacción</td></tr>
+                    <tr><td><strong>Throughput con poca contención</strong></td><td>Excelente: sin bloqueos</td><td>Coste innecesario para conflictos poco frecuentes</td></tr>
+                    <tr><td><strong>Comportamiento con mucha contención</strong></td><td>Tormentas de reintentos: la mayoría de los que escriben pierde la carrera y debe reintentar</td><td>Se pone en serie limpiamente: los que escriben hacen cola en lugar de fallar</td></tr>
+                    <tr><td><strong>Riesgo de deadlock</strong></td><td>Ninguno: no hay locks con los que bloquearse</td><td>Presente; mira la sección 5</td></tr>
+                    <tr><td><strong>Dónde encaja</strong></td><td>Aplicaciones web, tablas muy leídas con pocos conflictos</td><td>Contadores con mucha contención (inventario de una venta flash), libros contables</td></tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Mantén las transacciones lo más cortas posible: empieza tarde y haz commit pronto. Ni llamadas HTTP, ni E/S de ficheros, ni esperar al usuario con una transacción abierta</li>
+                        <li>Expresa las operaciones de leer-modificar-escribir como una única sentencia atómica <code>UPDATE ... SET x = x - ?</code> siempre que puedas: cierra la ventana de la actualización perdida sin necesidad de un lock explícito</li>
+                        <li>Elige el nivel de aislamiento de forma deliberada, por transacción; no lo subas globalmente "por si acaso": ten claro qué anomalía evitas y por qué</li>
+                        <li>Usa <code>FOR UPDATE SKIP LOCKED</code> para colas o procesos que compiten por filas en lugar de un <code>FOR UPDATE</code> normal, que los pone en serie sin necesidad</li>
+                        <li>Adquiere los locks de varias filas en un único orden coherente en todo el código (p. ej. clave primaria ascendente): elimina clases enteras de deadlocks por estructura, no por reacción</li>
+                        <li>Captura el SQLState de deadlock de tu motor (<code>40P01</code> en PostgreSQL, <code>40001</code> en MySQL) y reintenta con un número limitado de intentos: una transacción bien diseñada debería poder reintentarse sin riesgo</li>
+                        <li>Haz rollback ante cualquier excepción, no solo <code>SQLException</code>, antes de que la conexión vuelva al pool</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No dejes una conexión parada a mitad de una transacción mientras esperas a un sistema externo: es la causa más común de los incidentes de "pool de conexiones agotado" en producción</li>
+                        <li>No des por hecho que READ COMMITTED evita las actualizaciones perdidas: no lo hace; solo las evitan las sentencias atómicas, el locking explícito o la comprobación optimista de versión</li>
+                        <li>No pongas SERIALIZABLE globalmente esperando que "arregle los bugs de concurrencia": multiplica los fallos de serialización bajo carga, y todo el que escribe necesita un bucle de reintentos para sobrevivir</li>
+                        <li>No des por hecho que tu nivel de aislamiento se comporta exactamente como el estándar ANSI: compruébalo en tu motor concreto (sección 3); un código correcto en PostgreSQL puede comportarse de otra forma en MySQL</li>
+                        <li>No uses locking pesimista en tablas muy leídas y con pocos conflictos: el coste de los locks reduce el throughput mucho más que el conflicto ocasional que evitan</li>
+                        <li>No trates todas las <code>SQLException</code> igual en un método transaccional: un error de deadlock se recupera reintentando; la violación de una restricción, no</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué es una transacción de base de datos y qué hacen <code>COMMIT</code> y <code>ROLLBACK</code>?</summary>
+                        <p>Una transacción es un grupo de sentencias SQL que la base de datos trata como una unidad indivisible, iniciada con <code>BEGIN</code>. <code>COMMIT</code> hace permanentes todos los cambios de la transacción y visibles para las demás. <code>ROLLBACK</code> deshace todos los cambios hechos desde <code>BEGIN</code>, como si nada hubiera ocurrido.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre una lectura sucia y una lectura no repetible?</summary>
+                        <p>Una lectura sucia es leer datos que otra transacción aún no ha confirmado: puede que esos datos nunca lleguen a existir si la otra hace rollback. Una lectura no repetible es leer dos veces la misma fila ya confirmada dentro de una transacción y obtener dos valores distintos, porque otra transacción confirmó un cambio en ella entre ambas lecturas.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre el locking optimista y el pesimista?</summary>
+                        <p>El locking pesimista adquiere de entrada un lock en la base de datos (<code>SELECT ... FOR UPDATE</code>), así que ninguna otra transacción puede tocar esa fila hasta que se libere. El optimista no toma ningún lock: lee un número de versión, y la escritura final solo se completa si la versión no ha cambiado; si no, falla y quien llama reintenta.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Explica por qué el REPEATABLE READ de PostgreSQL evita las lecturas fantasma aunque el estándar SQL no lo exija en ese nivel.</summary>
+                        <p>PostgreSQL implementa REPEATABLE READ como snapshot isolation: la transacción toma una instantánea coherente de toda la base de datos en su primera sentencia, y todas las lecturas posteriores de esa transacción salen de esa misma instantánea congelada, confirmen lo que confirmen después otras transacciones. Como la instantánea no puede ganar filas nuevas, una lectura fantasma es estructuralmente imposible: no es que una política la impida, es que no puede ocurrir por cómo funciona la visibilidad en MVCC. Lo que Postgres no evita en este nivel es el conflicto entre escrituras: si dos transacciones intentan actualizar la misma fila a partir de sus respectivas instantáneas, la segunda espera y, cuando la primera hace commit, recibe un fallo de serialización y debe reintentar la transacción entera. Es un fallo distinto al de READ COMMITTED, donde la segunda escritura espera y después continúa con la fila actualizada.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Describe cómo se forma un deadlock entre dos transacciones y cómo lo resuelve la base de datos. ¿Cómo se evita desde la aplicación?</summary>
+                        <p>Un deadlock se forma cuando la transacción A tiene un lock que necesita la transacción B y, a la vez, B tiene un lock que necesita A: una espera circular en la que ninguna puede avanzar. El detector de deadlocks de la base de datos recorre periódicamente el grafo de esperas entre los locks activos; cuando encuentra un ciclo, elige una transacción como víctima (el criterio depende del motor) y la aborta con un error de deadlock, dejando avanzar a la otra. La aplicación debe capturar ese error concreto (SQLState <code>40P01</code> en PostgreSQL, <code>40001</code> en MySQL) y reintentar la transacción abortada; tratarlo como un error fatal pierde la operación. Pero la prevención real es estructural: adquirir siempre los locks de varias filas en el mismo orden en todo el código (por ejemplo, ordenando por clave primaria ascendente antes de bloquear), lo que hace imposible que se dé la espera circular, sea cual sea la dirección en la que fluya la operación de negocio.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Estás construyendo el descuento de inventario de una venta flash, con una contención de escritura altísima en unas pocas filas de producto. ¿Elegirías <code>SELECT ... FOR UPDATE</code> o locking optimista con una columna de versión, y qué fallo arrastra tu elección bajo carga?</summary>
+                        <p>El locking pesimista (<code>FOR UPDATE</code>) es la elección correcta aquí precisamente porque la contención es alta y se concentra en unas pocas filas. En este mismo escenario, el locking optimista produce una tormenta de reintentos: casi todos los que escriben a la vez leen la misma versión, todos menos uno pierden la carrera al hacer commit, y todos ellos reintentan, volviendo a leer, a calcular y a escribir, y a menudo chocan de nuevo en el siguiente intento. Esa amplificación puede hacer que el locking optimista rinda peor que el pesimista justo con la alta contención que normalmente se le elogia por evitar en otros casos. El pesimista, en cambio, pone en serie limpiamente a los que escriben mediante la cola del lock: peor latencia por petición bajo carga, pero sin reintentos desperdiciados ni riesgo de perder una actualización en silencio. Si el descuento no necesita una lectura previa, un único <code>UPDATE ... SET quantity = quantity - ? WHERE product_id = ? AND quantity >= ?</code> da la misma garantía con un solo viaje a la base de datos y un lock más corto. La contrapartida que hay que vigilar es el riesgo de deadlock: con varias filas bloqueadas por transacción, el orden de los locks (la pregunta anterior) pasa a ser obligatorio, no opcional.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="jdbc.html" class="related-link"><span class="related-icon">🔌</span>JDBC</a> <a href="connection-pooling.html" class="related-link"><span class="related-icon">🏊</span>Connection pooling</a> <a href="../../../topics/jakarta-ee/jpa.html" class="related-link"><span class="related-icon">💾</span>JPA (Java Persistence API)</a> <a href="relationships.html" class="related-link"><span class="related-icon">🔗</span>Relaciones entre entidades</a> <a href="orms.html" class="related-link"><span class="related-icon">🗺️</span>ORMs</a> <a href="../../../topics/jakarta-ee/transactions.html" class="related-link"><span class="related-icon">🏢</span>Jakarta Transactions (JTA)</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

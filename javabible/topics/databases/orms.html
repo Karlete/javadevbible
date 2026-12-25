@@ -6,6 +6,9 @@
     <title>ORM in Java: Hibernate vs JDBC vs jOOQ - JavaDev Bible</title>
     <meta name="description" content="Full ORM vs SQL mapper vs SQL builder — Hibernate, MyBatis, and jOOQ compared, with the real trade-offs behind each choice">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/databases/orms.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/orms.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/orms.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/orms.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="ORM in Java: Hibernate vs JDBC vs jOOQ">
@@ -76,6 +79,7 @@
             </nav>
             <h1>ORMs (Object-Relational Mapping)</h1>
             <p class="topic-subtitle">Full ORM vs SQL mapper vs SQL builder — Hibernate, MyBatis, and jOOQ compared, with the real trade-offs behind each choice</p>
+            <p class="reviewed-stamp">Checked against Hibernate 7.4 · jOOQ 3.21 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#databases" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -134,7 +138,7 @@
             }
         }
     } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-        <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to load product "</span> + id, e);
+        <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to load product "</span> + id, e);
     }
     <span class="keyword">return null</span>;
 }</code></pre>
@@ -261,12 +265,12 @@
 
 <span class="comment">// 2. SQL MAPPER (MyBatis) — you write the SQL, it maps the result</span>
 <span class="comment">// mapper.xml: &lt;select id="findById" resultType="Product"&gt;
-//   SELECT * FROM products WHERE id = #{id}
+//   SELECT id, sku, name, price, category FROM products WHERE id = #{id}
 // &lt;/select&gt;</span>
 <span class="class-name">Product</span> product = productMapper.findById(<span class="number">1L</span>);   <span class="comment">// your SQL, mapped result</span>
 
 <span class="comment">// 3. SQL BUILDER (jOOQ) — type-safe SQL, validated against the schema at compile time</span>
-<span class="class-name">Result</span>&lt;<span class="class-name">Record</span>&gt; result = create
+<span class="keyword">var</span> result = create   <span class="comment">// Result&lt;Record3&lt;String, String, String&gt;&gt;</span>
     .select(PRODUCTS.SKU, PRODUCTS.NAME, PRODUCTS.CATEGORY)
     .from(PRODUCTS)
     .where(PRODUCTS.ID.eq(<span class="number">1L</span>))
@@ -289,8 +293,9 @@ product.setPrice(<span class="keyword">new</span> <span class="class-name">BigDe
 <span class="comment">// No explicit save() call — Hibernate compares the entity's current
 // field values against the snapshot it took when the entity was loaded.</span>
 tx.commit();
-<span class="comment">// → UPDATE products SET price = 24.90 WHERE id = 1
-//   issued automatically at flush time, only for the fields that changed</span></code></pre>
+<span class="comment">// → UPDATE products SET category = ?, name = ?, price = ?, sku = ? WHERE id = ?</span>
+<span class="comment">//   issued automatically at flush time. By default it writes every column;</span>
+<span class="comment">//   @DynamicUpdate on the entity limits it to the ones that changed</span></code></pre>
 
                 <h3>Identity within the persistence context (first-level cache)</h3>
                 <pre><code><span class="class-name">Product</span> p1 = em.find(<span class="class-name">Product</span>.<span class="keyword">class</span>, <span class="number">1L</span>);   <span class="comment">// hits the database</span>
@@ -318,10 +323,8 @@ order.getItems().size();               <span class="comment">// NOW the SELECT f
                     <p>The first-level cache (above) is always active and scoped to one
                         <code>EntityManager</code>. The <strong>second-level cache</strong>
                         — shared across sessions, and the one that actually reduces
-                        database load for read-heavy reference data like
-                        <code>Category</code> — is <strong>not enabled by default</strong>
-                        in Hibernate. It requires an explicit cache provider
-                        (Ehcache, Caffeine) configured and each entity marked
+                        database load for read-heavy, rarely changed entities like <code>Product</code> — is <strong>not enabled by default</strong>
+                        in Hibernate. It requires the <code>hibernate-jcache</code> module, a JCache provider (Ehcache, Caffeine) and each entity marked
                         <code>@Cacheable</code>. Teams that assume "Hibernate has
                         caching built in" without configuring L2 get zero benefit from
                         it, and teams that enable it in a multi-instance deployment
@@ -375,7 +378,7 @@ order.getItems().size();               <span class="comment">// NOW the SELECT f
     <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">search</span>(<span class="class-name">OrderSearchCriteria</span> criteria);
 
     <span class="comment">// Annotation form for the simple cases — XML for anything with joins or dynamic conditions</span>
-    <span class="annotation">@Select</span>(<span class="string">"SELECT * FROM orders WHERE id = #{id}"</span>)
+    <span class="annotation">@Select</span>(<span class="string">"SELECT id, status, total FROM orders WHERE id = #{id}"</span>)
     <span class="class-name">Order</span> <span class="function">findByIdSimple</span>(<span class="keyword">long</span> id);
 }</code></pre>
                 </figure>
@@ -402,8 +405,9 @@ order.getItems().size();               <span class="comment">// NOW the SELECT f
                     build time, then lets you compose SQL through a fluent API built on
                     those generated classes. A typo in a table or column name fails the
                     build, not a request in production — the opposite failure mode from
-                    JPQL, where a typo compiles fine and only surfaces the first time
-                    that query path executes.</p>
+                    JPQL, where a typo compiles fine and only surfaces at runtime: when that query path first
+                    executes or, for a Spring Data <code>@Query</code>, when the
+                    application starts.</p>
 
                 <pre><code><span class="comment">// JPQL — a typo compiles, and only fails the first time this line executes</span>
 em.createQuery(<span class="string">"SELECT p FROM Prodcut p"</span>);   <span class="comment">// runtime exception</span>
@@ -419,8 +423,9 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
 
 <span class="keyword">public class</span> <span class="class-name">ProductQueries</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">DSLContext</span> create;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">DSLContext</span> create;
 
+    <span class="keyword">public</span> <span class="class-name">ProductQueries</span>(<span class="class-name">DSLContext</span> create) { <span class="keyword">this</span>.create = create; }
     <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Product</span>&gt; <span class="function">findByPriceRange</span>(<span class="class-name">BigDecimal</span> min, <span class="class-name">BigDecimal</span> max) {
         <span class="keyword">return</span> create
             .selectFrom(PRODUCTS)
@@ -440,15 +445,15 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
 
     <span class="comment">// Dynamic query — conditions composed at runtime, still fully type-checked</span>
     <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Product</span>&gt; <span class="function">search</span>(<span class="class-name">ProductSearchCriteria</span> criteria) {
-        <span class="class-name">SelectConditionStep</span>&lt;<span class="class-name">Record</span>&gt; query = create.selectFrom(PRODUCTS).where(trueCondition());
+        <span class="class-name">Condition</span> condition = noCondition();   <span class="comment">// org.jooq.Condition</span>
 
-        <span class="keyword">if</span> (criteria.getName() != <span class="keyword">null</span>) {
-            query = query.and(PRODUCTS.NAME.containsIgnoreCase(criteria.getName()));
+        <span class="keyword">if</span> (criteria.name() != <span class="keyword">null</span>) {
+            condition = condition.and(PRODUCTS.NAME.containsIgnoreCase(criteria.name()));
         }
-        <span class="keyword">if</span> (criteria.getCategory() != <span class="keyword">null</span>) {
-            query = query.and(PRODUCTS.CATEGORY.eq(criteria.getCategory()));
+        <span class="keyword">if</span> (criteria.category() != <span class="keyword">null</span>) {
+            condition = condition.and(PRODUCTS.CATEGORY.eq(criteria.category()));
         }
-        <span class="keyword">return</span> query.fetchInto(<span class="class-name">Product</span>.<span class="keyword">class</span>);
+        <span class="keyword">return</span> create.selectFrom(PRODUCTS).where(condition).fetchInto(<span class="class-name">Product</span>.<span class="keyword">class</span>);
     }
 }</code></pre>
                 </figure>
@@ -479,7 +484,7 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
                     <tr><td>Legacy schema, DBA-owned SQL, stored procedures</td><td>MyBatis</td><td>Full control over the exact SQL executed, no ORM convention friction</td></tr>
                     <tr><td>Simple CRUD in a Spring Boot service</td><td>Spring Data JPA repository methods</td><td>Derived queries from method names remove even the JPQL for the common case</td></tr>
                     <tr><td>Schema is the source of truth, migrations lead</td><td>jOOQ</td><td>Code is generated from the database, not the other way around</td></tr>
-                    <tr><td>Domain model is the source of truth, schema follows</td><td>JPA (Hibernate)</td><td>Entities plus a migration tool (Flyway/Liquibase) generate and evolve the schema</td></tr>
+                    <tr><td>Domain model is the source of truth, schema follows</td><td>JPA (Hibernate)</td><td>You design the entities first and write the migrations (Flyway/Liquibase) that follow them</td></tr>
                 </table>
 
                 <h3>Hybrid: pick per query, not per project</h3>
@@ -500,8 +505,9 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
 <span class="annotation">@Service</span>
 <span class="keyword">public class</span> <span class="class-name">CatalogReportService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">DSLContext</span> dsl;   <span class="comment">// jOOQ, same datasource as JPA</span>
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">DSLContext</span> dsl;   <span class="comment">// jOOQ, same datasource as JPA</span>
 
+    <span class="keyword">public</span> <span class="class-name">CatalogReportService</span>(<span class="class-name">DSLContext</span> dsl) { <span class="keyword">this</span>.dsl = dsl; }
     <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">CategoryPricingReport</span>&gt; <span class="function">generatePricingReport</span>() {
         <span class="keyword">return</span> dsl
             .select(
@@ -528,7 +534,7 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Enable SQL logging in every environment below production — <code>spring.jpa.show-sql=true</code> or a query-count assertion in tests catches N+1 before it ships</li>
+                        <li>Enable SQL logging in every environment below production — <code>logging.level.org.hibernate.SQL=debug</code> or a query-count assertion in tests catches N+1 before it ships</li>
                         <li>Explicitly enable and configure the second-level cache (Ehcache/Caffeine) if you actually need it — don't assume Hibernate caches for you by default</li>
                         <li>Keep transaction boundaries short regardless of which persistence tool you use — see <a href="transactions.html">Transactions (ACID)</a> for why an open transaction holding locks is the same problem in JPA, MyBatis, or jOOQ</li>
                         <li>Project read-only queries into DTOs/projections instead of loading full managed entities — skips dirty-checking overhead for data you'll never write back</li>
@@ -579,7 +585,7 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
                         <p>Hibernate takes a snapshot of a managed entity's field values when
                     it's loaded. At flush time, it compares the entity's current values
                     against that snapshot and generates an <code>UPDATE</code>
-                    automatically for whatever changed — no explicit <code>save()</code>
+                    automatically if anything changed — no explicit <code>save()</code>
                     call is required for an already-loaded, already-managed entity.</p>
                     </details>
                 </div>
@@ -629,7 +635,7 @@ create.selectFrom(PRODCUT);   <span class="comment">// compile error</span></cod
                     database with minimal code changes. What leaks through in any
                     real, mature system: native queries (<code>nativeQuery = true</code>)
                     written for one engine's dialect, database-specific functions used
-                    for performance (window functions, `JSONB` operators, full-text
+                    for performance (window functions, <code>JSONB</code> operators, full-text
                     search), pagination and locking syntax differences (Section 3 and
                     4's <code>SKIP LOCKED</code> in <a href="transactions.html">Transactions</a>
                     isn't universally supported), and default isolation-level differences

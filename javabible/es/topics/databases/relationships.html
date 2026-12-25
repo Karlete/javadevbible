@@ -77,6 +77,7 @@
             </nav>
             <h1>Relaciones entre entidades</h1>
             <p class="topic-subtitle">Cómo mapea JPA las claves foráneas a objetos Java: las reglas de propiedad, las trampas de cascade y el problema N+1 que te encontrarás en producción</p>
+            <p class="reviewed-stamp">Comprobado con Hibernate 7.4 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
             <a href="../../index.html#databases" class="back-btn">&larr; Volver al índice</a>
         </div>
     </header>
@@ -326,7 +327,7 @@
 
                 <div class="info-box note">
                     <div class="info-box-title">El lazy loading de <code>@OneToOne</code> requiere bytecode enhancement</div>
-                    <p><code>FetchType.LAZY</code> en <code>@OneToOne</code> se declara, pero no está garantizado. En el lado inverso (el que tiene <code>mappedBy</code>), Hibernate no puede usar un proxy porque necesita comprobar si la fila existe siquiera, y eso requiere una consulta. Sin bytecode enhancement (el <code>hibernate-enhance-maven-plugin</code> de Hibernate con <code>enableLazyInitialization=true</code>), el lado inverso de <code>@OneToOne</code> siempre se cargará de forma anticipada, sea cual sea el tipo de fetch declarado. Si el rendimiento de esta relación importa, usa bytecode enhancement o cambia a <code>@MapsId</code> (patrón B), donde Hibernate sí puede crear un proxy porque el ID siempre se conoce.</p>
+                    <p><code>FetchType.LAZY</code> en <code>@OneToOne</code> se declara, pero no está garantizado. En el lado inverso (el que tiene <code>mappedBy</code>), Hibernate no puede usar un proxy porque necesita comprobar si la fila existe siquiera, lo que exige una consulta. Sin bytecode enhancement (el <code>hibernate-maven-plugin</code> de Hibernate, llamado <code>hibernate-enhance-maven-plugin</code> antes de Hibernate 7), el lado inverso de <code>@OneToOne</code> se cargará siempre de forma anticipada, sea cual sea el tipo de fetch declarado. Esto afecta a <code>Customer.shippingAddress</code> en el patrón B, pero no en el patrón A, donde <code>customers</code> tiene la clave foránea. Si esta relación es sensible al rendimiento, usa bytecode enhancement, o mantén <code>@MapsId</code> y elimina el campo inverso: ambas filas comparten el ID, así que <code>addressRepository.findById(customer.getId())</code> carga la dirección solo cuando la necesitas.</p>
                 </div>
             </section>
 
@@ -488,7 +489,7 @@ spring.jpa.properties.hibernate.default_batch_fetch_size=20</code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">El fetch EAGER no resuelve el N+1: lo empeora</div>
-                    <p>Un error de concepto habitual es pensar que cambiar a <code>FetchType.EAGER</code> evita el N+1. No lo evita: hace que el N+1 ocurra al cargar en lugar de al acceder, con lo que cuesta más detectarlo y es imposible desactivarlo. Cada <code>findAll()</code> y cada <code>findById()</code> hará join con la asociación eager, aunque quien llama no la necesite. Déjalo todo en LAZY y usa JOIN FETCH o EntityGraph en las consultas concretas que necesitan la asociación.</p>
+                    <p>Una idea equivocada muy extendida es que cambiar a <code>FetchType.EAGER</code> evita el N+1. No lo evita: hace que el N+1 ocurra al cargar en lugar de al acceder, con lo que es más difícil de notar e imposible de desactivar. Cada <code>findById()</code> hace el join de la asociación EAGER, y cada <code>findAll()</code>, que se ejecuta como JPQL, lanza las consultas adicionales justo después de cargar la lista, aunque quien llama no la necesite. Mantén todo en LAZY y usa JOIN FETCH o EntityGraph en las consultas concretas que necesiten la asociación.</p>
                 </div>
 
                 <aside class="review-note" aria-label="Comentario de code review">
@@ -514,19 +515,19 @@ spring.jpa.properties.hibernate.default_batch_fetch_size=20</code></pre>
                     <tr><td><code>ALL</code></td><td>Todo</td><td>Correcto solo para hijos estrictamente dependientes (líneas de pedido, líneas de factura, direcciones)</td></tr>
                 </table>
 
-                <pre><code><span class="comment">// orphanRemoval = true: removing an item from the collection issues a DELETE
-// Without it: removing from the collection just sets the FK to NULL</span>
+                <pre><code><span class="comment">// orphanRemoval = true: removing an item from the collection issues a DELETE</span>
+<span class="comment">// Without it: nothing happens in the database, because items is the inverse side (mappedBy)</span>
 
 <span class="class-name">Order</span> order = orderRepo.findById(<span class="number">1L</span>).orElseThrow();
 order.getItems().remove(<span class="number">0</span>);   <span class="comment">// with orphanRemoval=true → DELETE FROM order_items WHERE id = ?</span>
-                              <span class="comment">// without orphanRemoval   → UPDATE order_items SET order_id = NULL WHERE id = ?</span>
-orderRepo.save(order);
+                              <span class="comment">// without orphanRemoval   → no SQL at all: the row stays in the table</span>
+<span class="comment">// no save() needed inside a transaction: the order is already managed</span>
 
 <span class="comment">// CASCADE REMOVE + orphanRemoval decision matrix:
 //
 // Order → OrderItem   YES: items cannot exist without the order
 // Customer → Order    NO:  orders are financial records, retain even if customer is deleted
-// Product → Category  NO:  category can exist independently; use FK constraint instead</span></code></pre>
+// OrderItem → Product NO:  the product exists independently of who buys it</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -572,7 +573,7 @@ orderRepo.save(order);
 
                     <details class="qa">
                         <summary>¿Qué es <code>orphanRemoval = true</code> y cuándo deberías usarlo?</summary>
-                        <p><code>orphanRemoval = true</code> significa que, cuando se quita una entidad hija de la colección de su padre, JPA lanza un DELETE para ese hijo. Sin él, quitarla de la colección solo pone la clave foránea a null. Úsalo cuando los hijos dependen estrictamente del padre y no pueden existir por separado: las líneas de un pedido son el ejemplo canónico. No lo uses en relaciones donde el hijo tiene sentido por sí mismo, como los pedidos de un cliente.</p>
+                        <p><code>orphanRemoval = true</code> significa que, cuando se quita una entidad hija de la colección de su padre, JPA lanza un DELETE para esa hija. Sin él, quitar una hija de una colección con <code>mappedBy</code> no hace nada en la base de datos, porque ese es el lado inverso. Úsalo cuando las hijas dependan estrictamente del padre y no puedan existir por separado: las líneas que pertenecen a un pedido son el ejemplo canónico. No lo uses en relaciones donde la hija tenga significado propio, como los pedidos que pertenecen a un cliente.</p>
                     </details>
 
                     <details class="qa">
@@ -590,7 +591,7 @@ orderRepo.save(order);
 
                     <details class="qa">
                         <summary>Declaras <code>@OneToOne(fetch = FetchType.LAZY)</code> en el lado inverso de una relación bidireccional. En producción ves que la asociación siempre se carga de forma anticipada pese a la declaración. ¿Por qué?</summary>
-                        <p>En el lado inverso de un <code>@OneToOne</code>, Hibernate no puede usar un proxy sin saber si existe la fila asociada. Un objeto proxy tendría que devolver null si no existe la fila, pero un proxy nulo no es lo mismo que una referencia nula: Hibernate no puede distinguir "no hay entidad asociada" de "la entidad existe, pero aún no se ha cargado" sin hacer una consulta. El resultado: el lado inverso se carga de forma anticipada para saber si existe, ignorando la declaración <code>LAZY</code>. Soluciones: usar bytecode enhancement mediante <code>hibernate-enhance-maven-plugin</code> con <code>enableLazyInitialization = true</code>, que instrumenta el proxy para gestionar bien las asociaciones que pueden ser nulas; o reestructurar con <code>@MapsId</code> (clave primaria compartida), donde Hibernate sabe que la FK es igual a la PK y puede crear un proxy sin condiciones.</p>
+                        <p>En el lado inverso de un <code>@OneToOne</code>, Hibernate no puede usar un proxy sin saber si la fila asociada existe. Un objeto proxy tendría que devolver null si no hay fila, pero un proxy nulo no es lo mismo que una referencia nula: Hibernate no puede distinguir "no hay entidad asociada" de "la entidad existe pero aún no se ha cargado" sin consultar. El resultado: el lado inverso se carga de forma anticipada para determinar si existe, ignorando la declaración <code>LAZY</code>. Soluciones: usar bytecode enhancement (<code>hibernate-maven-plugin</code>), que instrumenta la entidad para que el propio campo se cargue en el primer acceso; hacer la relación unidireccional, con <code>@MapsId</code> en la hija y sin campo inverso, y cargar la hija por el ID compartido; o poner la clave foránea en el lado desde el que lees. Usar <code>@MapsId</code> manteniendo el campo inverso no ayuda: ese lado sigue teniendo que comprobar si la fila existe.</p>
                     </details>
 
                     <details class="qa">
@@ -605,7 +606,7 @@ orderRepo.save(order);
                 <h3>Temas relacionados</h3>
                 <p class="related-intro">Sigue tu camino por Java:</p>
                 <div class="related-links">
-                    <a href="../../../topics/databases/sql.html" class="related-link"><span class="related-icon">🗄️</span>Fundamentos de SQL</a> <a href="../../../topics/databases/transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">🍃</span>Spring Data JPA</a> <a href="../../../topics/jakarta-ee/jpa.html" class="related-link"><span class="related-icon">☕</span>Jakarta JPA</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                    <a href="sql.html" class="related-link"><span class="related-icon">🗄️</span>Fundamentos de SQL</a> <a href="transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">🍃</span>Spring Data JPA</a> <a href="../../../topics/jakarta-ee/jpa.html" class="related-link"><span class="related-icon">☕</span>Jakarta JPA</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
                 </div>
             </section>
 

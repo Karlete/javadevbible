@@ -6,6 +6,9 @@
     <title>SQL for Java Developers: Joins, Indexes, EXPLAIN - JavaDev Bible</title>
     <meta name="description" content="The language every Java database layer speaks underneath — the SQL that separates a developer who can use JPA from one who can debug and optimise it.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/databases/sql.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/sql.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/sql.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/sql.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="SQL for Java Developers: Joins, Indexes, EXPLAIN">
@@ -76,6 +79,7 @@
             </nav>
             <h1>SQL Basics</h1>
             <p class="topic-subtitle">The language every Java database layer speaks underneath — understanding SQL is what separates a developer who can use JPA from one who can debug and optimize it</p>
+            <p class="reviewed-stamp">Checked against PostgreSQL 19 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#databases" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -140,9 +144,11 @@
  */</span></code></pre>
 
                 <pre><code><span class="comment"># application.properties — see the SQL JPA generates</span>
-logging.level.org.hibernate.SQL=debug  <span class="comment"># every statement, through the logger (show-sql only prints to stdout)</span>
+<span class="comment"># every statement, through the logger (show-sql only prints to stdout)</span>
+logging.level.org.hibernate.SQL=debug
 spring.jpa.properties.hibernate.format_sql=true
-logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound parameter values (Hibernate 6+); development only, they can hold personal data</span></code></pre>
+<span class="comment"># bound parameter values (Hibernate 6+); development only, they can hold personal data</span>
+logging.level.org.hibernate.orm.jdbc.bind=trace</code></pre>
 
                 <table>
                     <tr><th>SQL Category</th><th>Commands</th><th>What it does</th></tr>
@@ -245,9 +251,9 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
                 <pre><code><span class="comment">-- Add a column (safe — existing rows get NULL or the DEFAULT)</span>
 <span class="keyword">ALTER TABLE</span> customers <span class="keyword">ADD COLUMN</span> phone <span class="class-name">VARCHAR</span>(30);
 
-<span class="comment">-- Adding a NOT NULL column to a large table: ALWAYS add nullable first,</span>
-<span class="comment">-- backfill data, THEN add the constraint. Adding NOT NULL without a default</span>
-<span class="comment">-- on a table with existing rows will fail or lock the table entirely.</span>
+<span class="comment">-- Adding a NOT NULL column to a large table. Without a default, PostgreSQL rejects it</span>
+<span class="comment">-- as soon as the table has rows. With a constant DEFAULT it is instant since version 11.</span>
+<span class="comment">-- When each row needs its own value: add it nullable, backfill, then add the constraint.</span>
 <span class="keyword">ALTER TABLE</span> customers <span class="keyword">ADD COLUMN</span> phone <span class="class-name">VARCHAR</span>(30);                         <span class="comment">-- step 1: nullable</span>
 <span class="keyword">UPDATE</span> customers <span class="keyword">SET</span> phone = <span class="string">'UNKNOWN'</span> <span class="keyword">WHERE</span> phone <span class="keyword">IS NULL</span>;               <span class="comment">-- step 2: backfill</span>
 <span class="keyword">ALTER TABLE</span> customers <span class="keyword">ALTER COLUMN</span> phone <span class="keyword">SET NOT NULL</span>;                      <span class="comment">-- step 3: constrain</span>
@@ -256,9 +262,10 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
 -- later), but it still takes a brief ACCESS EXCLUSIVE lock on the table</span>
 <span class="keyword">ALTER TABLE</span> customers <span class="keyword">DROP COLUMN</span> phone;
 
-<span class="comment">-- Add index without locking reads (PostgreSQL)</span>
-<span class="keyword">CREATE INDEX CONCURRENTLY</span> idx_customers_email <span class="keyword">ON</span> customers(email);
-<span class="comment">-- Standard CREATE INDEX locks writes for the duration — use CONCURRENTLY in production</span></code></pre>
+<span class="comment">-- Add an index without blocking writes (PostgreSQL). It cannot run inside a transaction,</span>
+<span class="comment">-- so a migration tool must run this script outside one</span>
+<span class="keyword">CREATE</span> <span class="keyword">INDEX</span> <span class="keyword">CONCURRENTLY</span> idx_orders_placed_at <span class="keyword">ON</span> orders(placed_at);
+<span class="comment">-- Standard CREATE INDEX blocks writes for the duration — use CONCURRENTLY in production</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -274,25 +281,25 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
 <span class="keyword">RETURNING</span> id;   <span class="comment">-- PostgreSQL: get the generated ID back in the same statement</span>
 
 <span class="comment">-- Batch insert (one statement, many rows — dramatically faster than N individual INSERTs)</span>
-<span class="keyword">INSERT INTO</span> products (sku, name, price) <span class="keyword">VALUES</span>
-    (<span class="string">'SKU-001'</span>, <span class="string">'Laptop Stand'</span>, 49.99),
-    (<span class="string">'SKU-002'</span>, <span class="string">'USB-C Hub'</span>,    29.99),
-    (<span class="string">'SKU-003'</span>, <span class="string">'Keyboard'</span>,     89.99);
+<span class="keyword">INSERT</span> <span class="keyword">INTO</span> products (sku, name, price, category) <span class="keyword">VALUES</span>
+    (<span class="string">'SKU-001'</span>, <span class="string">'Laptop Stand'</span>, 49.99, <span class="string">'Accessories'</span>),
+    (<span class="string">'SKU-002'</span>, <span class="string">'USB-C Hub'</span>,    29.99, <span class="string">'Accessories'</span>),
+    (<span class="string">'SKU-003'</span>, <span class="string">'Keyboard'</span>,     89.99, <span class="string">'Peripherals'</span>);
 
 <span class="comment">-- Upsert: insert or update if the unique key already exists</span>
 <span class="comment">-- PostgreSQL:</span>
-<span class="keyword">INSERT INTO</span> products (sku, name, price)
-<span class="keyword">VALUES</span> (<span class="string">'SKU-001'</span>, <span class="string">'Laptop Stand Pro'</span>, 59.99)
-<span class="keyword">ON CONFLICT</span> (sku) <span class="keyword">DO UPDATE SET</span>
+<span class="keyword">INSERT</span> <span class="keyword">INTO</span> products (sku, name, price, category)
+<span class="keyword">VALUES</span> (<span class="string">'SKU-001'</span>, <span class="string">'Laptop Stand Pro'</span>, 59.99, <span class="string">'Accessories'</span>)
+<span class="keyword">ON</span> <span class="keyword">CONFLICT</span> (sku) <span class="keyword">DO</span> <span class="keyword">UPDATE</span> <span class="keyword">SET</span>
     name  = EXCLUDED.name,
     price = EXCLUDED.price;
 
-<span class="comment">-- MySQL / MariaDB:</span>
-<span class="keyword">INSERT INTO</span> products (sku, name, price)
-<span class="keyword">VALUES</span> (<span class="string">'SKU-001'</span>, <span class="string">'Laptop Stand Pro'</span>, 59.99)
-<span class="keyword">ON DUPLICATE KEY UPDATE</span>
-    name  = <span class="keyword">VALUES</span>(name),
-    price = <span class="keyword">VALUES</span>(price);</code></pre>
+<span class="comment">-- MySQL 8.0.19+ (VALUES(name) is deprecated there; MariaDB still uses it):</span>
+<span class="keyword">INSERT</span> <span class="keyword">INTO</span> products (sku, name, price, category)
+<span class="keyword">VALUES</span> (<span class="string">'SKU-001'</span>, <span class="string">'Laptop Stand Pro'</span>, 59.99, <span class="string">'Accessories'</span>) <span class="keyword">AS</span> incoming
+<span class="keyword">ON</span> <span class="keyword">DUPLICATE</span> <span class="keyword">KEY</span> <span class="keyword">UPDATE</span>
+    name  = incoming.name,
+    price = incoming.price;</code></pre>
 
                 <h3>SELECT — The Most Important Statement</h3>
                 <pre><code><span class="comment">-- Always select specific columns — never SELECT * in application code</span>
@@ -309,12 +316,13 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
 <span class="comment">-- Filtering</span>
 <span class="keyword">SELECT</span> id, email <span class="keyword">FROM</span> customers
 <span class="keyword">WHERE</span> created_at >= <span class="string">'2026-01-01'</span>
-  <span class="keyword">AND</span> created_at <  <span class="string">'2027-01-01'</span>   <span class="comment">-- range on indexed column: uses the index</span>
-  <span class="keyword">AND</span> email <span class="keyword">LIKE</span> <span class="string">'ada%'</span>;            <span class="comment">-- trailing wildcard: uses the index. Leading %: does not.</span>
+  <span class="keyword">AND</span> created_at <  <span class="string">'2027-01-01'</span>   <span class="comment">-- a range can use an index on the column</span>
+  <span class="keyword">AND</span> email <span class="keyword">LIKE</span> <span class="string">'ada%'</span>;            <span class="comment">-- can use an index (in PostgreSQL, one with text_pattern_ops or the C collation).
+                    Leading %: cannot.</span>
 
 <span class="comment">-- NULL handling — NULL is not equal to anything, including itself</span>
 <span class="keyword">WHERE</span> phone <span class="keyword">IS NULL</span>       <span class="comment">-- correct</span>
-<span class="keyword">WHERE</span> phone = <span class="keyword">NULL</span>        <span class="comment">-- always false, even when phone IS NULL</span>
+<span class="keyword">WHERE</span> phone = <span class="keyword">NULL</span>        <span class="comment">-- never true, even when phone IS NULL: the result is NULL (unknown)</span>
 
 <span class="comment">-- Pagination: OFFSET has a performance problem at scale (the database</span>
 <span class="comment">-- scans and discards all rows up to the offset). Keyset pagination</span>
@@ -330,7 +338,7 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
                 <h3>UPDATE and DELETE</h3>
                 <pre><code><span class="comment">-- Always use a WHERE clause. Always.</span>
 <span class="keyword">UPDATE</span> products
-<span class="keyword">SET</span> price = price * 1.10, updated_at = <span class="function">NOW</span>()
+<span class="keyword">SET</span> price = price * 1.10
 <span class="keyword">WHERE</span> id = 42;
 
 <span class="comment">-- Before running a destructive UPDATE or DELETE in production:</span>
@@ -379,7 +387,7 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
 │ 101│      1      │ PAID     │
 │ 102│      1      │ PENDING  │
 │ 103│      2      │ SHIPPED  │
-│ 104│      9      │ PAID     │  <span class="comment">-- orphaned: customer 9 doesn't exist</span>
+│ 104│      9      │ PAID     │  <span class="comment">-- orphaned: only possible without the foreign key</span>
 └────┴─────────────┴──────────┘</code></pre>
 
                 <pre><code><span class="comment">-- INNER JOIN: only rows that match on both sides</span>
@@ -434,7 +442,7 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
                 <pre><code><span class="comment">-- Order totals per customer</span>
 <span class="keyword">SELECT</span>
     c.email,
-    <span class="function">COUNT</span>(o.id)                                      <span class="keyword">AS</span> order_count,
+    <span class="function">COUNT</span>(DISTINCT o.id)                             <span class="keyword">AS</span> order_count,     <span class="comment">-- DISTINCT: the join repeats each order once per item</span>
     <span class="function">SUM</span>(oi.quantity * oi.unit_price)                  <span class="keyword">AS</span> lifetime_value,
     <span class="function">MAX</span>(o.placed_at)                                 <span class="keyword">AS</span> last_order_date
 <span class="keyword">FROM</span> customers c
@@ -478,8 +486,8 @@ logging.level.org.hibernate.orm.jdbc.bind=trace  <span class="comment"># bound p
 <span class="keyword">ORDER BY</span> pit.units_sold <span class="keyword">DESC</span>
 <span class="keyword">LIMIT</span> 10;
 
-<span class="comment">-- CTEs don't change performance (they're rewritten by the optimizer in most databases),</span>
-<span class="comment">-- but they make complex queries dramatically easier to read and debug.</span></code></pre>
+<span class="comment">-- A CTE used once is normally inlined, so it costs the same (PostgreSQL does it since version 12;</span>
+<span class="comment">-- one used several times is computed once and stored). The gain is readability.</span></code></pre>
 
                 <h3>Window Functions — Ranking Without Losing Rows</h3>
                 <p>Window functions compute across related rows without collapsing them
@@ -537,10 +545,11 @@ ranked <span class="keyword">AS</span> (
 <span class="keyword">CREATE INDEX</span> idx_orders_status <span class="keyword">ON</span> orders(status);
 
 <span class="comment">-- Composite: useful when you always filter on both columns together.</span>
-<span class="comment">-- Column order matters: put the most selective column first.</span>
+<span class="comment">-- Column order matters: columns compared with = first, the range column last.</span>
 <span class="keyword">CREATE INDEX</span> idx_orders_status_placed <span class="keyword">ON</span> orders(status, placed_at);
 <span class="comment">-- This serves: WHERE status = 'PAID' AND placed_at > '...'</span>
-<span class="comment">-- But NOT: WHERE placed_at > '...' alone (leading column must appear)</span>
+<span class="comment">-- Not made for: WHERE placed_at > '...' alone. Since PostgreSQL 18 a skip scan can still
+-- use it when the leading column has few distinct values, as status does; before, it could not.</span>
 
 <span class="comment">-- Partial index: only index the rows you actually query</span>
 <span class="keyword">CREATE INDEX</span> idx_orders_pending <span class="keyword">ON</span> orders(placed_at)
@@ -548,7 +557,8 @@ ranked <span class="keyword">AS</span> (
 <span class="comment">-- Smaller, faster than a full index if PENDING is a tiny fraction of all orders</span></code></pre>
 
                 <h3>Reading EXPLAIN output</h3>
-                <pre><code><span class="comment">-- Add EXPLAIN ANALYZE before any slow query to see the execution plan</span>
+                <pre><code><span class="comment">-- Add EXPLAIN ANALYZE before a slow query to see the execution plan. It RUNS the query:
+-- wrap an UPDATE or DELETE in a transaction you roll back, or use plain EXPLAIN</span>
 <span class="keyword">EXPLAIN ANALYZE</span>
 <span class="keyword">SELECT</span> id, status <span class="keyword">FROM</span> orders <span class="keyword">WHERE</span> customer_id = 42 <span class="keyword">AND</span> status = <span class="string">'PENDING'</span>;
 
@@ -560,12 +570,12 @@ ranked <span class="keyword">AS</span> (
 <span class="comment">-- cost=N.N     → relative cost estimate. Higher is slower.</span>
 
 <span class="comment">-- The three most common reasons a query ignores an existing index:</span>
-<span class="comment">-- 1. Function applied to the column: YEAR(created_at) = 2026 → no index</span>
+<span class="comment">-- 1. Function applied to the column: EXTRACT(YEAR FROM created_at) = 2026 → no index</span>
 <span class="comment">--    Fix: created_at >= '2026-01-01' AND created_at < '2027-01-01'</span>
 <span class="comment">-- 2. Leading wildcard: name LIKE '%laptop' → no index</span>
-<span class="comment">--    Fix: use full-text search for contains queries</span>
-<span class="comment">-- 3. Type mismatch: WHERE id = '42' when id is BIGINT → implicit cast, no index</span>
-<span class="comment">--    Fix: match the column's type exactly</span></code></pre>
+<span class="comment">-- Fix: a trigram index (pg_trgm) or full-text search for contains queries</span>
+<span class="comment">-- 3. Type mismatch: WHERE sku = 42 when sku is VARCHAR → MySQL converts the column, no index</span>
+<span class="comment">--    (PostgreSQL rejects the comparison). Fix: match the column's type exactly</span></code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">SELECT * in application code is almost always wrong</div>
@@ -599,7 +609,8 @@ ranked <span class="keyword">AS</span> (
 <span class="comment">// This returns every row in the table.</span>
 
 <span class="comment">// If email = "'; DROP TABLE customers; --", the query becomes two statements.</span>
-<span class="comment">// The database executes both. Your table is gone.</span>
+<span class="comment">// Where the driver allows several statements per call, as PostgreSQL's does, both run.
+                    Your table is gone.</span>
 
 <span class="comment">// JPA does not save you from it: concatenated JPQL is injectable too.</span>
 <span class="class-name">String</span> jpql = <span class="string">"FROM Customer WHERE email = '"</span> + email + <span class="string">"'"</span>;
@@ -654,8 +665,10 @@ em.createQuery(jpql);</code></pre>
                     <ul>
                         <li>Don't concatenate user input into SQL strings — use parameterized queries (<code>PreparedStatement</code>) unconditionally</li>
                         <li>Don't use <code>SELECT *</code> in application code — it transfers more data than needed and prevents index-only scans</li>
-                        <li>Don't apply functions to indexed columns in <code>WHERE</code> clauses (<code>YEAR(created_at) = 2026</code>) — the index cannot be used; convert to a range instead</li>
-                        <li>Don't add a <code>NOT NULL</code> column to a large table in one step — add it nullable first, backfill, then add the constraint</li>
+                        <li>Don't apply functions to indexed columns in <code>WHERE</code> clauses (<code>EXTRACT(YEAR FROM created_at) = 2026</code>) — the index cannot be used; convert to a range instead</li>
+                        <li>Don't add a <code>NOT NULL</code> column that needs a different value per row in one
+                    step — add it nullable first, backfill in batches, then add the
+                    constraint</li>
                         <li>Don't set <code>spring.jpa.hibernate.ddl-auto=create</code> or <code>create-drop</code> in production — use Flyway or Liquibase for controlled migrations</li>
                     </ul>
                 </div>
@@ -710,9 +723,8 @@ em.createQuery(jpql);</code></pre>
                     combined — the optimizer must choose one and filter the other in
                     memory, or perform a bitmap index scan that's slower than a composite.
                     A composite index on <code>(status, placed_at)</code> serves a query
-                    that filters on both in a single scan. The column order matters: the
-                    most selective column (or the one used for equality, not range) should
-                    go first. If the optimizer still isn't using the index, check for a
+                    that filters on both in a single scan. The column order matters: the column compared with <code>=</code> goes first and the
+                    range column last, so the matching rows are contiguous in the index. If the optimizer still isn't using the index, check for a
                     function applied to the column (<code>DATE(placed_at)</code>), an
                     implicit type mismatch, or table statistics that are out of date
                     and causing the planner to underestimate selectivity.</p>
@@ -736,21 +748,22 @@ em.createQuery(jpql);</code></pre>
 
                     <details class="qa">
                         <summary>You need to add a NOT NULL column to a <code>customers</code> table with 50 million rows in a production PostgreSQL database. What's the safe migration path?</summary>
-                        <p>Adding a <code>NOT NULL</code> column without a default in a single
-                    <code>ALTER TABLE</code> requires a full table rewrite — it locks
-                    the table for the entire duration, which on 50 million rows could be
-                    minutes to an hour. The safe approach is three steps: first,
-                    <code>ALTER TABLE customers ADD COLUMN phone VARCHAR(30)</code> —
-                    in PostgreSQL 11+, adding a nullable column with no default is
-                    instant (metadata change only); second, backfill the new column in
+                        <p>It depends on the value. If every existing row can take the same constant, <code>ADD
+                    COLUMN ... NOT NULL DEFAULT 'x'</code> is enough: since PostgreSQL
+                    11 it only changes metadata. Without a default the statement fails,
+                    because the existing rows would be <code>NULL</code>, and a volatile
+                    default such as <code>gen_random_uuid()</code> rewrites the whole
+                    table under an exclusive lock. When each row needs its own value,
+                    use three steps: first, <code>ALTER TABLE customers ADD COLUMN phone
+                    VARCHAR(30)</code>, nullable and with no default, which is instant;
+                    second, backfill the new column in
                     batches with small committed transactions rather than one large
                     <code>UPDATE</code> that holds a lock and generates a massive
                     write-ahead log; third, once all rows are populated, <code>ALTER
-                    TABLE customers ALTER COLUMN phone SET NOT NULL</code> — which in
-                    PostgreSQL 12+ with a <code>NOT NULL</code> constraint check already
-                    added (<code>ADD CONSTRAINT ... CHECK (phone IS NOT NULL) NOT
-                    VALID</code> followed by <code>VALIDATE CONSTRAINT</code>) can be
-                    done without a full table lock.</p>
+                    TABLE customers ALTER COLUMN phone SET NOT NULL</code> — which since PostgreSQL 12 skips the scan of the table if a validated check already
+                    proves it (<code>ADD CONSTRAINT ... CHECK (phone IS NOT NULL) NOT
+                    VALID</code> followed by <code>VALIDATE CONSTRAINT</code>), so the
+                    exclusive lock lasts only an instant.</p>
                     </details>
                 </div>
             </section>

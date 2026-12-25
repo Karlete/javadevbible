@@ -6,6 +6,9 @@
     <title>Database Transactions: ACID &amp; Isolation Levels - JavaDev Bible</title>
     <meta name="description" content="What the database engine actually does when it commits — concurrency anomalies, isolation levels, row locking, deadlocks, and raw JDBC transaction control">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/databases/transactions.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/transactions.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/transactions.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/transactions.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Database Transactions: ACID &amp; Isolation Levels">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Transactions (ACID)</h1>
             <p class="topic-subtitle">What the database engine actually does when it commits — concurrency anomalies, isolation levels, row locking, deadlocks, and raw JDBC transaction control</p>
+            <p class="reviewed-stamp">Checked against PostgreSQL 19 · Java 25 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#databases" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -150,7 +154,9 @@ COMMIT;</code></pre>
                     <tr>
                         <td><strong>Atomicity</strong></td>
                         <td>All statements in the transaction take effect, or none do</td>
-                        <td>Write-ahead log (WAL) — changes are logged before applied; an incomplete transaction is undone by replaying the log's inverse on recovery</td>
+                        <td>InnoDB and Oracle keep an undo log and use it to reverse an incomplete transaction.
+                    PostgreSQL writes new row versions instead: those of a transaction
+                    that never committed are simply never visible</td>
                         <td>Partial failure across <em>independently committed</em> transactions in different services — that's what the Saga pattern exists for</td>
                     </tr>
                     <tr>
@@ -214,7 +220,7 @@ COMMIT;</code></pre>
                         often assume their default isolation level already handles. It
                         doesn't, on most engines, unless the write itself is expressed
                         as an atomic operation. The fix is either a single
-                        <code>UPDATE ... SET stock = stock - ?</code> statement (the
+                        <code>UPDATE ... SET quantity = quantity - ?</code> statement (the
                         database computes the new value from the current row under its
                         own lock, so there is no separate "read then write" window), or
                         explicit locking (Section 4), or optimistic version checking
@@ -277,16 +283,20 @@ COMMIT;</code></pre>
                         genuinely cannot appear — Postgres prevents phantom reads at
                         this level in practice, despite the SQL standard only requiring
                         it at SERIALIZABLE. What Postgres does <em>not</em> prevent here
-                        is a write-write conflict: if two transactions both try to
-                        update the same row from their respective snapshots, the second
-                        to commit gets a serialization failure and must retry.</p>
-                    <p><strong>MySQL/InnoDB's REPEATABLE READ</strong> also prevents most
-                        phantom reads in practice, but through a completely different
-                        mechanism: <em>gap locking</em> and <em>next-key locks</em>,
-                        which lock the ranges between index entries, not just matching
-                        rows — so a concurrent <code>INSERT</code> that would land inside
-                        an already-queried range is blocked outright rather than merely
-                        invisible. This is also precisely why InnoDB deadlocks more
+                        is a write-write conflict: if two transactions both try to update the same row from their respective snapshots, the
+                    second one waits for the first and, if that one commits, gets a
+                    serialization failure (SQLState <code>40001</code>) and must retry.
+                    It also allows write skew, where two transactions read the same data
+                    and update different rows; only SERIALIZABLE prevents that.</p>
+                    <p><strong>MySQL/InnoDB's REPEATABLE READ</strong> also prevents most phantom reads in practice. A plain <code>SELECT</code> reads from a
+                    snapshot, as in PostgreSQL. Locking reads (<code>SELECT ... FOR
+                    UPDATE</code>), <code>UPDATE</code> and <code>DELETE</code> use a
+                    different mechanism: <em>gap locking</em> and <em>next-key
+                    locks</em>, which lock the ranges between index entries, not just
+                    matching rows — so a concurrent <code>INSERT</code> that would land
+                    inside a locked range is blocked outright rather than merely
+                    invisible. Unlike PostgreSQL, it does not detect a lost update: a
+                    plain read followed by a write overwrites the other change. This is also precisely why InnoDB deadlocks more
                         often under REPEATABLE READ than READ COMMITTED: gap locks
                         conflict far more frequently than exact-row locks.</p>
                 </div>
@@ -298,10 +308,11 @@ COMMIT;</code></pre>
             <section class="content-section">
                 <h2>Row Locking — Shared, Exclusive, and <code>SKIP LOCKED</code></h2>
                 <p>A <strong>shared lock</strong> (read lock) allows other transactions
-                    to also read the row but blocks writers. An
-                    <strong>exclusive lock</strong> (write lock) blocks everyone else
-                    from reading or writing that row until the lock is released at
-                    commit or rollback. <code>SELECT ... FOR UPDATE</code> explicitly
+                    to also read the row but blocks writers. An <strong>exclusive lock</strong> (write lock) blocks every other lock on that row
+                    until it is released at commit or rollback. In engines with MVCC,
+                    such as PostgreSQL, Oracle and InnoDB, a plain <code>SELECT</code>
+                    takes no row lock and is not blocked: it reads the last committed
+                    version. <code>SELECT ... FOR UPDATE</code> explicitly
                     takes an exclusive lock on the selected rows for the duration of the
                     transaction.</p>
 
@@ -370,11 +381,12 @@ COMMIT;
                     <div class="info-box-title">The engine breaks the deadlock for you — but your code must handle it</div>
                     <p>Every production database engine runs a deadlock detector that
                         periodically checks the "waits-for" graph among active locks.
-                        When it finds a cycle, it picks one transaction as the victim —
-                        typically the one that has done the least work, or the one that
-                        would be cheapest to roll back — and aborts it with a
-                        deadlock-detected error (SQLState <code>40001</code> on most
-                        engines), while letting the other proceed. Your application
+                        When it finds a cycle, it picks one transaction as the victim — in InnoDB, the one that has changed the fewest
+                    rows; in PostgreSQL, the one whose <code>deadlock_timeout</code>
+                    expires first and finds the cycle — and aborts it with a
+                    deadlock-detected error (SQLState <code>40P01</code> in PostgreSQL,
+                    <code>40001</code> in MySQL and SQL Server), while letting the other
+                    proceed. Your application
                         <strong>must</strong> catch this specific error and retry the
                         aborted transaction; treating it as a generic failure and giving
                         up loses the operation.</p>
@@ -388,7 +400,8 @@ COMMIT;
 
                 <pre><code><span class="comment">// Sort by ID before locking — every caller now acquires locks in the same
 // order, so the circular wait above becomes structurally impossible</span>
-<span class="keyword">public void</span> <span class="function">transferStock</span>(<span class="class-name">Long</span> fromProductId, <span class="class-name">Long</span> toProductId, <span class="keyword">int</span> quantity) {
+<span class="annotation">@Transactional</span>   <span class="comment">// both locks must be held until the same commit</span>
+<span class="keyword">public</span> <span class="keyword">void</span> transferStock(<span class="class-name">Long</span> fromProductId, <span class="class-name">Long</span> toProductId, <span class="keyword">int</span> quantity) {
     <span class="class-name">Long</span> first  = <span class="class-name">Math</span>.min(fromProductId, toProductId);
     <span class="class-name">Long</span> second = <span class="class-name">Math</span>.max(fromProductId, toProductId);
 
@@ -408,9 +421,9 @@ COMMIT;
                 <p>Autocommit is <code>true</code> by default on a JDBC
                     <code>Connection</code> — every statement commits on its own the
                     instant it executes. Multi-statement atomicity requires explicitly
-                    disabling it, and explicitly restoring it before the connection goes
-                    back to the pool, since a pooled connection with autocommit still
-                    disabled will silently corrupt the next borrower's behavior.</p>
+                    disabling it, and rolling back on every failure. HikariCP rolls back open work and restores autocommit
+                    when the connection returns to the pool, but not every pool does, so
+                    the example restores it explicitly.</p>
 
                 <pre><code><span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">Long</span> customerId, <span class="class-name">Long</span> productId, <span class="keyword">int</span> quantity, <span class="class-name">BigDecimal</span> total) <span class="keyword">throws</span> <span class="class-name">SQLException</span> {
     <span class="keyword">try</span> (<span class="class-name">Connection</span> conn = dataSource.getConnection()) {
@@ -432,7 +445,7 @@ COMMIT;
             }
 
             <span class="comment">// Savepoint: if the stock decrement fails due to insufficient stock,
-            // roll back only this part and mark the order as failed —
+            // roll back only this part and mark the order as cancelled —
             // without undoing the order row that was just inserted above.</span>
             <span class="class-name">Savepoint</span> beforeStockUpdate = conn.setSavepoint(<span class="string">"beforeStockUpdate"</span>);
 
@@ -444,7 +457,7 @@ COMMIT;
 
                 <span class="keyword">if</span> (decrementStock.executeUpdate() == <span class="number">0</span>) {
                     conn.rollback(beforeStockUpdate);
-                    markOrderFailed(conn, orderId, <span class="string">"INSUFFICIENT_STOCK"</span>);
+                    cancelOrder(conn, orderId, <span class="string">"INSUFFICIENT_STOCK"</span>);
                 } <span class="keyword">else</span> {
                     conn.releaseSavepoint(beforeStockUpdate);
                 }
@@ -452,11 +465,11 @@ COMMIT;
 
             conn.commit();
 
-        } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-            conn.rollback();
+        } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> | <span class="class-name">RuntimeException</span> e) {
+            conn.rollback();   <span class="comment">// for ANY failure: setAutoCommit(true) below would COMMIT whatever is still open</span>
             <span class="keyword">throw</span> e;
-        } <span class="keyword">finally</span> {
-            conn.setAutoCommit(<span class="keyword">true</span>);   <span class="comment">// mandatory before returning to the pool</span>
+        } finally {
+            conn.setAutoCommit(<span class="keyword">true</span>);   <span class="comment">// HikariCP also does it on close(); other pools may not</span>
         }
     }
 }</code></pre>
@@ -472,8 +485,10 @@ COMMIT;
         placeOrder(customerId, productId, quantity, total);
         <span class="keyword">break</span>;
     } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-        <span class="keyword">if</span> (<span class="string">"40001"</span>.equals(e.getSQLState()) && ++attempts < <span class="number">3</span>) {
-            <span class="keyword">continue</span>;   <span class="comment">// deadlock victim — safe to retry</span>
+        <span class="comment">// 40P01: deadlock in PostgreSQL. 40001: serialization failure, and deadlock in MySQL</span>
+        <span class="keyword">boolean</span> retryable = <span class="class-name">Set</span>.of(<span class="string">"40P01"</span>, <span class="string">"40001"</span>).contains(e.getSQLState());
+        <span class="keyword">if</span> (retryable &amp;&amp; ++attempts &lt; <span class="number">3</span>) {
+            continue;   <span class="comment">// the whole transaction was rolled back — safe to retry</span>
         }
         <span class="keyword">throw new</span> <span class="class-name">RuntimeException</span>(<span class="string">"Order failed after retries"</span>, e);
     }
@@ -529,11 +544,13 @@ UPDATE stock_levels
                     <ul>
                         <li>Keep transactions as short as possible — start late, commit early. No HTTP calls, no file I/O, no waiting on user input while a transaction is open</li>
                         <li>Express read-modify-write operations as a single atomic <code>UPDATE ... SET x = x - ?</code> statement whenever possible — it closes the lost-update window without needing any lock at all</li>
-                        <li>Choose the isolation level deliberately, per query if your driver allows it — don't raise it globally "just in case"; know exactly which anomaly you're preventing and why</li>
+                        <li>Choose the isolation level deliberately, per transaction — don't raise it globally "just in case"; know exactly which anomaly you're preventing and why</li>
                         <li>Use <code>FOR UPDATE SKIP LOCKED</code> for queue/worker-competing-for-rows patterns instead of plain <code>FOR UPDATE</code>, which serializes workers unnecessarily</li>
                         <li>Acquire locks on multiple rows in one consistent, codebase-wide order (e.g. ascending primary key) — this eliminates entire classes of deadlocks structurally, not reactively</li>
-                        <li>Catch the deadlock SQLState explicitly and retry with a bounded attempt count — a well-designed transaction should be safely retryable</li>
-                        <li>Explicitly reset <code>autocommit(true)</code> before returning a connection to the pool</li>
+                        <li>Catch the deadlock SQLState of your engine (<code>40P01</code> in PostgreSQL,
+                    <code>40001</code> in MySQL) and retry with a bounded attempt count — a well-designed transaction should be safely retryable</li>
+                        <li>Roll back on every exception, not only <code>SQLException</code>, before the connection
+                    goes back to the pool</li>
                     </ul>
 
                     <h3>❌ Don't</h3>
@@ -598,11 +615,11 @@ UPDATE stock_levels
                     gain new rows, a phantom read is structurally impossible — not
                     merely policy-prevented, but mechanically impossible given how MVCC
                     visibility works. What Postgres does not prevent at this level is a
-                    write-write conflict: if two transactions both try to update the
-                    same row based on their respective snapshots, the second to commit
-                    receives a serialization failure and must retry the whole
-                    transaction. This is a different failure mode than locking-based
-                    engines, where the second writer simply blocks instead of failing.</p>
+                    write-write conflict: if two transactions both try to update the same row based on their respective snapshots,
+                    the second waits and, once the first commits, receives a
+                    serialization failure and must retry the whole transaction. This is
+                    a different failure mode than READ COMMITTED, where the second
+                    writer waits and then continues with the updated row.</p>
                     </details>
 
                     <details class="qa">
@@ -611,10 +628,10 @@ UPDATE stock_levels
                     and B simultaneously holds a lock A needs — a circular wait where
                     neither can proceed. The database's deadlock detector periodically
                     scans the waits-for graph among active locks; when it finds a cycle,
-                    it picks one transaction as the victim (typically the cheapest to
-                    roll back) and aborts it with a deadlock error, letting the other
-                    proceed. The application must catch that specific error (SQLState
-                    <code>40001</code>) and retry the aborted transaction — treating it
+                    it picks one transaction as the victim (how depends on the engine) and aborts it with a
+                    deadlock error, letting the other
+                    proceed. The application must catch that specific error (SQLState <code>40P01</code> in
+                    PostgreSQL, <code>40001</code> in MySQL) and retry the aborted transaction — treating it
                     as a fatal error loses the operation. The real prevention, though,
                     is structural: always acquire locks on multiple rows in the same
                     consistent order across the entire codebase (for example, sorted by
@@ -636,8 +653,10 @@ UPDATE stock_levels
                     exactly the high-contention condition optimistic locking is usually
                     praised for avoiding elsewhere. Pessimistic locking instead serializes
                     writers cleanly through the lock queue — worse latency per request
-                    under load, but no wasted retry work and no risk of an update being
-                    silently lost. The trade-off to watch is deadlock risk: with multiple
+                    under load, but no wasted retry work and no risk of an update being silently lost. If the decrement
+                    needs no earlier read, a single <code>UPDATE ... SET quantity =
+                    quantity - ? WHERE product_id = ? AND quantity >= ?</code> gives the
+                    same guarantee with one round trip and a shorter lock. The trade-off to watch is deadlock risk: with multiple
                     rows locked per transaction, lock ordering (previous question)
                     becomes mandatory, not optional.</p>
                     </details>

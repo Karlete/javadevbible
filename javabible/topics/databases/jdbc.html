@@ -6,6 +6,9 @@
     <title>JDBC in Java: Connections &amp; PreparedStatement - JavaDev Bible</title>
     <meta name="description" content="The API that every Java database layer builds on — understanding JDBC makes you a better JPA developer, not just a better JDBC developer">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/databases/jdbc.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/databases/jdbc.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/databases/jdbc.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/databases/jdbc.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="JDBC in Java: Connections &amp; PreparedStatement">
@@ -76,6 +79,7 @@
             </nav>
             <h1>JDBC — Java Database Connectivity</h1>
             <p class="topic-subtitle">The API that every Java database layer builds on — understanding JDBC makes you a better JPA developer, not just a better JDBC developer</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 · PostgreSQL 19 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#databases" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -202,7 +206,7 @@
 <span class="class-name">HikariConfig</span> config = <span class="keyword">new</span> <span class="class-name">HikariConfig</span>();
 config.setJdbcUrl(<span class="string">"jdbc:postgresql://localhost:5432/shop"</span>);
 config.setUsername(<span class="string">"app"</span>);
-config.setPassword(<span class="string">"${DB_PASSWORD}"</span>);
+config.setPassword(<span class="class-name">System</span>.getenv(<span class="string">"DB_PASSWORD"</span>));   <span class="comment">// ${...} placeholders only work in Spring properties</span>
 config.setMaximumPoolSize(<span class="number">20</span>);
 <span class="class-name">DataSource</span> dataSource = <span class="keyword">new</span> <span class="class-name">HikariDataSource</span>(config);
 <span class="comment">// Pool sizing and tuning covered in Connection Pooling</span></code></pre>
@@ -222,13 +226,13 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
 
                 <h3>JDBC URL formats</h3>
                 <figure class="code-file">
-                    <figcaption><span class="code-path">order/OrderRepository.java — plain JDBC</span></figcaption>
+                    <figcaption><span class="code-path">JDBC connection URLs</span></figcaption>
                     <pre><code><span class="comment">// Format: jdbc:subprotocol://host:port/database[?options]</span>
 <span class="string">"jdbc:postgresql://localhost:5432/shop"</span>
-<span class="string">"jdbc:postgresql://prod-db.internal:5432/shop?ssl=true&sslmode=require"</span>
+<span class="string">"jdbc:postgresql://prod-db.internal:5432/shop?sslmode=verify-full"</span>   <span class="comment">// require encrypts, but does not check the certificate</span>
 
 <span class="string">"jdbc:mysql://localhost:3306/shop"</span>
-<span class="string">"jdbc:mysql://localhost:3306/shop?useSSL=true&serverTimezone=UTC"</span>
+<span class="string">"jdbc:mysql://localhost:3306/shop?sslMode=VERIFY_IDENTITY"</span>
 
 <span class="string">"jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1"</span>   <span class="comment">// in-memory, kept alive for test duration</span>
 <span class="string">"jdbc:h2:file:./data/shop"</span>               <span class="comment">// file-based H2</span></code></pre>
@@ -241,10 +245,11 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
             <section class="content-section">
                 <h2>PreparedStatement: the Only Correct Way to Send Parameters</h2>
                 <p>A <code>PreparedStatement</code> separates the SQL structure from
-                    the parameter values. The SQL is sent once; the database compiles
-                    it once; subsequent calls only send the values. This prevents SQL
+                    the parameter values. The values travel apart from the SQL text. This prevents SQL
                     injection (the values can never change the structure of the query)
-                    and allows the database to reuse the execution plan.</p>
+                    and allows the database to reuse the parsed statement when it is executed repeatedly
+                    (PostgreSQL's driver prepares it on the server from the fifth
+                    execution).</p>
 
                 <h3>SELECT — reading data</h3>
                 <pre><code><span class="keyword">public class</span> <span class="class-name">OrderRepository</span> {
@@ -276,7 +281,8 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
             }
 
         } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-            <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to find order: "</span> + id, e);
+            <span class="comment">// UncheckedSqlException is our own RuntimeException: Spring's DataAccessException is abstract</span>
+            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to find order: "</span> + id, e);
         }
     }
 
@@ -305,7 +311,7 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
             }
 
         } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-            <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to find orders by status"</span>, e);
+            <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to find orders by status"</span>, e);
         }
     }
 
@@ -321,24 +327,25 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
 
                 <h3>INSERT with generated key retrieval</h3>
                 <pre><code><span class="keyword">public long</span> <span class="function">save</span>(<span class="class-name">CreateOrderRequest</span> request) {
-    <span class="class-name">String</span> sql = <span class="string">"INSERT INTO orders (customer_id, status) VALUES (?, ?)"</span>;
+    <span class="class-name">String</span> sql = <span class="string">"INSERT INTO orders (customer_id, status, total) VALUES (?, ?, ?)"</span>;
 
     <span class="keyword">try</span> (<span class="class-name">Connection</span> conn = dataSource.getConnection();
-         <span class="class-name">PreparedStatement</span> ps = conn.prepareStatement(sql, <span class="class-name">Statement</span>.RETURN_GENERATED_KEYS)) {
+         <span class="class-name">PreparedStatement</span> ps = conn.prepareStatement(sql, <span class="keyword">new</span> <span class="class-name">String</span>[] {<span class="string">"id"</span>})) {   <span class="comment">// name the column you want back</span>
 
         ps.setLong(<span class="number">1</span>, request.customerId());
         ps.setString(<span class="number">2</span>, <span class="string">"PENDING"</span>);
+        ps.setBigDecimal(<span class="number">3</span>, request.total());
         ps.executeUpdate();
 
         <span class="keyword">try</span> (<span class="class-name">ResultSet</span> keys = ps.getGeneratedKeys()) {
             <span class="keyword">if</span> (keys.next()) {
                 <span class="keyword">return</span> keys.getLong(<span class="number">1</span>);   <span class="comment">// the auto-generated ID</span>
             }
-            <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"No key returned after insert"</span>, <span class="keyword">null</span>);
+            <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"No key returned after insert"</span>, <span class="keyword">null</span>);
         }
 
     } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-        <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to save order"</span>, e);
+        <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to save order"</span>, e);
     }
 }</code></pre>
 
@@ -360,7 +367,7 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
         }
 
     } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-        <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to update order status"</span>, e);
+        <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to update order status"</span>, e);
     }
 }
 
@@ -374,7 +381,7 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
         ps.executeUpdate();   <span class="comment">// returns the count; check it if idempotence matters</span>
 
     } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-        <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to delete order"</span>, e);
+        <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to delete order"</span>, e);
     }
 }</code></pre>
 
@@ -411,11 +418,11 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
 
         } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
             conn.rollback();
-            <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Batch insert failed"</span>, e);
+            <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Batch insert failed"</span>, e);
         }
 
     } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-        <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to get connection"</span>, e);
+        <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to get connection"</span>, e);
     }
 }</code></pre>
             </section>
@@ -441,7 +448,7 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
     }
 
     <span class="comment">// Place an order: debit stock and create the order atomically</span>
-    <span class="keyword">public long</span> <span class="function">placeOrder</span>(<span class="keyword">long</span> customerId, <span class="keyword">long</span> productId, <span class="keyword">int</span> quantity) {
+    <span class="keyword">public</span> <span class="keyword">long</span> placeOrder(<span class="keyword">long</span> customerId, <span class="keyword">long</span> productId, <span class="keyword">int</span> quantity, <span class="class-name">BigDecimal</span> total) {
         <span class="keyword">try</span> (<span class="class-name">Connection</span> conn = dataSource.getConnection()) {
             conn.setAutoCommit(<span class="keyword">false</span>);
 
@@ -463,9 +470,10 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
 
                 <span class="comment">// Step 2: create the order</span>
                 <span class="keyword">long</span> orderId;
-                <span class="class-name">String</span> orderSql = <span class="string">"INSERT INTO orders (customer_id, status) VALUES (?, 'PENDING')"</span>;
-                <span class="keyword">try</span> (<span class="class-name">PreparedStatement</span> ps = conn.prepareStatement(orderSql, <span class="class-name">Statement</span>.RETURN_GENERATED_KEYS)) {
+                <span class="class-name">String</span> orderSql = <span class="string">"INSERT INTO orders (customer_id, status, total) VALUES (?, 'PENDING', ?)"</span>;
+                <span class="keyword">try</span> (<span class="class-name">PreparedStatement</span> ps = conn.prepareStatement(orderSql, <span class="keyword">new</span> <span class="class-name">String</span>[] {<span class="string">"id"</span>})) {
                     ps.setLong(<span class="number">1</span>, customerId);
+                    ps.setBigDecimal(<span class="number">2</span>, total);
                     ps.executeUpdate();
                     <span class="keyword">try</span> (<span class="class-name">ResultSet</span> keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -482,25 +490,22 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
             }
 
         } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-            <span class="keyword">throw new</span> <span class="class-name">DataAccessException</span>(<span class="string">"Failed to place order"</span>, e);
+            <span class="keyword">throw new</span> <span class="class-name">UncheckedSqlException</span>(<span class="string">"Failed to place order"</span>, e);
         }
-        <span class="comment">// try-with-resources on Connection resets autoCommit and returns it to pool</span>
+        <span class="comment">// close() returns the connection to the pool, and HikariCP resets autoCommit</span>
     }
 }</code></pre>
                 </figure>
 
                 <div class="info-box important">
-                    <div class="info-box-title">Connection state must be clean before returning to the pool</div>
-                    <p>A connection pool reuses connections. If your code leaves
-                        <code>autoCommit=false</code> and an uncommitted transaction
-                        when the connection is returned to the pool, the next caller
-                        that borrows it inherits that dirty state. HikariCP's default
-                        configuration validates and resets connection state before
-                        reuse, but relying on that is fragile. The pattern above — using
-                        try-with-resources on the <code>Connection</code> — is the
-                        correct approach: the connection's <code>close()</code> returns
-                        it to the pool, and HikariCP's health check catches any leftover
-                        open transactions.</p>
+                    <div class="info-box-title">What happens to an unfinished transaction when the connection goes back to the pool</div>
+                    <p>A connection pool reuses connections. When your code calls <code>close()</code>, HikariCP rolls back any transaction left open
+                    and resets auto-commit, isolation level and read-only mode, so the
+                    next caller gets a clean connection. The danger is different: work
+                    you forgot to commit is lost without any error. Commit or roll back
+                    explicitly on every path, as above, and use try-with-resources so
+                    that <code>close()</code> always runs. Without a pool that resets
+                    the state, you must restore auto-commit yourself.</p>
                 </div>
             </section>
 
@@ -511,24 +516,23 @@ spring.datasource.hikari.connection-timeout=30000</code></pre>
                 <h2>Date and Time: The Part Everyone Gets Wrong</h2>
                 <p>JDBC's legacy date/time API (<code>java.sql.Date</code>,
                     <code>java.sql.Timestamp</code>) predates <code>java.time</code>
-                    and has well-known timezone conversion bugs. Since JDBC 4.2, the
+                    and depends on the JVM's default time zone when the column has none. Since JDBC 4.2, the
                     correct approach is to use <code>java.time</code> types directly
                     via <code>setObject()</code> and <code>getObject(Class)</code>.</p>
 
                 <figure class="code-file is-before">
-                    <figcaption><span class="code-label">Before</span> <span class="code-path">java.sql.Timestamp — converted through the JVM time zone</span></figcaption>
+                    <figcaption><span class="code-label">Before</span> <span class="code-path">java.sql.Timestamp in a TIMESTAMP column (without time zone)</span></figcaption>
                     <pre><code>ps.setTimestamp(<span class="number">1</span>, <span class="class-name">Timestamp</span>.from(instant));
-<span class="comment">// Timestamp.from() uses the JVM default timezone.</span>
-<span class="comment">// If the JVM and the database have different default timezones,</span>
-<span class="comment">// the stored value will be wrong by the offset difference.</span>
+<span class="comment">// An Instant is an exact moment, but the column stores no zone: the driver writes</span>
+<span class="comment">// the wall-clock time in the JVM's default time zone.</span>
 
 <span class="class-name">Timestamp</span> ts = rs.getTimestamp(<span class="string">"placed_at"</span>);
-<span class="comment">// Also uses the JVM timezone. If the server moved or the JVM default changed,</span>
-<span class="comment">// every historical timestamp reads as a different moment.</span></code></pre>
+<span class="comment">// Read back with the JVM's default zone. If it is no longer the one used to write,</span>
+<span class="comment">// every row becomes a different moment. (With TIMESTAMPTZ the moment is correct.)</span></code></pre>
                 </figure>
 
                 <figure class="code-file is-after">
-                    <figcaption><span class="code-label">After</span> <span class="code-path">java.time types, read and written directly (JDBC 4.2)</span></figcaption>
+                    <figcaption><span class="code-label">After</span> <span class="code-path">java.time types in a TIMESTAMPTZ column (JDBC 4.2)</span></figcaption>
                     <pre><code><span class="comment">// WRITING:</span>
 ps.setObject(<span class="number">1</span>, <span class="class-name">OffsetDateTime</span>.now(<span class="class-name">ZoneOffset</span>.UTC));   <span class="comment">// always UTC at the boundary</span>
 ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</span>.of(<span class="number">2026</span>, <span class="number">7</span>, <span class="number">1</span>));                <span class="comment">// date-only, no timezone</span>
@@ -570,14 +574,11 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
 
                 <figure class="code-file">
                     <figcaption><span class="code-path">pom.xml (excerpt)</span></figcaption>
-                    <figure class="code-file">
-                        <figcaption><span class="code-path">order/OrderRepository.java — with JdbcTemplate</span></figcaption>
-                        <pre><code><span class="comment">&lt;!-- Spring Boot auto-configures JdbcTemplate when this is on the classpath --&gt;</span>
-&lt;dependency&gt;
-    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
-    &lt;artifactId&gt;spring-boot-starter-jdbc&lt;/artifactId&gt;
-&lt;/dependency&gt;</code></pre>
-                    </figure>
+                    <pre><code><span class="comment">&lt;!-- Spring Boot auto-configures JdbcTemplate and JdbcClient when this is on the classpath --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-jdbc&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
                 </figure>
 
                 <pre><code><span class="annotation">@Repository</span>
@@ -601,7 +602,7 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
         <span class="keyword">return</span> jdbc.query(sql, <span class="keyword">this</span>::mapRow, status);
     }
 
-    <span class="comment">// Query for a single row — throws EmptyResultDataAccessException if nothing found</span>
+    <span class="comment">// Query for a single row — queryForObject throws EmptyResultDataAccessException if nothing found</span>
     <span class="keyword">public</span> <span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findById</span>(<span class="keyword">long</span> id) {
         <span class="keyword">try</span> {
             <span class="class-name">Order</span> order = jdbc.queryForObject(
@@ -624,15 +625,17 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
         );
     }
 
-    <span class="comment">// INSERT returning generated key</span>
-    <span class="keyword">public long</span> <span class="function">save</span>(<span class="keyword">long</span> customerId) {
+    <span class="comment">// INSERT returning the generated key. Name the column: with RETURN_GENERATED_KEYS, PostgreSQL</span>
+    <span class="comment">// returns the whole row and getKey() fails because it finds more than one value</span>
+    <span class="keyword">public</span> <span class="keyword">long</span> save(<span class="keyword">long</span> customerId, <span class="class-name">BigDecimal</span> total) {
         <span class="class-name">KeyHolder</span> keyHolder = <span class="keyword">new</span> <span class="class-name">GeneratedKeyHolder</span>();
-        jdbc.update(conn -> {
+        jdbc.update(conn -&gt; {
             <span class="class-name">PreparedStatement</span> ps = conn.prepareStatement(
-                <span class="string">"INSERT INTO orders (customer_id, status) VALUES (?, 'PENDING')"</span>,
-                <span class="class-name">Statement</span>.RETURN_GENERATED_KEYS
+                <span class="string">"INSERT INTO orders (customer_id, status, total) VALUES (?, 'PENDING', ?)"</span>,
+                <span class="keyword">new</span> <span class="class-name">String</span>[] {<span class="string">"id"</span>}
             );
             ps.setLong(<span class="number">1</span>, customerId);
+            ps.setBigDecimal(<span class="number">2</span>, total);
             <span class="keyword">return</span> ps;
         }, keyHolder);
         <span class="keyword">return</span> keyHolder.getKey().longValue();
@@ -656,6 +659,25 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
         );
     }
 }</code></pre>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">JdbcClient: the same access with a fluent API</div>
+                    <p>Since Spring Framework 6.1, <code>JdbcClient</code> covers the common cases of
+                        <code>JdbcTemplate</code> with less ceremony: named parameters, and an
+                        <code>optional()</code> that avoids the
+                        <code>EmptyResultDataAccessException</code> above. Spring Boot auto-configures
+                        it too.</p>
+                    <pre><code><span class="keyword">public</span> <span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; findById(<span class="keyword">long</span> id) {
+    <span class="keyword">return</span> jdbcClient.sql(<span class="string">""</span><span class="string">"
+            SELECT o.id, o.status, o.placed_at, c.email AS customer_email
+            FROM orders o JOIN customers c ON c.id = o.customer_id
+            WHERE o.id = :id
+            "</span><span class="string">""</span>)
+        .param(<span class="string">"id"</span>, id)
+        .query(<span class="keyword">this</span>::mapRow)
+        .optional();
+}</code></pre>
+                </div>
 
                 <div class="info-box note">
                     <div class="info-box-title">JdbcTemplate vs JPA — when to use which</div>
@@ -688,7 +710,7 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
 <span class="keyword">public interface</span> <span class="class-name">OrderDao</span> {
     <span class="class-name">Optional</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findById</span>(<span class="keyword">long</span> id);
     <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findByStatus</span>(<span class="class-name">String</span> status);
-    <span class="keyword">long</span> <span class="function">save</span>(<span class="keyword">long</span> customerId);
+    <span class="keyword">long</span> save(<span class="keyword">long</span> customerId, <span class="class-name">BigDecimal</span> total);
     <span class="keyword">boolean</span> <span class="function">updateStatus</span>(<span class="keyword">long</span> orderId, <span class="class-name">String</span> newStatus);
     <span class="keyword">void</span> <span class="function">delete</span>(<span class="keyword">long</span> orderId);
 }
@@ -745,7 +767,7 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
                         <li>Always use <code>PreparedStatement</code> for any SQL with parameters — <code>Statement</code> is only for parameter-free DDL and migrations</li>
                         <li>Always use try-with-resources for <code>Connection</code>, <code>PreparedStatement</code>, and <code>ResultSet</code> — in that order, innermost first</li>
                         <li>Check <code>executeUpdate()</code>'s return value for UPDATE and DELETE — a return of 0 means the WHERE clause matched nothing; silently ignoring it is how ghost updates happen</li>
-                        <li>Use <code>rs.getObject("col", SomeClass.class)</code> for nullable columns and all <code>java.time</code> types — it returns <code>null</code> correctly and avoids the timezone conversion bugs of <code>getTimestamp()</code></li>
+                        <li>Use <code>rs.getObject("col", SomeClass.class)</code> for nullable columns and all <code>java.time</code> types — it returns <code>null</code> correctly and does not depend on the JVM's time zone</li>
                         <li>Flush batch inserts in chunks (every 500–1000 rows) rather than accumulating everything into a single batch — unbounded batches exhaust heap on large imports</li>
                         <li>Use <code>JdbcTemplate</code> in Spring applications rather than managing connections manually — it handles the boilerplate correctly and translates <code>SQLException</code> to Spring's unchecked exception hierarchy</li>
                     </ul>
@@ -754,7 +776,7 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
                     <ul>
                         <li>Don't use <code>DriverManager.getConnection()</code> in server code — it creates a new physical connection every call with no pooling, no timeout, and no lifecycle management</li>
                         <li>Don't concatenate parameters into SQL strings — even for "safe" internal values like enum names or column identifiers; if you must build dynamic SQL, use a whitelist and validate against it before interpolating</li>
-                        <li>Don't leave transactions uncommitted when returning a connection to the pool — dirty connection state is inherited by the next borrower, causing mysterious transaction bugs</li>
+                        <li>Don't leave transactions uncommitted when returning a connection to the pool — HikariCP rolls them back, and the work disappears without an error</li>
                         <li>Don't use <code>rs.getTimestamp()</code> for datetime columns in production — use <code>rs.getObject("col", OffsetDateTime.class)</code> to avoid JVM-timezone-dependent conversion</li>
                         <li>Don't catch <code>SQLException</code> and do nothing with it (or just print the stack trace) — wrap it in a meaningful unchecked exception that carries context for the caller</li>
                     </ul>
@@ -805,8 +827,9 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
                         <summary>A batch insert of 100,000 rows runs for 90 seconds. Your colleague suggests wrapping it in a single transaction to speed it up. Will it work, and why?</summary>
-                        <p>Yes, and substantially. Without an explicit transaction, each row
-                    in the batch auto-commits independently, forcing the database to
+                        <p>Yes, and substantially, if the rows are being committed one by one. With auto-commit on
+                    and one <code>executeUpdate()</code> per row, each row is its own
+                    transaction, forcing the database to
                     perform one fsync per row — writing to the write-ahead log and
                     confirming durability 100,000 times. A single surrounding
                     transaction batches all 100,000 row insertions into one WAL flush
@@ -822,18 +845,17 @@ ps.setObject(<span class="number">2</span>, <span class="class-name">LocalDate</
 
                     <details class="qa">
                         <summary>You switch from <code>rs.getTimestamp("placed_at")</code> to <code>rs.getObject("placed_at", OffsetDateTime.class)</code>. What was wrong with the first approach?</summary>
-                        <p><code>getTimestamp()</code> internally applies the JVM's default
-                    timezone when constructing the <code>java.sql.Timestamp</code>.
-                    If the JVM's <code>user.timezone</code> property differs from the
-                    timezone the database stores or was written with — or if the server
-                    is redeployed with a different timezone setting — every historical
-                    timestamp reads as a shifted moment. This is a genuine production
-                    bug that typically appears when a service is migrated to a different
-                    region or when a JVM's default timezone changes. <code>getObject(col,
-                    OffsetDateTime.class)</code> uses the JDBC 4.2 type mapping directly,
-                    reading the timezone-aware value from the database without applying
-                    any local timezone conversion. The result is always the absolute
-                    moment in time stored, regardless of the JVM's locale settings.</p>
+                        <p>It depends on the column. In a bare <code>TIMESTAMP</code> column there is no zone, so
+                    <code>getTimestamp()</code> interprets the value in the JVM's
+                    default time zone. If the service moves to a server with another
+                    zone, or <code>user.timezone</code> changes, every historical row
+                    reads as a shifted moment. In a <code>TIMESTAMPTZ</code> column
+                    <code>getTimestamp()</code> does return the right moment, but as a
+                    legacy mutable type whose <code>toString()</code> and calendar
+                    methods still show the JVM's zone. <code>getObject(col,
+                    OffsetDateTime.class)</code> gives the exact moment with an explicit
+                    offset, whatever the JVM's
+                        settings.</p>
                     </details>
 
                     <details class="qa">

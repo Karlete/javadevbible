@@ -327,3 +327,1530 @@ Solución 3: batch size (alternativa global para asociaciones lazy)
 
 @@ a2b5c77bf4
 El N+1 ocurre cuando cargar N entidades provoca N consultas adicionales para cargar una asociación lazy, una por entidad en lugar de un único JOIN. Detección: activa el log de SQL (<code>logging.level.org.hibernate.SQL=DEBUG</code> para las sentencias y, en Hibernate 6+, <code>logging.level.org.hibernate.orm.jdbc.bind=TRACE</code> para los parámetros enlazados) y busca consultas idénticas repetidas que solo cambian en el parámetro del ID. Solución: usa JOIN FETCH o <code>@EntityGraph</code> en la consulta que necesita la asociación.
+
+@@ 1666402309
+JPA (Hibernate)
+
+@@ 2337994252
+Optimista
+
+@@ 3646705198
+Una réplica de lectura es asíncrona. Una escritura recién confirmada en la primaria puede tardar entre milisegundos y segundos en verse en la réplica, según la carga y la red. Si un usuario escribe datos y necesita leerlos de inmediato, dirigir esa lectura a una réplica puede devolver datos obsoletos. Los patrones habituales son: leer siempre tus propias escrituras de la primaria durante una breve ventana de tiempo tras escribir; o usar una sesión fija (sticky) que dirija las peticiones del usuario a la primaria durante un periodo configurable después de cualquier escritura. Nunca des por hecho que los datos de la réplica son coherentes de inmediato con los de la primaria.
+
+@@ c0b380e4dc
+Connection pooling de bases de datos con HikariCP - JavaDev Bible
+
+@@ e5c5b5bdf7
+Por qué toda aplicación Java en producción usa un pool de conexiones, cómo dimensionarlo bien y cómo diagnosticar los fallos más comunes en producción
+
+@@ 37a70fd8a8
+Connection pooling de bases de datos con HikariCP
+
+@@ bffa81f853
+Connection pooling
+
+@@ 18fc0452e1
+<a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / Connection pooling
+
+@@ dd57ae32b9
+Comprobado con HikariCP 7.1 · Spring Boot 4.2 · PostgreSQL 19 — <time datetime="2026-12-25">diciembre de 2026</time>
+
+@@ fe341871f1
+¿Qué es un pool de conexiones y qué problema resuelve?
+
+@@ 6af30c13dd
+Abrir una conexión física a una base de datos es caro. La secuencia es: resolución DNS, handshake TCP de tres pasos, negociación TLS (en producción, siempre), autenticación en la base de datos e inicialización de la sesión en el servidor. En una red local son 5–20ms. En una red cloud entre zonas de disponibilidad pueden ser 50–200ms. Para una API que responde en 10ms, gastar 100ms por petición en establecer la conexión es el coste dominante; la consulta en sí es la parte barata.
+
+@@ 7b700acafd
+Un pool de conexiones lo resuelve <strong>manteniendo abierto un conjunto de conexiones físicas y reutilizándolas</strong>. Cuando tu código llama a <code>dataSource.getConnection()</code>, el pool te entrega una conexión ya abierta en menos de 1ms. Cuando llamas a <code>conn.close()</code>, la conexión no se destruye: vuelve al pool para el siguiente que la pida.
+
+@@ 2cf4585a99
+<span class="code-label">Antes</span> <span class="code-path">order/OrderRepository.java — una conexión física nueva en cada llamada</span>
+
+@@ 45e7078b71
+<span class="code-label">Después</span> <span class="code-path">order/OrderRepository.java — toma prestada una conexión ya abierta</span>
+
+@@ 1e72dda1e1
+El ciclo de vida del pool: lo que ocurre de verdad al arrancar y en cada petición:
+
+@@ 6512ee1541
+Conexión
+
+@@ 991ddc037b
+Al arrancar (<code>minimumIdle</code> creadas de antemano)
+
+@@ 0d05d4dd9d
+Bajo carga
+
+@@ 1adbcc344b
+libre
+
+@@ 81c9eb36b6
+<strong>ocupada</strong>
+
+@@ ad0e42bf91
+<code>dataSource.getConnection()</code> entrega una conexión libre que ya está abierta: sin handshake TCP ni autenticación. <code>conn.close()</code> <strong>no</strong> cierra el socket: el pool intercepta la llamada y vuelve a marcar la conexión como libre. Por eso olvidar <code>close()</code> es una fuga, no solo un descuido.
+
+@@ 3c0872a5d8
+El pool tiene además una segunda ventaja menos evidente: limita el número total de conexiones concurrentes que tu aplicación puede abrir contra la base de datos. El <code>max_connections</code> por defecto de PostgreSQL es 100; el de MySQL, 151. Con un pool de 20, una aplicación Spring Boot con 500 hilos HTTP concurrentes sigue manteniendo solo 20 conexiones; los otros 480 hilos esperan a que quede una disponible. Sin pool, 500 peticiones concurrentes podrían abrir 500 conexiones y desbordar el límite de conexiones y la memoria del servidor de base de datos.
+
+@@ 4b11aa7784
+HikariCP: la opción por defecto, y por qué
+
+@@ af0f3c7d6d
+HikariCP es el pool de conexiones por defecto de Spring Boot desde la versión 2.0 (2018). Supera de forma constante a las alternativas en los benchmarks, su código es pequeño y auditable, y la documentación de su autor sobre el tamaño del pool es la referencia más citada del sector. En 2026 no hay ninguna buena razón para elegir otro pool en un proyecto nuevo.
+
+@@ 778627418c
+Pool
+
+@@ 36d7aca156
+Cuándo te lo encontrarás
+
+@@ 3543088d12
+<strong>HikariCP</strong>
+
+@@ 454093947f
+Por defecto en Spring Boot, el mejor rendimiento
+
+@@ 00bdfd6440
+Todos los proyectos nuevos
+
+@@ d08804aa86
+Apache DBCP2
+
+@@ fc95ed0910
+Maduro, con mantenimiento activo
+
+@@ 81a60424e7
+Proyectos legacy, o cuando ya usas el stack de Apache Commons
+
+@@ d5d04603d5
+Antiguo; sigue publicando versiones, pero rara vez se elige en proyectos nuevos
+
+@@ 0755b8aedc
+Configuraciones XML de Hibernate legacy anteriores a 2015
+
+@@ 7e7a732c2e
+Tomcat JDBC Pool
+
+@@ 1dc2d01f4a
+Bueno, incluido con Tomcat
+
+@@ 37e1c172f5
+Despliegues con Tomcat embebido anteriores al cambio de Spring Boot a HikariCP
+
+@@ ce311abe7b
+Dependencia
+
+@@ a26de5a1cd
+<span class="code-path">pom.xml (fragmento)</span>
+
+@@ 30555fde87
+Configuración: todos los parámetros que importan
+
+@@ 3024fa83eb
+application.properties de Spring Boot
+
+@@ c95728035a
+<span class="code-path">src/main/resources/application.properties</span>
+
+@@ db4d5e132a
+Qué hace realmente cada parámetro
+
+@@ f699f295e5
+Parámetro
+
+@@ b6fc8850b7
+Qué controla
+
+@@ fcebf81cc2
+Recomendación en producción
+
+@@ 7f0bf0130c
+Máximo total de conexiones abiertas (libres + activas)
+
+@@ 67d03d626a
+Empieza en 10; súbelo solo ante una presión medida. Consulta la sección sobre el tamaño.
+
+@@ ce922bc484
+Mínimo de conexiones que se mantienen vivas cuando hay poco tráfico
+
+@@ d1b826a829
+Igual que <code>maximum-pool-size</code> para una latencia constante; menor en entornos con recursos limitados
+
+@@ 888efc6e95
+Cuánto espera quien pide una conexión cuando el pool está lleno
+
+@@ e105f26210
+5000ms (5s). No 30s: si el pool lleva 30 segundos lleno, algo ya está roto
+
+@@ 09bfb61ec5
+Edad máxima de una conexión antes de retirarla y sustituirla
+
+@@ 479bb20626
+Menor que cualquier límite de tiempo de conexión de la base de datos o de la red; mira la advertencia más abajo
+
+@@ 2eac273e0e
+Frecuencia de una consulta ligera de keepalive en las conexiones libres
+
+@@ bed1bc7907
+Menor que el timeout de inactividad más corto del camino (firewall, balanceador, base de datos). 120s es seguro en la mayoría de las nubes
+
+@@ d975e876e8
+Escribe un warning en el log si una conexión se retiene más de este valor en milisegundos
+
+@@ 7605236461
+Siempre activo en dev/staging. En producción añade un coste menor, pero detecta pronto las fugas reales
+
+@@ 37c1dd2991
+<code>max-lifetime</code> debe ser menor que cualquier límite del camino, o las conexiones morirán dentro del pool
+
+@@ 17eaeb117f
+Algo ajeno al pool puede cerrar una conexión. MySQL cierra las inactivas tras <code>wait_timeout</code> (8 horas por defecto). PostgreSQL no las cierra salvo que configures <code>idle_session_timeout</code>, pero los firewalls, las pasarelas NAT y los balanceadores suelen descartar las conexiones inactivas a los pocos minutos, sin avisar a ninguna de las partes. HikariCP comprueba una conexión antes de prestarla si lleva más de 500 ms sin usarse, y la descarta si está muerta, así que el síntoma habitual es un warning <code>Failed to validate connection</code> y una petición lenta. Si la conexión muere mientras se está usando, la consulta falla con <code>"Connection reset"</code> o <code>"An I/O error occurred while sending to the backend"</code>. Dos ajustes lo evitan: <code>keepalive-time</code> hace ping a las conexiones libres para que no venza ningún timeout de inactividad, y <code>max-lifetime</code> sustituye cada conexión antes de que alcance un límite de edad total. HikariCP recomienda un <code>max-lifetime</code> varios segundos menor que cualquiera de esos límites; su valor por defecto es de 30 minutos.
+
+@@ 5015901b50
+Propiedades específicas del driver de MySQL
+
+@@ 4900ea581d
+El tamaño del pool: la realidad contraria a la intuición
+
+@@ 6dbf092599
+El error más común con los pools de conexiones es hacerlos demasiado grandes. La intuición, "más conexiones, más throughput", es errónea. Un servidor de base de datos tiene un número fijo de núcleos y discos. Añadir más conexiones de las que la CPU y el subsistema de E/S pueden atender a la vez provoca cambios de contexto y presión de memoria en la base de datos, lo que <em>reduce</em> el throughput.
+
+@@ 6d131151f2
+La fórmula de HikariCP
+
+@@ dae6f5ad81
+Dimensionar para tu carga real
+
+@@ 568f994d95
+Los hilos virtuales (Java 21+) cambian el cálculo del tamaño
+
+@@ c471c0a180
+Tradicionalmente, el tamaño del pool está ligado al número de hilos de plataforma, porque cada hilo de plataforma bloqueado retiene una conexión a la base de datos mientras espera la E/S. Con hilos virtuales (<code>spring.threads.virtual.enabled=true</code> en Spring Boot 3.2+), los hilos de plataforma se liberan durante la E/S bloqueante de JDBC, pero la conexión JDBC en sí sigue retenida. La consecuencia: puedes tener un millón de hilos virtuales pidiendo datos, pero el tamaño del pool sigue limitando cuántas consultas se ejecutan a la vez. Los hilos virtuales hacen que agotar los hilos de plataforma sea menos problemático, pero <em>no</em> eliminan el agotamiento del pool de conexiones. Más bien al contrario: como los hilos virtuales hacen trivial lanzar más llamadas concurrentes a la base de datos, un pool demasiado pequeño se convierte antes en el cuello de botella. Ajusta el tamaño del pool según la capacidad de la base de datos (la fórmula de arriba), no según el número de hilos.
+
+@@ a0698ce165
+Ten en cuenta todas las instancias al dimensionar
+
+@@ e6e75e07ca
+Si despliegas tres instancias de tu aplicación y cada una tiene un pool de 20, el servidor de base de datos ve 60 conexiones. El <code>max_connections</code> por defecto de PostgreSQL es 100: tres instancias de 40 lo agotarían. Conexiones totales a la base de datos = <code>pool_size × instance_count</code>. Conoce ese número y asegúrate de que cabe en los límites de la base de datos, con margen para conexiones de administración y crecimiento futuro.
+
+@@ 0ce91957ba
+Monitorización: qué vigilar y qué significan los números
+
+@@ cf7f7e96b3
+El agotamiento del pool es el incidente de producción relacionado con la base de datos más común que en realidad no es un problema de la base de datos. Entender qué métricas vigilar y qué indican te permite diagnosticar la causa raíz en lugar de limitarte a aumentar el tamaño del pool (lo que a menudo enmascara el problema real en vez de arreglarlo).
+
+@@ 3a16605ac0
+Métricas de Spring Boot Actuator
+
+@@ d9570ef488
+Leer la salida del log de HikariCP
+
+@@ e39b48d63b
+Diagnosticar los tres fallos más comunes
+
+@@ 31cbbc26a8
+Inspeccionar el pool desde el código (cuando no hay Actuator)
+
+@@ 6ed8542b16
+Varios DataSources: primaria y réplica de lectura
+
+@@ aa5da54d4c
+Un patrón habitual en producción es dirigir las consultas de solo lectura a una réplica y las escrituras a la base de datos primaria. Esto requiere dos pools separados. La autoconfiguración de Spring Boot solo gestiona un DataSource; si hay varios, los configuras a mano.
+
+@@ 70dad938c6
+<span class="code-path">catalog/ProductReportRepository.java</span>
+
+@@ 7cf20bdb85
+El retraso de replicación es un problema real al dirigir lecturas a una réplica
+
+@@ 64163b1f10
+Pon <code>max-lifetime</code> por debajo de cualquier límite de conexión de la base de datos o de la red, y <code>keepalive-time</code> por debajo de sus timeouts de inactividad
+
+@@ ae674d9f69
+Pon <code>connection-timeout</code> en 5 segundos, no en 30: si el pool lleva 30 segundos agotado, ya tienes un incidente; fallar rápido permite a quien llama reintentar o devolver antes un error
+
+@@ 157d91a32b
+Activa <code>leak-detection-threshold</code> en todos los entornos que no sean producción; bastan 10 segundos para detectar la mayoría de las fugas durante el desarrollo
+
+@@ f065040fc4
+Pon nombre a tu pool con <code>pool-name</code>: todas las líneas de log y las métricas lo incluyen, lo que facilita buscarlo cuando tienes varios DataSources
+
+@@ 2e4f095be3
+Calcula <code>pool_size × instance_count</code> y comprueba que cabe en el <code>max_connections</code> de la base de datos antes de desplegar
+
+@@ 4914d1f059
+Usa las métricas de Actuator para vigilar <code>hikaricp.connections.pending</code>: cualquier valor distinto de cero bajo carga sostenida es la primera señal de un problema de capacidad o de una fuga
+
+@@ a82a9dfab3
+No pongas <code>maximum-pool-size</code> en 100 o más por defecto: casi siempre empeora el rendimiento en lugar de mejorarlo, y puede agotar el límite de conexiones de la base de datos
+
+@@ e4e3cdea43
+No aumentes el tamaño del pool como primera respuesta a un timeout: antes diagnostica si la causa es una fuga, una consulta lenta o una saturación real
+
+@@ b6c46204b5
+No retengas una conexión abierta mientras haces trabajo ajeno a la base de datos: ni llamadas HTTP, ni E/S de ficheros, ni sleep() dentro de un bloque try que tenga una conexión
+
+@@ 95f7c915d3
+No copies las propiedades <code>cachePrepStmts</code> y <code>prepStmtCacheSize</code> de MySQL a una configuración de PostgreSQL: son del driver de MySQL, y otros drivers las ignoran en silencio o emiten warnings
+
+@@ 522df5fdc8
+No des por hecho que los hilos virtuales eliminan la necesidad de dimensionar el pool: reducen el agotamiento de hilos de plataforma, pero el pool de conexiones sigue siendo el límite estricto de concurrencia en la base de datos
+
+@@ ea5e4e59b4
+¿Qué es un pool de conexiones y por qué es necesario?
+
+@@ c98d0658a6
+Un pool de conexiones mantiene un conjunto de conexiones ya abiertas a la base de datos que el código de la aplicación toma prestadas y devuelve. Sin él, cada llamada a la base de datos abriría una conexión TCP física nueva, una operación de 50–200ms que domina el tiempo total de la petición cuando las consultas son rápidas. El pool también limita el número total de conexiones, lo que evita que la aplicación desborde la capacidad del servidor de base de datos bajo carga.
+
+@@ fba58c02ec
+¿Qué ocurre cuando se llama a <code>conn.close()</code> en una conexión de un pool?
+
+@@ 9679603baa
+No se cierra nada físicamente. La conexión vuelve al pool y queda marcada como disponible para el siguiente. La implementación de <code>close()</code> del pool restablece el estado de la conexión (hace rollback de las transacciones abiertas y restaura el auto-commit) y la deja disponible de nuevo. La conexión TCP real solo se cierra cuando el pool la retira por <code>max-lifetime</code> o por un error.
+
+@@ 1d150e06c9
+¿Qué controla <code>maximum-pool-size</code>?
+
+@@ 80bc66dfe1
+El número total de conexiones físicas a la base de datos que el pool mantiene en un momento dado, tanto activas (en uso) como libres (en espera). Si todas están activas y una petición nueva intenta tomar una, espera hasta <code>connection-timeout</code> milisegundos a que quede alguna disponible antes de lanzar una excepción.
+
+@@ e9095ef528
+Tu aplicación lanza <code>HikariPool-1 - Connection is not available, request timed out after 5000ms</code> con carga moderada. Subir <code>maximum-pool-size</code> de 10 a 50 lo arregla. Seis semanas después vuelve el mismo error. ¿Qué está pasando probablemente y cuál es la forma correcta de diagnosticarlo?
+
+@@ 5e3b2d07b1
+La causa raíz probable es una fuga de conexiones: código que toma una conexión y nunca la devuelve, ya sea por un bug en la gestión de excepciones o porque un camino del código que debería usar try-with-resources no lo hace. Aumentar el tamaño del pool retrasó el agotamiento, pero no arregló la fuga; con tiempo y tráfico suficientes, el nuevo pool más grande también se agotará. Lo correcto es poner <code>leak-detection-threshold</code> en un valor bajo (5000ms) y buscar en los logs warnings con un stack trace que señale dónde se obtuvo la conexión que nunca se devolvió. Una vez arreglada la fuga, el tamaño del pool puede volver a un valor calibrado por la carga real, no por la rapidez con que la fuga lo agota.
+
+@@ 65afa62ed9
+Las primeras peticiones del día son lentas y el log muestra warnings <code>Failed to validate connection</code> de HikariCP. Las siguientes van bien. ¿Cuál es la causa más probable y cómo se arregla?
+
+@@ a4e1a709c4
+Algo cerró durante la noche las conexiones inactivas: a menudo un firewall, una pasarela NAT o un balanceador, a veces la propia base de datos. HikariCP comprueba cualquier conexión que lleve más de 500 ms sin usarse antes de prestarla, así que rara vez entrega una muerta, pero las primeras peticiones pagan las comprobaciones fallidas y la apertura de conexiones nuevas. Si la red descarta paquetes en silencio, cada comprobación puede tardar hasta que venza su timeout. La solución es poner <code>keepalive-time</code> por debajo del timeout de inactividad más corto del camino, para que las conexiones libres reciban un ping y nunca caduquen, y <code>max-lifetime</code> por debajo de cualquier límite de edad total de una conexión.
+
+@@ 60deed47b0
+Activas los hilos virtuales con <code>spring.threads.virtual.enabled=true</code>. Un compañero sostiene que ahora puedes subir <code>maximum-pool-size</code> a 500 porque los hilos virtuales abaratan la E/S bloqueante. ¿Es correcto?
+
+@@ b4b92c506b
+No. Los hilos virtuales resuelven el agotamiento de hilos de plataforma: un hilo virtual bloqueado en E/S de JDBC cede su hilo portador, que puede ejecutar otros hilos virtuales. Pero la conexión JDBC en sí sigue retenida durante toda la consulta. Con <code>maximum-pool-size=500</code> le estarías pidiendo al servidor de base de datos que gestione 500 consultas concurrentes, cada una con su conexión: es un problema de recursos de la base de datos, no de hilos. Un servidor de base de datos con 8 núcleos puede procesar a la vez unas 8-16 consultas; 500 conexiones compitiendo por esos núcleos añaden coste de planificación y presión de memoria, lo que reduce el throughput. El tamaño correcto del pool lo determina la capacidad de la base de datos (núcleos × 2 + número de discos, ajustado a la carga), no cuántos hilos virtuales puede crear la JVM.
+
+@@ 520950aa48
+<a href="jdbc.html" class="related-link"><span class="related-icon">🔌</span>JDBC</a> <a href="../jakarta-ee/jpa.html" class="related-link"><span class="related-icon">🗃️</span>JPA (Java Persistence API)</a> <a href="transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../advanced/multithreading.html" class="related-link"><span class="related-icon">🧵</span>Multithreading y concurrencia</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+
+@@ 5e5ef3240a
+JDBC en Java: conexiones y PreparedStatement - JavaDev Bible
+
+@@ ed3f27886b
+La API sobre la que se construyen todas las capas de base de datos en Java: entender JDBC te hace mejor desarrollador de JPA, no solo de JDBC
+
+@@ 8865c511b5
+JDBC en Java: conexiones y PreparedStatement
+
+@@ 92199dcb63
+JDBC — Java Database Connectivity
+
+@@ 05589b0cb9
+JDBC en Java: conexiones y PreparedStatement
+
+@@ 3e4c6ba29c
+<a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / JDBC
+
+@@ 7f89bbb709
+Comprobado con Java 25 · Spring Boot 4.2 · PostgreSQL 19 — <time datetime="2026-12-25">diciembre de 2026</time>
+
+@@ f5837dd09c
+¿Qué es JDBC y por qué debería aprenderlo quien usa JPA?
+
+@@ 56a0318a4c
+JDBC (Java Database Connectivity) es la API estándar de Java para comunicarse con bases de datos relacionales. Es un conjunto de interfaces en <code>java.sql</code> y <code>javax.sql</code>; los fabricantes de bases de datos aportan las implementaciones concretas en forma de drivers. Tu código usa la misma API tanto si la base de datos es PostgreSQL como si es MySQL u Oracle.
+
+@@ 47ded6eab4
+Todas las abstracciones de base de datos en Java (Hibernate, Spring Data JPA, Spring JDBC, MyBatis, jOOQ) acaban traduciendo tus operaciones de alto nivel a JDBC. Cuando JPA genera una consulta inesperada, cuando Hibernate lanza una excepción críptica, cuando una consulta es inexplicablemente lenta, la investigación siempre termina en el SQL real enviado por una conexión JDBC. Entender JDBC es lo que te permite depurar esas situaciones en lugar de adivinar.
+
+@@ 832d33bdcf
+Interfaz de JDBC
+
+@@ 7431e3df24
+Paquete
+
+@@ 2b9fcae499
+Fábrica de conexiones: el punto de entrada en cualquier aplicación real
+
+@@ 2f5297a88b
+Una sesión con la base de datos; gestiona las transacciones
+
+@@ f36f7c2ddf
+Sentencia SQL parametrizada: el único tipo que deberías usar para consultas con parámetros
+
+@@ 83d192dbb6
+Cursor sobre los resultados de la consulta, fila a fila
+
+@@ 59735093d1
+Sentencia sin parámetros: migraciones DDL, nunca DML con datos de usuario
+
+@@ 53624238c2
+Preparación: driver y DataSource
+
+@@ d17d58b4f6
+Dependencia del driver
+
+@@ 51539087d8
+DataSource frente a DriverManager
+
+@@ 8cf23de229
+<code>DriverManager</code> no es para producción: entiende la diferencia
+
+@@ d3448c0c3b
+<code>DriverManager.getConnection()</code> crea una conexión TCP física nueva a la base de datos en cada llamada. Es el mecanismo que existía en JDBC 1.0 (1997), y es la forma correcta de entender que una conexión es un recurso físico. No es la forma correcta de ejecutar un servidor bajo carga. Un servidor PostgreSQL con la configuración por defecto permite unas 100 conexiones simultáneas; una aplicación Spring Boot con peticiones concurrentes las agotaría al instante sin un pool. <code>DataSource</code> es la interfaz que implementan los pools de conexiones: tu código obtiene del pool una conexión lógica, la usa y la devuelve; el pool gestiona por debajo las conexiones TCP físicas. En una aplicación Spring Boot en producción nunca llamas a <code>DriverManager</code>.
+
+@@ 948aec5925
+Formatos de URL de JDBC
+
+@@ a371272e50
+<span class="code-path">URLs de conexión JDBC</span>
+
+@@ 28b23704b5
+PreparedStatement: la única forma correcta de enviar parámetros
+
+@@ 9a027353d6
+Un <code>PreparedStatement</code> separa la estructura del SQL de los valores de los parámetros. Los valores viajan aparte del texto SQL. Esto evita la inyección SQL (los valores nunca pueden cambiar la estructura de la consulta) y permite a la base de datos reutilizar la sentencia ya analizada cuando se ejecuta repetidamente (el driver de PostgreSQL la prepara en el servidor a partir de la quinta ejecución).
+
+@@ d6c0e6f5ee
+SELECT: leer datos
+
+@@ 24359336a0
+INSERT con recuperación de la clave generada
+
+@@ 4a0bdca064
+UPDATE y DELETE: comprueba siempre las filas afectadas
+
+@@ cd185b8771
+INSERT por lotes: cuando importa el rendimiento
+
+@@ 831864dfe1
+Gestión de transacciones en JDBC
+
+@@ 4b877ec0e2
+Por defecto, cada sentencia en JDBC hace auto-commit de inmediato. Para agrupar varias sentencias en una única operación atómica, desactiva el auto-commit, ejecuta las sentencias y después haz commit o rollback.
+
+@@ 4482741dbf
+<span class="code-path">order/OrderFulfillmentService.java</span>
+
+@@ 4326c6ca4a
+Qué le ocurre a una transacción sin terminar cuando la conexión vuelve al pool
+
+@@ e7d2c23655
+Un pool de conexiones reutiliza las conexiones. Cuando tu código llama a <code>close()</code>, HikariCP hace rollback de cualquier transacción que quedara abierta y restablece el auto-commit, el nivel de aislamiento y el modo de solo lectura, así que el siguiente recibe una conexión limpia. El peligro es otro: el trabajo al que olvidaste hacer commit se pierde sin ningún error. Haz commit o rollback explícitamente en todos los caminos, como arriba, y usa try-with-resources para que <code>close()</code> se ejecute siempre. Sin un pool que restablezca el estado, debes restaurar tú el auto-commit.
+
+@@ 8f2d66ecad
+Fecha y hora: la parte que todo el mundo hace mal
+
+@@ 0d2ab45322
+La API heredada de fecha y hora de JDBC (<code>java.sql.Date</code>, <code>java.sql.Timestamp</code>) es anterior a <code>java.time</code> y depende de la zona horaria por defecto de la JVM cuando la columna no tiene ninguna. Desde JDBC 4.2, lo correcto es usar directamente los tipos de <code>java.time</code> con <code>setObject()</code> y <code>getObject(Class)</code>.
+
+@@ 721c197cc0
+<span class="code-label">Antes</span> <span class="code-path">java.sql.Timestamp en una columna TIMESTAMP (sin zona horaria)</span>
+
+@@ 53978e60c5
+<span class="code-label">Después</span> <span class="code-path">tipos de java.time en una columna TIMESTAMPTZ (JDBC 4.2)</span>
+
+@@ 985035e7df
+Qué tipo de <code>java.time</code> usar y cuándo
+
+@@ 6428b6c06c
+<code>OffsetDateTime</code> para marcas de tiempo guardadas como <code>TIMESTAMPTZ</code> (con zona horaria): es el tipo correcto para <code>created_at</code>, <code>updated_at</code> y la marca de tiempo de cualquier evento. <code>LocalDate</code> para columnas de solo fecha (<code>DATE</code>). <code>LocalTime</code> para columnas de solo hora (<code>TIME</code>). <code>LocalDateTime</code> para columnas <code>TIMESTAMP WITHOUT TIME ZONE</code>; pero, como se explica en <a href="sql.html">Fundamentos de SQL</a>, deberías preferir <code>TIMESTAMPTZ</code>, lo que hace de <code>OffsetDateTime</code> el tipo al que recurrir por defecto.
+
+@@ f87b78732e
+JdbcTemplate de Spring: JDBC sin el código repetitivo
+
+@@ fbf4648179
+JDBC a pelo exige en cada método el mismo try-with-resources, la misma obtención de la conexión y la misma gestión de excepciones. El <code>JdbcTemplate</code> de Spring elimina esa repetición y mantiene el control total sobre el SQL: un avance considerable respecto a JDBC a pelo sin llegar a la abstracción ORM completa de JPA.
+
+@@ d9beee3fd3
+JdbcClient: el mismo acceso con una API fluida
+
+@@ 62867a97ea
+Desde Spring Framework 6.1, <code>JdbcClient</code> cubre los casos habituales de <code>JdbcTemplate</code> con menos ceremonia: parámetros con nombre y un <code>optional()</code> que evita la <code>EmptyResultDataAccessException</code> de arriba. Spring Boot también lo autoconfigura.
+
+@@ 7ccfc14e88
+JdbcTemplate frente a JPA: cuándo usar cada uno
+
+@@ 8a23e0691c
+<strong>JdbcTemplate</strong> es la herramienta adecuada cuando tienes consultas complejas de informes o analítica que JPA expresaría con torpeza; necesitas llamar a un procedimiento almacenado; haces operaciones masivas donde importa el coste del ORM; o trabajas con un esquema legacy que no encaja bien en entidades JPA. <strong>JPA/Spring Data</strong> es mejor para las operaciones CRUD estándar sobre entidades de dominio bien definidas: elimina el código repetitivo de mapear cada columna a un campo. En la práctica, la mayoría de las aplicaciones Spring Boot en producción usa ambos: JPA para el CRUD del dominio, y JdbcTemplate o una consulta nativa para los informes complejos y los procesos por lotes.
+
+@@ 406585edb7
+El patrón DAO
+
+@@ 6485995563
+El patrón Data Access Object aísla todo el acceso a la base de datos detrás de una interfaz. El resto de la aplicación trabaja contra esa interfaz: no sabe ni le importa si la implementación usa JDBC a pelo, JdbcTemplate o JPA. Así, la capa de persistencia se puede sustituir y la capa de servicio se puede probar sin base de datos.
+
+@@ cbd23d20ae
+Usa siempre <code>PreparedStatement</code> para cualquier SQL con parámetros; <code>Statement</code> es solo para DDL y migraciones sin parámetros
+
+@@ 0ecbe409c6
+Usa siempre try-with-resources para <code>Connection</code>, <code>PreparedStatement</code> y <code>ResultSet</code>: se cierran en orden inverso, primero el más interno
+
+@@ 597f87c28d
+Comprueba el valor que devuelve <code>executeUpdate()</code> en UPDATE y DELETE: un 0 significa que la cláusula WHERE no coincidió con nada; ignorarlo en silencio es como aparecen las actualizaciones fantasma
+
+@@ 926f9f1b15
+Usa <code>rs.getObject("col", SomeClass.class)</code> para columnas que admiten nulos y para todos los tipos de <code>java.time</code>: devuelve <code>null</code> correctamente y no depende de la zona horaria de la JVM
+
+@@ 26c31b9ff2
+Envía los insert por lotes en bloques (cada 500–1000 filas) en lugar de acumularlo todo en un único lote: los lotes sin límite agotan el heap en importaciones grandes
+
+@@ cbbbfe0930
+Usa <code>JdbcTemplate</code> en aplicaciones Spring en lugar de gestionar las conexiones a mano: se ocupa bien del código repetitivo y traduce <code>SQLException</code> a la jerarquía de excepciones unchecked de Spring
+
+@@ 36b83e18aa
+No uses <code>DriverManager.getConnection()</code> en código de servidor: crea una conexión física nueva en cada llamada, sin pool, sin timeout y sin gestión del ciclo de vida
+
+@@ b69012ee7b
+No concatenes parámetros en cadenas SQL, ni siquiera valores internos "seguros" como nombres de enum o identificadores de columna; si tienes que construir SQL dinámico, usa una lista blanca y valida contra ella antes de interpolar
+
+@@ af39a81939
+No dejes transacciones sin commit al devolver una conexión al pool: HikariCP hace rollback y el trabajo desaparece sin ningún error
+
+@@ 65ef7f20d5
+No uses <code>rs.getTimestamp()</code> para columnas de fecha y hora en producción; usa <code>rs.getObject("col", OffsetDateTime.class)</code> para evitar conversiones que dependan de la zona horaria de la JVM
+
+@@ 37a286f432
+No captures <code>SQLException</code> para no hacer nada con ella (o solo imprimir el stack trace): envuélvela en una excepción unchecked con sentido que aporte contexto a quien llama
+
+@@ c13eb3091e
+¿Qué diferencia hay entre <code>Statement</code> y <code>PreparedStatement</code>?
+
+@@ ae9791721b
+Un <code>Statement</code> recibe la cadena SQL completa al ejecutarse; un <code>PreparedStatement</code> recibe al crearse la plantilla SQL con marcadores <code>?</code> y enlaza los valores de los parámetros aparte, antes de ejecutarse. Esa separación es lo que evita la inyección SQL: el valor del parámetro nunca puede cambiar la estructura de la consulta. <code>PreparedStatement</code> también permite a la base de datos cachear el plan de ejecución para llamadas repetidas con valores distintos.
+
+@@ 18e51c7252
+¿Qué ocurre si olvidas cerrar una <code>Connection</code> en JDBC?
+
+@@ 46b2e42ad1
+La conexión física queda abierta y no vuelve al pool. Con suficientes conexiones sin cerrar, el pool se agota: las peticiones nuevas esperan una conexión que nunca vuelve y acaban en timeout. El patrón correcto es try-with-resources sobre <code>Connection</code>, que garantiza que se llame a <code>close()</code> aunque se lance una excepción.
+
+@@ d91a3e521e
+¿Qué hace <code>setAutoCommit(false)</code>?
+
+@@ 835e732dbc
+Por defecto, JDBC hace commit de cada sentencia justo después de ejecutarla. <code>setAutoCommit(false)</code> lo desactiva y agrupa las sentencias siguientes en una única transacción que controlas explícitamente con <code>commit()</code> o <code>rollback()</code>. Es necesario siempre que dos o más sentencias deban completarse o fallar juntas.
+
+@@ 02de468f92
+Un insert por lotes de 100,000 filas tarda 90 segundos. Tu compañero sugiere envolverlo en una única transacción para acelerarlo. ¿Funcionará? ¿Por qué?
+
+@@ 5aae0547c2
+Sí, y de forma notable, si se está haciendo commit de las filas una a una. Con el auto-commit activado y un <code>executeUpdate()</code> por fila, cada fila es su propia transacción, lo que obliga a la base de datos a hacer un fsync por fila: escribir en el write-ahead log y confirmar la durabilidad 100,000 veces. Una única transacción que lo envuelva todo agrupa las 100,000 inserciones en un solo volcado del WAL al hacer commit. El coste de E/S baja de N fsyncs a 1. En la práctica, esto puede reducir un insert de 90 segundos a unos pocos. La salvedad: el insert entero pasa a ser una unidad atómica, y un fallo lo revierte todo, mientras que sin transacción algunas filas ya se habrían guardado. Que eso sea aceptable depende del caso de uso; en muchas importaciones por lotes, las transacciones por bloques (commit cada 10,000 filas) dan la mayor parte de la mejora de rendimiento con un riesgo de rollback acotado.
+
+@@ 5380d73476
+Cambias <code>rs.getTimestamp("placed_at")</code> por <code>rs.getObject("placed_at", OffsetDateTime.class)</code>. ¿Qué problema tenía el primer enfoque?
+
+@@ 07f0e5508d
+Depende de la columna. En una columna <code>TIMESTAMP</code> a secas no hay zona, así que <code>getTimestamp()</code> interpreta el valor en la zona horaria por defecto de la JVM. Si el servicio pasa a un servidor con otra zona, o cambia <code>user.timezone</code>, todas las filas históricas se leen como un momento desplazado. En una columna <code>TIMESTAMPTZ</code>, <code>getTimestamp()</code> sí devuelve el momento correcto, pero como un tipo heredado y mutable cuyo <code>toString()</code> y métodos de calendario siguen mostrando la zona de la JVM. <code>getObject(col, OffsetDateTime.class)</code> da el momento exacto con un offset explícito, sea cual sea la configuración de la JVM.
+
+@@ 7a5966bba3
+¿Cuándo elegirías <code>JdbcTemplate</code> en lugar de Spring Data JPA para una funcionalidad nueva, incluso en un proyecto que ya usa JPA para casi todo?
+
+@@ 1cbd024f73
+Tres casos concretos. Primero, consultas de agregación complejas que abarcan varias tablas con agrupaciones condicionales, funciones de ventana o CTEs: el JPQL de JPA puede expresarlas, pero el resultado suele ser verboso y el SQL generado, difícil de predecir y ajustar; el SQL expresado directamente en <code>JdbcTemplate</code> es transparente y depurable. Segundo, operaciones INSERT o UPDATE masivas sobre decenas de miles de filas: el ciclo de vida de las entidades JPA (dirty checking, caché de primer nivel, eventos de entidad) añade un coste por entidad que se vuelve significativo a esa escala; un UPDATE masivo parametrizado con <code>JdbcTemplate</code> o una consulta nativa es más rápido. Tercero, proyecciones optimizadas para lectura de una consulta de informes: no sirve de nada cargar entidades completas con todas sus asociaciones cuando solo necesitas tres columnas para un panel; <code>JdbcTemplate</code> mapea directamente a un record o un DTO sin instanciar la infraestructura del contexto de persistencia.
+
+@@ 7d8f9592d0
+<a href="sql.html" class="related-link"><span class="related-icon">🗄️</span>Fundamentos de SQL</a> <a href="connection-pooling.html" class="related-link"><span class="related-icon">🏊</span>Connection pooling</a> <a href="orms.html" class="related-link"><span class="related-icon">🗃️</span>ORMs</a> <a href="transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+
+@@ 23fd47a94d
+ORM en Java: Hibernate frente a JDBC y jOOQ - JavaDev Bible
+
+@@ c4da0bce54
+ORM completo, mapeador de SQL o constructor de SQL: Hibernate, MyBatis y jOOQ comparados, con las contrapartidas reales de cada elección
+
+@@ 2ffd185adf
+ORM en Java: Hibernate frente a JDBC y jOOQ
+
+@@ b2f58cd773
+ORMs (mapeo objeto-relacional)
+
+@@ 49f9da9227
+<a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / ORMs
+
+@@ de501e5b3c
+Comprobado con Hibernate 7.4 · jOOQ 3.21 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time>
+
+@@ 3cc543a6cc
+¿Qué es un ORM y por qué existe?
+
+@@ cc14931e78
+Un <strong>mapeador objeto-relacional</strong> (Object-Relational Mapper) es una librería que traduce entre objetos Java y filas relacionales, para que el código de la aplicación maneje instancias de <code>Product</code> y <code>Order</code> en lugar de escribir a mano el mapeo de <code>ResultSet</code> a objeto en cada consulta. Existe porque los objetos y las tablas modelan los datos de formas fundamentalmente incompatibles: los objetos tienen identidad, herencia y referencias a otros objetos; las tablas tienen claves primarias, columnas planas y claves foráneas. Esa brecha se llama <strong>desajuste de impedancia objeto-relacional</strong>, y todo ORM existe únicamente para salvarla.
+
+@@ f80252f4b2
+<span class="code-label">Antes</span> <span class="code-path">catalog/ProductDao.java — JDBC, cada columna mapeada a mano</span>
+
+@@ c1b7c76932
+<span class="code-label">Después</span> <span class="code-path">catalog/ProductDao.java — JPA</span>
+
+@@ 2783a19f42
+Un ORM elimina código repetitivo, no la necesidad de entender SQL
+
+@@ 250b635735
+Todas las ventajas de esta página (menos código, dirty checking, caché, lazy loading) vienen de que el ORM genera SQL por ti. No te libra de entender qué SQL se genera, cuándo se ejecuta y cuánto cuesta. El problema N+1 (mira <a href="relationships.html">Relaciones entre entidades</a>) existe precisamente porque los desarrolladores dejaron de mirar el SQL generado. Un ORM que no vigilas es un incidente de rendimiento a la espera de tráfico de producción.
+
+@@ 254753527f
+El desajuste de impedancia objeto-relacional
+
+@@ 142d97c1c7
+Hay cinco desajustes concretos que se repiten en el diseño de todo ORM, y entenderlos explica <em>por qué</em> los ORMs necesitan anotaciones como <code>@OneToMany</code> o <code>@Inheritance</code>: no son una API arbitraria, cada una resuelve uno de esos desajustes.
+
+@@ 787b17bfe7
+Desajuste
+
+@@ bfc0e63d8a
+Mundo de los objetos
+
+@@ b4df94a888
+Mundo relacional
+
+@@ bb63ee1315
+Qué hace el ORM al respecto
+
+@@ dee532082b
+<strong>Granularidad</strong>
+
+@@ f32db05101
+Un <code>Order</code> puede contener un objeto de valor <code>Money</code>, una lista de <code>OrderItem</code> o una <code>ShippingAddress</code> anidada
+
+@@ 4ff8305ddd
+Todo es una fila plana de columnas escalares
+
+@@ 7287e9114f
+<code>@Embeddable</code> para objetos de valor, <code>@OneToMany</code> para colecciones, joins para la estructura anidada
+
+@@ 6eb722c546
+<code>DigitalProduct extends Product</code> es algo nativo en Java
+
+@@ d625228962
+Las tablas no tienen el concepto "es un"
+
+@@ b4d101876a
+Estrategias de <code>@Inheritance</code>: una única tabla con columna discriminadora, tablas unidas o una tabla por clase concreta
+
+@@ 7a4a5da73e
+<strong>Identidad</strong>
+
+@@ d39ebcde81
+Dos referencias son el mismo objeto solo si se cumple <code>==</code> (la misma instancia)
+
+@@ 9745ef088c
+Dos filas son el mismo registro si coincide su clave primaria, por muchas veces que las traigas
+
+@@ 97429ff4b5
+La caché de primer nivel (el contexto de persistencia) garantiza que traer la misma fila dos veces en una sesión devuelve la misma instancia Java
+
+@@ 4990882b05
+<strong>Asociaciones</strong>
+
+@@ 23e4f0ff3e
+Un objeto tiene una referencia directa a otro objeto
+
+@@ 9cfc367da3
+Una fila contiene el valor de una clave foránea: un número, no un puntero
+
+@@ 32c4adfed6
+<code>@ManyToOne</code>/<code>@JoinColumn</code> resuelven la FK en una referencia a un objeto (proxy o instancia cargada) de forma transparente
+
+@@ af5898da39
+<strong>Navegación</strong>
+
+@@ 4f930182de
+El código recorre el grafo: <code>order.getCustomer().getEmail()</code>
+
+@@ 86c6d94bae
+SQL une las tablas explícitamente en una única sentencia
+
+@@ d01ec28a32
+El lazy loading aplaza el join hasta que navegas de verdad hasta ahí; el problema N+1 que esto crea a cambio está en <a href="relationships.html">Relaciones entre entidades</a>
+
+@@ 2c895169e4
+Cuatro categorías, no una herramienta: dónde encaja cada una
+
+@@ 155735b531
+"ORM" se usa a menudo de forma laxa para cualquier abstracción de Java a SQL, pero las cuatro categorías reales hacen concesiones muy distintas entre cuánto SQL escribes y cuánto control conservas sobre él.
+
+@@ c27e96c1d2
+Quién escribe el SQL
+
+@@ 1912afcb06
+Dónde encaja en la práctica
+
+@@ 01b68f1e92
+<strong>ORM completo</strong>
+
+@@ 2c475b31b7
+Hibernate, EclipseLink
+
+@@ 9514e23f03
+El framework, generado a partir del mapeo de las entidades
+
+@@ 9c48f889d1
+Aplicaciones orientadas al dominio en las que el modelo de objetos es la fuente de verdad y predomina el CRUD
+
+@@ c72eed3fb3
+<strong>Mapeador de SQL</strong>
+
+@@ e2bec25fd3
+MyBatis
+
+@@ 0670f4692b
+Tú, en SQL escrito a mano o XML
+
+@@ fa66d66b6a
+Consultas complejas ajustadas a mano, sistemas con muchos procedimientos almacenados o equipos donde el DBA participa mucho en el diseño de las consultas
+
+@@ 37898790a1
+<strong>Constructor de SQL</strong>
+
+@@ df025a93c3
+jOOQ
+
+@@ 69b862bb4e
+Tú, con una API fluida y tipada generada a partir de tu esquema
+
+@@ fcb9f0c527
+Informes, analítica y consultas dinámicas donde validar el SQL en compilación importa más que automatizar el grafo de objetos
+
+@@ 4ae38b16ac
+<strong>Abstracción de repositorio</strong>
+
+@@ f4f92d2f47
+El framework, derivado de los nombres de los métodos o de un proveedor JPA por debajo
+
+@@ 195f467a4a
+Se apoya en un ORM completo (normalmente Hibernate): no es una categoría que compita, sino una capa de comodidad por encima
+
+@@ 7fca899def
+Hibernate: persistencia transparente, dirty checking y caché
+
+@@ d55f6e1df0
+Hibernate es el proveedor JPA que usa la inmensa mayoría de las aplicaciones Spring Boot (Spring Data JPA delega en él por defecto). Cuatro mecanismos explican casi todo lo que lo hace parecer "automático":
+
+@@ 7c65db5595
+Dirty checking automático
+
+@@ adb20f13a9
+Identidad dentro del contexto de persistencia (caché de primer nivel)
+
+@@ 8cc0a17502
+Lazy loading y HQL
+
+@@ 4057e8b683
+La caché de segundo nivel NO está activada por defecto, y eso da sorpresas en producción
+
+@@ 8877123143
+La caché de primer nivel (la de arriba) está siempre activa y limitada a un <code>EntityManager</code>. La <strong>caché de segundo nivel</strong>, compartida entre sesiones y la que de verdad reduce la carga de la base de datos con entidades muy leídas que cambian poco, como <code>Product</code>, <strong>no está activada por defecto</strong> en Hibernate. Necesita el módulo <code>hibernate-jcache</code>, un proveedor de JCache (Ehcache, Caffeine) y que cada entidad esté marcada con <code>@Cacheable</code>. Los equipos que asumen que "Hibernate ya trae caché" sin configurar L2 no obtienen ningún beneficio, y los que la activan en un despliegue con varias instancias sin un backend de caché distribuido acaban con cada instancia sirviendo datos obsoletos que las demás ya habían invalidado.
+
+@@ de9de50abc
+MyBatis: mapeo centrado en el SQL
+
+@@ a0b4b0be8c
+MyBatis invierte el planteamiento por defecto de Hibernate: tú escribes el SQL, y la única tarea del framework es mapear el resultado a tus objetos. Recurre a él cuando el SQL es tan complejo que pelearse con un ORM para producirlo cuesta más que escribirlo directamente: consultas de informes pesadas, sistemas basados en procedimientos almacenados o un esquema legacy en el que no encajan bien las convenciones de un ORM.
+
+@@ d8a38b29a2
+<span class="code-path">src/main/resources/com/javadevbible/shop/order/OrderMapper.xml</span>
+
+@@ dcfabaf19c
+<span class="code-path">order/OrderMapper.java</span>
+
+@@ 8a992bcd72
+La caché de MyBatis es por namespace y no se entera de las escrituras hechas desde otro sitio
+
+@@ 91babe497e
+La caché integrada de MyBatis está limitada al namespace de cada mapper y hay que activarla explícitamente con <code>&lt;cache/&gt;</code>. No se invalida automáticamente cuando otro mapper, o JDBC a pelo, u otro servicio, escribe en la misma tabla. Activarla en un mapper cuyos datos se escriben con frecuencia produce lecturas obsoletas que pasan inadvertidas hasta que un cliente avisa de que ve un estado de pedido antiguo. Actívala de forma deliberada, mapper a mapper, y solo para consultas realmente muy leídas y poco escritas.
+
+@@ 5f8bb753f2
+jOOQ: SQL tipado generado a partir de tu esquema
+
+@@ fd0c863018
+jOOQ genera clases Java a partir del esquema real de tu base de datos durante el build, y te permite componer SQL con una API fluida construida sobre esas clases. Una errata en el nombre de una tabla o columna hace fallar el build, no una petición en producción: justo lo contrario que en JPQL, donde una errata compila sin problemas y solo aparece en ejecución, la primera vez que se recorre ese camino o, en una <code>@Query</code> de Spring Data, al arrancar la aplicación.
+
+@@ f1d4e4e90e
+<span class="code-path">catalog/ProductQueries.java</span>
+
+@@ 3fc590f950
+La licencia de jOOQ es un factor de adopción real, no una nota al pie
+
+@@ b01d4ba047
+La edición Open Source de jOOQ (Apache 2.0) cubre un conjunto limitado de bases de datos (PostgreSQL, MySQL, SQLite, H2 y algunas más). Generar código tipado contra Oracle, SQL Server, DB2 u otros motores comerciales exige una licencia de pago, comercial o enterprise. Es un factor de decisión que hay que plantear <em>antes</em> de que un equipo comprometa su arquitectura con jOOQ, no algo que descubrir cuando el generador del esquema ya está integrado en el build.
+
+@@ bc7ed43ceb
+Elegir el enfoque adecuado
+
+@@ 9ef937556e
+Recomendado
+
+@@ ce4e69d970
+Aplicación nueva orientada al dominio, CRUD estándar
+
+@@ b39e32a11b
+JPA (Hibernate) con Spring Data JPA
+
+@@ 009f1645f9
+El menor código repetitivo, el mayor ecosistema, integración de primera con Spring Boot
+
+@@ f0fe30482e
+Informes pesados, filtros dinámicos, agregaciones
+
+@@ c5dacfb91c
+Componer SQL comprobado en compilación encaja mejor que pelearse con JPQL para GROUP BY y funciones de ventana
+
+@@ 56601bed55
+Esquema legacy, SQL en manos del DBA, procedimientos almacenados
+
+@@ 7d6251daa1
+Control total sobre el SQL exacto que se ejecuta, sin fricción con las convenciones del ORM
+
+@@ 09820c5691
+CRUD sencillo en un servicio Spring Boot
+
+@@ 99af04a6c9
+Métodos de repositorio de Spring Data JPA
+
+@@ 349516216b
+Las consultas derivadas de los nombres de los métodos eliminan incluso el JPQL en el caso habitual
+
+@@ ca0b521041
+El esquema es la fuente de verdad, mandan las migraciones
+
+@@ 8a2cf2fd28
+El código se genera a partir de la base de datos, no al revés
+
+@@ 5f87d8e297
+El modelo de dominio es la fuente de verdad, el esquema lo sigue
+
+@@ 1948dd1eb4
+Primero diseñas las entidades y luego escribes las migraciones (Flyway/Liquibase) que las siguen
+
+@@ 0011d01fe9
+Híbrido: elige por consulta, no por proyecto
+
+@@ a2b1a5759d
+Estas herramientas no se excluyen entre sí en una misma base de código. Un patrón de producción habitual y realmente bueno: repositorios JPA para el CRUD que forma el 90% del código, y jOOQ solo para las consultas de informes que de otro modo acabarían en una cadena <code>@Query</code> nativa imposible de mantener.
+
+@@ 5039ef59f8
+<span class="code-path">catalog/ProductRepository.java · catalog/CatalogReportService.java</span>
+
+@@ 441143cba5
+Activa el log de SQL en todos los entornos por debajo de producción: <code>logging.level.org.hibernate.SQL=debug</code>, o una aserción sobre el número de consultas en los tests, detecta el N+1 antes de que se publique
+
+@@ 22530a9a53
+Activa y configura explícitamente la caché de segundo nivel (Ehcache/Caffeine) si de verdad la necesitas; no des por hecho que Hibernate cachea por ti por defecto
+
+@@ a96a4d2592
+Mantén cortos los límites transaccionales uses la herramienta de persistencia que uses; en <a href="transactions.html">Transacciones (ACID)</a> se explica por qué una transacción abierta que retiene locks es el mismo problema en JPA, MyBatis o jOOQ
+
+@@ a6ad08f1db
+Proyecta las consultas de solo lectura a DTOs o proyecciones en lugar de cargar entidades gestionadas completas: te ahorras el coste del dirty checking en datos que nunca vas a escribir
+
+@@ 89738f19b0
+Elige la herramienta por consulta cuando un híbrido compense de verdad su complejidad: jOOQ para informes junto a JPA para el CRUD es un patrón de producción legítimo y habitual, no un antipatrón
+
+@@ 61165704f8
+Comprueba que la licencia de jOOQ cubre tu base de datos <em>antes</em> de integrar el generador del esquema en el build, no después
+
+@@ fb6762d2ea
+No vendas la "independencia de la base de datos" como algo garantizado: un ORM abstrae el SQL común, pero las funciones específicas del dialecto, la sintaxis de paginación y las consultas nativas se filtran en cuanto las usas; cambiar de base de datos bajo un código JPA maduro sigue siendo un proyecto de migración de verdad, no un cambio de configuración
+
+@@ e60f235b37
+No actives la caché por namespace de MyBatis en tablas que se escriben con frecuencia: no tiene forma de saber que otro mapper o servicio acaba de escribir en las mismas filas
+
+@@ a42811b99a
+No uses Open Session/EntityManager In View: extender el contexto de persistencia (y la conexión a la base de datos que hay debajo) durante el renderizado de la vista contradice directamente "mantén cortas las transacciones" y ocupa conexiones del pool mientras dure el renderizado
+
+@@ ecf1b599f8
+No te pelees con las convenciones del ORM en una consulta realmente compleja y ajustada a mano: es justo la señal para bajar a MyBatis o jOOQ en esa consulta, en lugar de retorcer JPQL o SQL nativo a través de la API del ORM
+
+@@ e6d1e2c5ad
+No des por hecho que la identidad de objetos <code>p1 == p2</code> se mantiene entre peticiones: solo se cumple dentro del mismo contexto de persistencia (un <code>EntityManager</code>/sesión), no de forma global
+
+@@ 464624f40d
+¿Qué problema resuelve un ORM?
+
+@@ cfe80ddfaa
+Salva el desajuste de impedancia objeto-relacional: los objetos tienen identidad, herencia y referencias; las tablas relacionales tienen filas planas, claves primarias y claves foráneas. Un ORM mapea entre ambos automáticamente, así que la mayor parte del código CRUD no necesita un mapeo de <code>ResultSet</code> a objeto escrito a mano.
+
+@@ f8e86ac04b
+¿Qué diferencia hay entre un ORM completo como Hibernate y un mapeador de SQL como MyBatis?
+
+@@ cd4964e1d5
+Hibernate genera el SQL por ti a partir del mapeo de las entidades: trabajas con objetos y rara vez escribes SQL directamente. MyBatis lo invierte: tú escribes el SQL real (en XML o anotaciones), y su única tarea es mapear las columnas del resultado a tus objetos Java. MyBatis te da control total sobre la consulta exacta que se ejecuta; Hibernate te da menos código que escribir para el CRUD estándar.
+
+@@ f32a94d1d4
+¿Qué es el dirty checking?
+
+@@ 1f5e953f2c
+Hibernate toma una instantánea de los valores de los campos de una entidad gestionada cuando se carga. Al hacer flush, compara los valores actuales con esa instantánea y genera un <code>UPDATE</code> automáticamente si algo ha cambiado: no hace falta llamar a <code>save()</code> en una entidad ya cargada y gestionada.
+
+@@ 334618ca7a
+¿Por qué la caché de segundo nivel de Hibernate no está activada por defecto y qué sale mal si un equipo da por hecho que lo está, en un despliegue con varias instancias?
+
+@@ 7e094bd938
+La caché de primer nivel (el contexto de persistencia) está limitada a un único <code>EntityManager</code> y siempre activa, así que es fácil confundirla con la de segundo nivel, que es una caché aparte, compartida y configurada explícitamente, respaldada por un proveedor como Ehcache o Caffeine. Si un equipo asume que la caché está "encendida" sin configurar L2, simplemente no obtiene ningún beneficio: una carencia de rendimiento, no un bug de corrección. El fallo más peligroso es el contrario: activar L2 en un despliegue con varias instancias y un proveedor de caché en memoria (no distribuido). Cada instancia cachea entonces por su cuenta; cuando la instancia A actualiza una fila, la caché L2 local de la instancia B no lo sabe y sigue sirviendo el valor obsoleto hasta que vence su propio TTL o una escritura propia lo invalida. Un backend de caché distribuido (o una invalidación que tenga en cuenta el clúster) es imprescindible en cuanto ejecutas más de una instancia.
+
+@@ 667212b098
+¿Cuándo compensa de verdad introducir jOOQ en un código basado en JPA para una funcionalidad concreta de informes y qué coste operativo tiene ese híbrido?
+
+@@ 74e26bbd2f
+Compensa justo cuando una consulta necesita agregaciones, funciones de ventana o SQL dinámico muy condicional que JPQL expresa mal o no puede expresar: la alternativa suele ser una cadena <code>@Query</code> nativa sin validación en compilación y menos legible que la cadena de llamadas equivalente en jOOQ. El coste operativo real es mantener dos mecanismos que conocen el esquema: el mapeo de entidades de JPA y el código generado de jOOQ deben seguir sincronizados con el mismo esquema. Eso significa que el build incluye ahora un paso de generación de código ligado a la base de datos, y que una migración que solo actualice las entidades JPA pero no la generación de jOOQ (o al revés) deja en silencio clases generadas obsoletas hasta el siguiente build. Es un intercambio legítimo para un puñado de consultas de informes; no es uno que hacer a la ligera en todo el código.
+
+@@ ae0cecc8fa
+¿Es la "independencia de la base de datos" una ventaja realista de usar un ORM en producción? ¿Qué se filtra realmente cuando un equipo intenta cambiar de motor bajo un código JPA maduro?
+
+@@ 6f636446cf
+En parte, y menos de lo que sugiere el material comercial. JPQL y el mapeo de entidades abstraen razonablemente bien el SQL común, así que una aplicación CRUD sencilla puede cambiar de verdad de base de datos con cambios mínimos en el código. Lo que se filtra en cualquier sistema real y maduro: consultas nativas (<code>nativeQuery = true</code>) escritas para el dialecto de un motor, funciones específicas de la base de datos usadas por rendimiento (funciones de ventana, operadores <code>JSONB</code>, búsqueda de texto completo), diferencias en la sintaxis de paginación y de locking (el <code>SKIP LOCKED</code> de las secciones 3 y 4 de <a href="transactions.html">Transacciones</a> no está soportado en todas partes) y diferencias en el nivel de aislamiento por defecto que pueden cambiar la corrección observada de una aplicación bajo concurrencia (también tratado en Transacciones). En la práctica, la "independencia de la base de datos" se cumple en el 80% de CRUD y se rompe justo en el 20% crítico para el rendimiento o sensible a la concurrencia, que suele ser la parte que más importa cuando una migración está de verdad sobre la mesa.
+
+@@ 24e7926963
+<a href="../jakarta-ee/jpa.html" class="related-link"><span class="related-icon">💾</span>JPA (Java Persistence API)</a> <a href="jdbc.html" class="related-link"><span class="related-icon">🔌</span>JDBC</a> <a href="relationships.html" class="related-link"><span class="related-icon">🔗</span>Relaciones entre entidades</a> <a href="transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">🍃</span>Spring Data JPA</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+
+@@ 88e51200bd
+Comprobado con Hibernate 7.4 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time>
+
+@@ dbf10d0874
+<code>FetchType.LAZY</code> en <code>@OneToOne</code> se declara, pero no está garantizado. En el lado inverso (el que tiene <code>mappedBy</code>), Hibernate no puede usar un proxy porque necesita comprobar si la fila existe siquiera, lo que exige una consulta. Sin bytecode enhancement (el <code>hibernate-maven-plugin</code> de Hibernate, llamado <code>hibernate-enhance-maven-plugin</code> antes de Hibernate 7), el lado inverso de <code>@OneToOne</code> se cargará siempre de forma anticipada, sea cual sea el tipo de fetch declarado. Esto afecta a <code>Customer.shippingAddress</code> en el patrón B, pero no en el patrón A, donde <code>customers</code> tiene la clave foránea. Si esta relación es sensible al rendimiento, usa bytecode enhancement, o mantén <code>@MapsId</code> y elimina el campo inverso: ambas filas comparten el ID, así que <code>addressRepository.findById(customer.getId())</code> carga la dirección solo cuando la necesitas.
+
+@@ 22127b76e5
+Una idea equivocada muy extendida es que cambiar a <code>FetchType.EAGER</code> evita el N+1. No lo evita: hace que el N+1 ocurra al cargar en lugar de al acceder, con lo que es más difícil de notar e imposible de desactivar. Cada <code>findById()</code> hace el join de la asociación EAGER, y cada <code>findAll()</code>, que se ejecuta como JPQL, lanza las consultas adicionales justo después de cargar la lista, aunque quien llama no la necesite. Mantén todo en LAZY y usa JOIN FETCH o EntityGraph en las consultas concretas que necesiten la asociación.
+
+@@ 13f4cdfb59
+<code>orphanRemoval = true</code> significa que, cuando se quita una entidad hija de la colección de su padre, JPA lanza un DELETE para esa hija. Sin él, quitar una hija de una colección con <code>mappedBy</code> no hace nada en la base de datos, porque ese es el lado inverso. Úsalo cuando las hijas dependan estrictamente del padre y no puedan existir por separado: las líneas que pertenecen a un pedido son el ejemplo canónico. No lo uses en relaciones donde la hija tenga significado propio, como los pedidos que pertenecen a un cliente.
+
+@@ 1937bf7bd7
+En el lado inverso de un <code>@OneToOne</code>, Hibernate no puede usar un proxy sin saber si la fila asociada existe. Un objeto proxy tendría que devolver null si no hay fila, pero un proxy nulo no es lo mismo que una referencia nula: Hibernate no puede distinguir "no hay entidad asociada" de "la entidad existe pero aún no se ha cargado" sin consultar. El resultado: el lado inverso se carga de forma anticipada para determinar si existe, ignorando la declaración <code>LAZY</code>. Soluciones: usar bytecode enhancement (<code>hibernate-maven-plugin</code>), que instrumenta la entidad para que el propio campo se cargue en el primer acceso; hacer la relación unidireccional, con <code>@MapsId</code> en la hija y sin campo inverso, y cargar la hija por el ID compartido; o poner la clave foránea en el lado desde el que lees. Usar <code>@MapsId</code> manteniendo el campo inverso no ayuda: ese lado sigue teniendo que comprobar si la fila existe.
+
+@@ 42a175e79c
+SQL para desarrolladores Java: joins, índices, EXPLAIN - JavaDev Bible
+
+@@ a7bc69e08c
+El lenguaje que hablan por debajo todas las capas de base de datos en Java: el SQL que separa a quien usa JPA de quien sabe depurarlo y optimizarlo.
+
+@@ 1feb91fc6f
+SQL para desarrolladores Java: joins, índices, EXPLAIN
+
+@@ 985ac64695
+Fundamentos de SQL
+
+@@ 30fdb077ee
+<a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / Fundamentos de SQL
+
+@@ 90471733f3
+El lenguaje que hablan por debajo todas las capas de base de datos en Java: entender SQL es lo que separa a quien sabe usar JPA de quien sabe depurarlo y optimizarlo
+
+@@ 10a3497491
+Comprobado con PostgreSQL 19 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time>
+
+@@ 27891e3fe5
+¿Qué es SQL y por qué lo necesita un desarrollador Java?
+
+@@ bc76d84384
+SQL (Structured Query Language) es el lenguaje declarativo que se usa para interactuar con todas las bases de datos relacionales: PostgreSQL, MySQL, Oracle, SQL Server, H2. Describes <em>qué</em> datos quieres; el motor de la base de datos decide <em>cómo</em> obtenerlos. No es un lenguaje de programación: en el SQL estándar no hay bucles, variables ni control de flujo. Es un diseño deliberado: el optimizador puede elegir el plan de ejecución más rápido sin estar limitado por el orden en que el desarrollador escribió las operaciones.
+
+@@ 4ede6a6dda
+Los ORMs de Java como JPA e Hibernate generan SQL automáticamente. No es una razón para no aprender SQL, sino para aprenderlo a conciencia, porque cuando una consulta es lenta o devuelve datos incorrectos, el primer paso de la depuración es siempre "¿qué SQL ha enviado realmente el ORM a la base de datos?". No puedes leer esa salida, entender el plan de ejecución ni arreglar el problema sin entender SQL.
+
+@@ c34c59b97a
+Categoría de SQL
+
+@@ 45e5f3f72e
+Comandos
+
+@@ ca032b5844
+Qué hace
+
+@@ fa519ae558
+<strong>DDL</strong> (definición de datos)
+
+@@ 5a9898d031
+CREATE, ALTER, DROP, TRUNCATE
+
+@@ a5c7772af8
+Definir y modificar la estructura del esquema
+
+@@ 832e51bd18
+<strong>DML</strong> (manipulación de datos)
+
+@@ caebcf9690
+SELECT, INSERT, UPDATE, DELETE
+
+@@ e78d9feb12
+Leer y escribir datos: el 90% del trabajo diario
+
+@@ 511c607952
+<strong>TCL</strong> (control de transacciones)
+
+@@ c0c7bffb03
+COMMIT, ROLLBACK, SAVEPOINT
+
+@@ 974fbdc73c
+Gestionar unidades de trabajo atómicas
+
+@@ 2368d4a89b
+<strong>DCL</strong> (control de datos)
+
+@@ 3a4f59770d
+GRANT, REVOKE
+
+@@ 1ea0c46e7b
+Permisos de usuario: normalmente, terreno del DBA
+
+@@ 55225a1dac
+Definir el esquema: DDL
+
+@@ b27240ba5b
+En producción, el esquema vive en ficheros de migración bajo control de versiones (Flyway, Liquibase); no se escribe a mano en una consola SQL. Entender DDL es esencial para escribir esas migraciones y para entender lo que genera el <code>ddl-auto=create</code> de JPA (que nunca deberías usar en producción).
+
+@@ cfd8bb8724
+<span class="code-path">src/main/resources/db/migration/V1__create_schema.sql</span>
+
+@@ 54e444290b
+Tres decisiones de DDL que importan en producción
+
+@@ 3f78ea702e
+<strong>Usa <code>NUMERIC</code> (o <code>DECIMAL</code>), nunca <code>FLOAT</code> ni <code>DOUBLE</code>, para el dinero.</strong> Los tipos de coma flotante no pueden representar con exactitud valores como 0.10: guardan aproximaciones. Guardar precios o totales en una columna <code>FLOAT</code> produce errores de redondeo que se acumulan con el tiempo hasta convertirse en descuadres económicos reales. <code>NUMERIC(12,2)</code> guarda exactamente dos decimales, siempre.
+
+@@ 425c052513
+<strong>Usa <code>TIMESTAMPTZ</code> (marca de tiempo con zona horaria), no <code>TIMESTAMP</code>.</strong> Un <code>TIMESTAMP</code> a secas guarda lo que le das y supone que tú conoces la zona horaria. Cuando el servidor de la aplicación o el de la base de datos cruza un cambio de horario de verano o cambia de zona, esas marcas de tiempo se vuelven ambiguas. <code>TIMESTAMPTZ</code> convierte a UTC al guardar y a la zona horaria de la sesión al leer: sin ambigüedad en ningún momento.
+
+@@ f2a0a5ed31
+<strong>Guarda una copia del precio en <code>order_items</code>, no solo el <code>product_id</code>.</strong> Si solo guardas la referencia al producto y su precio cambia la semana que viene, todos los pedidos históricos se recalculan con el precio nuevo. <code>unit_price</code> recoge lo que el cliente pagó de verdad.
+
+@@ f5974aa213
+Modificar tablas de forma segura
+
+@@ 0b0654d882
+Leer y escribir datos: DML
+
+@@ c20ea07e32
+INSERT
+
+@@ 18633d148d
+SELECT: la sentencia más importante
+
+@@ 41f8ae8dff
+UPDATE y DELETE
+
+@@ ef69f3f023
+JOINs: combinar tablas
+
+@@ ea1650eb43
+Los JOINs son el concepto más importante de SQL relacional después de <code>SELECT</code>. Toda relación de un ORM (<code>@ManyToOne</code>, <code>@OneToMany</code>) se corresponde con un JOIN en la base de datos.
+
+@@ f9e6980891
+RIGHT JOIN casi siempre se puede evitar
+
+@@ a1330030b3
+Cualquier RIGHT JOIN puede reescribirse como LEFT JOIN intercambiando el orden de las tablas. A la mayoría de los desarrolladores les resulta más legible LEFT JOIN porque la tabla "principal" se queda a la izquierda. Prefiere LEFT JOIN y reordena el FROM/JOIN en lugar de usar RIGHT JOIN.
+
+@@ 63864c5261
+Agregación: GROUP BY, HAVING y funciones de ventana
+
+@@ c49ade1710
+GROUP BY y funciones de agregación
+
+@@ c280c1bed5
+CTEs: consultas complejas legibles
+
+@@ 192127c50d
+Funciones de ventana: clasificar sin perder filas
+
+@@ f2bfb5aa8d
+Las funciones de ventana calculan sobre filas relacionadas sin colapsarlas, a diferencia de <code>GROUP BY</code>. El caso de uso canónico en e-commerce: ordenar los productos por ingresos dentro de cada categoría.
+
+@@ 8faec7542e
+Índices y rendimiento de las consultas
+
+@@ e70cc12df6
+Un índice es una estructura de datos (normalmente un B-tree) que se mantiene junto a una tabla y permite a la base de datos encontrar las filas que cumplen una condición sin recorrerlas todas. A cambio de lecturas más rápidas, las escrituras son más lentas (el índice debe actualizarse en cada INSERT/UPDATE/DELETE) y se ocupa más almacenamiento.
+
+@@ 805a4df860
+Cuándo añadir un índice
+
+@@ 7a613afb32
+Leer la salida de EXPLAIN
+
+@@ b14d3a6e3c
+SELECT * en código de aplicación es casi siempre un error
+
+@@ ac03ef16e5
+Además de transferir más datos de los necesarios, <code>SELECT *</code> impide a la base de datos usar un Index Only Scan, un recorrido que no toca la tabla principal porque todas las columnas necesarias están en el índice. Si seleccionas solo <code>id</code> y <code>email</code> de una tabla con un índice en <code>(email, id)</code>, la base de datos puede responder toda la consulta desde el índice. <code>SELECT *</code> la obliga a ir a la tabla por cada fila.
+
+@@ 3515e0bdce
+Inyección SQL: por qué las consultas parametrizadas no son negociables
+
+@@ 43faa60e86
+La inyección SQL es la vulnerabilidad de bases de datos más explotada. Ocurre cuando la entrada del usuario se concatena directamente en una cadena SQL, lo que le permite cambiar la estructura de la consulta.
+
+@@ f8d6fa8379
+<span class="code-label">Antes</span> <span class="code-path">concatenación de cadenas con la entrada del usuario</span>
+
+@@ 691f2dad85
+<span class="code-label">Después</span> <span class="code-path">parámetros enlazados</span>
+
+@@ efabc6d1b8
+Parametrizar no es opcional: es un requisito básico
+
+@@ 5acace2c57
+Concatenar cadenas en cualquier consulta SQL o JPQL es un error, venga el valor de un usuario, de un fichero de configuración o de otra columna de la base de datos. Las consultas parametrizadas permiten además a la base de datos cachear y reutilizar el plan de ejecución de la misma consulta con valores distintos: una ventaja de rendimiento que se suma a la de seguridad. El patrón completo de PreparedStatement en código de producción está en <a href="jdbc.html">JDBC</a>.
+
+@@ 3bcc1f1e35
+Usa siempre <code>NUMERIC</code>/<code>DECIMAL</code> para importes: <code>FLOAT</code> y <code>DOUBLE</code> introducen errores de redondeo que se acumulan con el tiempo
+
+@@ 0092760993
+Usa <code>TIMESTAMPTZ</code> (o el equivalente en tu base de datos) para todas las marcas de tiempo: un <code>TIMESTAMP</code> sin zona horaria se vuelve ambiguo con los cambios de horario de verano y las migraciones de servidor
+
+@@ 13e206575a
+Guarda una copia de los precios y otros valores de un momento concreto en las tablas transaccionales: <code>unit_price</code> en <code>order_items</code>, no solo la referencia al producto
+
+@@ ba479fe65d
+Añade índices en las columnas por las que filtras, ordenas y haces join, pero mide con <code>EXPLAIN ANALYZE</code> antes y después; no todos los índices ayudan
+
+@@ 3eec43a852
+Envuelve las sentencias <code>UPDATE</code> y <code>DELETE</code> destructivas en una transacción, comprueba antes el recuento con un <code>SELECT</code> y haz <code>COMMIT</code> solo cuando sea correcto
+
+@@ bc2f2cdf34
+Usa paginación por clave (<code>WHERE id > last_seen_id</code>) en lugar de <code>OFFSET</code> con muchos datos: <code>OFFSET 10000</code> recorre y descarta 10,000 filas en cada petición de página
+
+@@ aa0323f786
+No concatenes la entrada del usuario en cadenas SQL: usa consultas parametrizadas (<code>PreparedStatement</code>) sin excepción
+
+@@ 707bc0be85
+No uses <code>SELECT *</code> en código de aplicación: transfiere más datos de los necesarios e impide los index-only scans
+
+@@ 09b9147d7f
+No apliques funciones a columnas indexadas en cláusulas <code>WHERE</code> (<code>EXTRACT(YEAR FROM created_at) = 2026</code>): el índice no se puede usar; conviértelo en un rango
+
+@@ a534c2f8ec
+No añadas en un solo paso una columna <code>NOT NULL</code> que necesite un valor distinto por fila: añádela primero admitiendo nulos, rellénala por lotes y después añade la restricción
+
+@@ ab909eb742
+No pongas <code>spring.jpa.hibernate.ddl-auto=create</code> ni <code>create-drop</code> en producción: usa Flyway o Liquibase para migraciones controladas
+
+@@ 5fe686433d
+¿Qué diferencia hay entre WHERE y HAVING?
+
+@@ 0cf34671d0
+<code>WHERE</code> filtra filas individuales antes de agrupar. <code>HAVING</code> filtra grupos después de aplicar <code>GROUP BY</code>. No puedes usar funciones de agregación como <code>COUNT</code> o <code>SUM</code> en una cláusula <code>WHERE</code>, porque en esa fase de la ejecución aún no existen. Para eso está <code>HAVING</code>.
+
+@@ dcbb192d56
+¿Qué diferencia hay entre INNER JOIN y LEFT JOIN?
+
+@@ e4dec1abe7
+<code>INNER JOIN</code> devuelve solo las filas que tienen correspondencia en ambas tablas. <code>LEFT JOIN</code> devuelve todas las filas de la tabla izquierda, con <code>NULL</code> en las columnas de la derecha cuando no hay correspondencia. Usa <code>LEFT JOIN</code> cuando quieras conservar todos los registros de la tabla izquierda aunque algunos no tengan registros relacionados en la derecha.
+
+@@ 7cd6cebe17
+¿Qué es la inyección SQL y cómo se evita?
+
+@@ cf1c6c1dd5
+La inyección SQL ocurre cuando la entrada del usuario se concatena en una cadena SQL, lo que le permite cambiar la estructura de la consulta y ejecutar comandos no previstos. Para evitarla, usa siempre consultas parametrizadas (<code>PreparedStatement</code> en JDBC, parámetros con nombre en JPQL). El valor del usuario se envía aparte de la estructura SQL y nunca puede interpretarse como SQL, contenga lo que contenga.
+
+@@ 64b3441c31
+Una consulta sobre <code>orders</code> que filtra por <code>status</code> y <code>placed_at</code> es lenta. Ya hay un índice en <code>status</code>. Añades otro en <code>placed_at</code>. La consulta sigue siendo lenta. ¿Qué compruebas a continuación?
+
+@@ 3afbd564a8
+Ejecuta <code>EXPLAIN ANALYZE</code> sobre la consulta y mira qué índice se usa (si se usa alguno). Dos índices separados de una columna, en <code>status</code> y <code>placed_at</code>, no se combinan automáticamente: el optimizador tiene que elegir uno y filtrar por el otro en memoria, o hacer un bitmap index scan, más lento que un índice compuesto. Un índice compuesto en <code>(status, placed_at)</code> resuelve en un único recorrido una consulta que filtra por ambas. El orden de las columnas importa: la columna que se compara con <code>=</code> va primero y la del rango, la última, para que las filas que coinciden queden contiguas en el índice. Si el optimizador sigue sin usarlo, busca una función aplicada a la columna (<code>DATE(placed_at)</code>), un desajuste de tipos implícito o estadísticas de la tabla desactualizadas que hagan al planificador subestimar la selectividad.
+
+@@ ef05bc1739
+Tu aplicación usa paginación con OFFSET. En la página 500 (OFFSET 9980 con un tamaño de página de 20), las consultas tardan varios segundos. La página 1 es instantánea. ¿Por qué y cuál es la solución?
+
+@@ 30757dac23
+<code>OFFSET N</code> indica a la base de datos que recorra y descarte las primeras N filas antes de devolver la página siguiente. En la página 500 con un tamaño de 20, la base de datos lee 9,980 filas que tira antes de devolver las 20 que quieres, y ese coste crece linealmente con el número de página. Un índice en <code>id</code> no ayuda: el trabajo está en descartar, no en localizar. La solución es la paginación por clave: en lugar de <code>OFFSET</code>, filtra por el último ID visto, <code>WHERE id > 9980 ORDER BY id LIMIT 20</code>. La base de datos va directamente a ese punto del índice y lee exactamente 20 filas, por muy adentro que estés de los datos. La contrapartida es que la paginación por clave no puede saltar a un número de página arbitrario: funciona con un cursor, siempre relativo al último elemento de la página anterior.
+
+@@ ae8f555b17
+Tienes que añadir una columna NOT NULL a una tabla <code>customers</code> con 50 millones de filas en una base de datos PostgreSQL de producción. ¿Cuál es la forma segura de migrar?
+
+@@ e73a16c38c
+Depende del valor. Si todas las filas existentes pueden llevar la misma constante, basta con <code>ADD COLUMN ... NOT NULL DEFAULT 'x'</code>: desde PostgreSQL 11 solo cambia metadatos. Sin valor por defecto la sentencia falla, porque las filas existentes quedarían a <code>NULL</code>, y un valor por defecto volátil como <code>gen_random_uuid()</code> reescribe la tabla entera con un lock exclusivo. Cuando cada fila necesita su propio valor, hazlo en tres pasos: primero, <code>ALTER TABLE customers ADD COLUMN phone VARCHAR(30)</code>, admitiendo nulos y sin valor por defecto, que es instantáneo; segundo, rellena la columna nueva por lotes, con transacciones pequeñas confirmadas, en lugar de un único <code>UPDATE</code> enorme que retiene un lock y genera un write-ahead log masivo; tercero, cuando todas las filas tengan valor, <code>ALTER TABLE customers ALTER COLUMN phone SET NOT NULL</code>, que desde PostgreSQL 12 se salta el recorrido de la tabla si un check validado ya lo demuestra (<code>ADD CONSTRAINT ... CHECK (phone IS NOT NULL) NOT VALID</code> seguido de <code>VALIDATE CONSTRAINT</code>), con lo que el lock exclusivo dura solo un instante.
+
+@@ 11085bc3f0
+<a href="jdbc.html" class="related-link"><span class="related-icon">🔌</span>JDBC</a> <a href="connection-pooling.html" class="related-link"><span class="related-icon">🏊</span>Connection pooling</a> <a href="orms.html" class="related-link"><span class="related-icon">🗃️</span>ORMs</a> <a href="relationships.html" class="related-link"><span class="related-icon">🔗</span>Relaciones entre entidades</a> <a href="transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID)</a> <a href="../modern-stack/db-migrations.html" class="related-link"><span class="related-icon">🗃️</span>Migraciones de base de datos: Flyway y Liquibase</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+
+@@ 47098d1b5d
+Transacciones de base de datos: ACID y aislamiento - JavaDev Bible
+
+@@ 4abfb78463
+Qué hace de verdad el motor de base de datos al hacer commit: anomalías de concurrencia, niveles de aislamiento, locks de fila, deadlocks y JDBC
+
+@@ a34e6208ec
+Transacciones de base de datos: ACID y aislamiento
+
+@@ d86fb0459a
+Transacciones (ACID)
+
+@@ fe58d04984
+Transacciones de base de datos: ACID y aislamiento
+
+@@ 6163c64698
+<a href="../../index.html">Inicio</a> / <a href="../../index.html#databases">Bases de datos y persistencia</a> / Transacciones (ACID)
+
+@@ d76f411f53
+Comprobado con PostgreSQL 19 · Java 25 — <time datetime="2026-12-25">diciembre de 2026</time>
+
+@@ 1b936cfb72
+¿Qué es una transacción de base de datos y por qué existe?
+
+@@ ca74480955
+Una <strong>transacción</strong> es una secuencia de sentencias SQL que el motor de base de datos trata como una única unidad de trabajo indivisible, delimitada por <code>BEGIN</code> y por <code>COMMIT</code> o <code>ROLLBACK</code>. Todas las abstracciones de más alto nivel que usas (el <code>UserTransaction</code> de JTA, el <code>@Transactional</code> de Spring, el <code>EntityTransaction</code> de JPA) son en última instancia un envoltorio de este mismo mecanismo: desactivar el autocommit en una conexión JDBC, ejecutar sentencias y llamar a <code>commit()</code> o <code>rollback()</code> sobre esa misma conexión. Esta página cubre lo que hace el propio motor para que esa garantía se cumpla: el mecanismo en el que delegan todos los frameworks de esta Bible.
+
+@@ 1137affc70
+ACID: qué hace de verdad el motor para cada garantía
+
+@@ 6a5adcf624
+ACID se recita mucho más de lo que se entiende. Cada letra corresponde a un mecanismo distinto dentro del motor de almacenamiento, y saber qué mecanismo impone cada garantía es lo que te permite razonar sobre los fallos en lugar de limitarte a recitar definiciones.
+
+@@ 9ae33a7d0e
+Propiedad
+
+@@ b820dd4e85
+Garantía
+
+@@ f43cb934f1
+Mecanismo
+
+@@ 22d5b5b215
+Qué NO cubre
+
+@@ 99d6004acf
+<strong>Atomicidad</strong>
+
+@@ 013d07b648
+Se aplican todas las sentencias de la transacción, o ninguna
+
+@@ df84306dcb
+InnoDB y Oracle mantienen un undo log y lo usan para revertir una transacción incompleta. PostgreSQL escribe en cambio versiones nuevas de las filas: las de una transacción que nunca hizo commit simplemente no son visibles jamás
+
+@@ 332a5cfb82
+El fallo parcial entre transacciones <em>confirmadas por separado</em> en servicios distintos: para eso existe el patrón Saga
+
+@@ fadaf26850
+<strong>Consistencia</strong>
+
+@@ 58b4c68d19
+Todas las restricciones (FK, unique, check) se cumplen antes y después
+
+@@ 9784752878
+El comprobador de restricciones del motor, que se evalúa al hacer commit (o por sentencia, según la restricción)
+
+@@ 6c7f6d5176
+La consistencia de la lógica de negocio: que "el total de este pedido coincide con sus líneas" es responsabilidad de tu aplicación, no del motor
+
+@@ 28f03cdd60
+<strong>Aislamiento</strong>
+
+@@ 413db61e34
+Las transacciones concurrentes no corrompen la visión de los datos de las demás
+
+@@ b914047e4a
+Locks de fila y/o instantáneas MVCC: el mecanismo y su fuerza dependen por completo del nivel de aislamiento (sección 3)
+
+@@ 721c0d090f
+Un aislamiento perfecto por defecto: el nivel por defecto de la mayoría de los motores (READ COMMITTED) sigue permitiendo lecturas no repetibles y fantasma
+
+@@ 64ab8a374d
+<strong>Durabilidad</strong>
+
+@@ 203ac4bb03
+Una vez que <code>COMMIT</code> responde, los datos sobreviven a una caída
+
+@@ 70a2f1914a
+Las entradas del WAL se llevan a disco con <code>fsync</code> antes de devolver al cliente la confirmación del commit; las páginas de datos pueden volcarse después, sin prisa
+
+@@ ed9b808f72
+Un fallo del hardware de almacenamiento, un ajuste incorrecto de <code>fsync</code>/<code>synchronous_commit</code> o una réplica que no se ha puesto al día: son cuestiones de operación, no la garantía por defecto del motor
+
+@@ 966e201840
+Anomalías de concurrencia: de qué protege realmente el aislamiento
+
+@@ 61001fd8a8
+Los niveles de aislamiento existen para evitar anomalías concretas y bien definidas que ocurren cuando dos transacciones se ejecutan a la vez sobre las mismas filas. No puedes razonar sobre qué nivel elegir sin precisar antes qué anomalía quieres evitar.
+
+@@ 6fd75ebfcf
+Anomalía
+
+@@ d208fde745
+Qué ocurre
+
+@@ 477d589812
+<strong>Lectura sucia</strong>
+
+@@ 14cfbe0efb
+T1 lee una fila que T2 ha modificado sin hacer commit. T2 hace rollback: T1 ha actuado sobre datos que nunca existieron
+
+@@ d51c601d2b
+T2 pone <code>stock = 0</code> a mitad de la transacción; T1 lee 0 y bloquea la venta; T2 hace rollback y resulta que el stock siempre fue 40
+
+@@ a575d05f9a
+<strong>Lectura no repetible</strong>
+
+@@ 8502518a81
+T1 lee una fila dos veces en la misma transacción y obtiene dos valores distintos porque T2 confirmó un cambio entre medias
+
+@@ 36e8177d4c
+T1 lee <code>product.price = 19.90</code>, hace alguna validación y lo vuelve a leer para el cobro final: ahora es <code>24.90</code> porque entre medias se confirmó un cambio de precio
+
+@@ 3d0b505525
+<strong>Lectura fantasma</strong>
+
+@@ d88a27b37e
+T1 ejecuta dos veces la misma consulta por <em>rango</em> y obtiene un <em>conjunto de filas</em> distinto porque T2 insertó o borró una fila que coincide
+
+@@ 039ebc31d8
+T1 cuenta <code>orders WHERE status = 'PENDING'</code> dos veces para un informe; T2 inserta un pedido pendiente nuevo entre ambos recuentos, y los totales no coinciden dentro de la misma transacción
+
+@@ 3e2ddd59c0
+<strong>Actualización perdida</strong>
+
+@@ 9104d33307
+T1 y T2 leen la misma fila, ambas calculan un valor nuevo a partir de lo leído y la última que hace commit sobrescribe en silencio el cambio de la otra: no son solo datos obsoletos, desaparece una escritura real
+
+@@ 7a99ca3418
+T1 y T2 leen <code>stock = 10</code>, cada una resta su cantidad y escribe por su cuenta: gana la escritura con el commit posterior, el descuento de stock de un cliente se borra por completo y se acaba vendiendo más de lo que hay
+
+@@ ac54a445ee
+READ COMMITTED no evita la actualización perdida, y es la anomalía que causa los incidentes reales de sobreventa
+
+@@ f8856377eb
+De las cuatro anomalías, la actualización perdida es la que los desarrolladores más a menudo creen resuelta por su nivel de aislamiento por defecto. No lo está, en la mayoría de los motores, salvo que la propia escritura se exprese como una operación atómica. La solución es una única sentencia <code>UPDATE ... SET quantity = quantity - ?</code> (la base de datos calcula el valor nuevo a partir de la fila actual bajo su propio lock, así que no hay una ventana separada de "leer y luego escribir"), o el locking explícito (sección 4), o la comprobación optimista de versión (sección 7); nunca un leer-modificar-escribir ingenuo desde el código de la aplicación.
+
+@@ 7541867bbc
+Niveles de aislamiento, y dónde se apartan del estándar los motores reales
+
+@@ 2186cddf0d
+El estándar SQL define cuatro niveles de aislamiento según las anomalías que permiten. En la práctica, los motores reales los implementan con mecanismos distintos (locking frente a instantáneas MVCC), y algunos dan garantías <em>más fuertes</em> de lo que exige el estándar para un nivel dado. Conocer el comportamiento de tu motor concreto, no solo la tabla ANSI, es lo que separa razonar bien sobre concurrencia de copiar recetas sin entenderlas.
+
+@@ 46c6d6a620
+Nivel de aislamiento
+
+@@ 3fa9249f8e
+Lectura sucia
+
+@@ e2107662ab
+Lectura no repetible
+
+@@ d89768b4cd
+Lectura fantasma
+
+@@ 608e403dc1
+Por defecto en
+
+@@ 7910a1b9f1
+<strong>READ UNCOMMITTED</strong>
+
+@@ dd8bd0b502
+Posible
+
+@@ 2ff23a22ed
+Casi nada en producción: leer datos que nunca se confirmaron rara vez es aceptable
+
+@@ 46521e4483
+<strong>READ COMMITTED</strong>
+
+@@ 48be29d291
+Evitada
+
+@@ e96872c860
+PostgreSQL, Oracle, SQL Server: buen equilibrio por defecto entre throughput y seguridad para OLTP
+
+@@ 3a7a51cb74
+<strong>REPEATABLE READ</strong>
+
+@@ 27ecc4a28f
+Posible según el estándar
+
+@@ 6c2c673faa
+MySQL/InnoDB
+
+@@ 31e574ba49
+<strong>SERIALIZABLE</strong>
+
+@@ 72826529b4
+Conciliación financiera, informes regulatorios: correcto, pero caro con contención
+
+@@ 68288c2a6f
+Dos motores lo llaman "REPEATABLE READ" y los dos superan el estándar sin decirlo
+
+@@ cc20cc06e0
+<strong>El REPEATABLE READ de PostgreSQL es snapshot isolation:</strong> la transacción ve una instantánea coherente de la base de datos tomada en su primera sentencia. Como todas las lecturas del resto de la transacción salen de esa misma instantánea congelada, no pueden aparecer filas fantasma: Postgres evita en la práctica las lecturas fantasma en este nivel, aunque el estándar SQL solo lo exija en SERIALIZABLE. Lo que Postgres <em>no</em> evita aquí es el conflicto entre escrituras: si dos transacciones intentan actualizar la misma fila desde sus respectivas instantáneas, la segunda espera a la primera y, si esta hace commit, recibe un fallo de serialización (SQLState <code>40001</code>) y debe reintentar. También permite el write skew, en el que dos transacciones leen los mismos datos y actualizan filas distintas; eso solo lo evita SERIALIZABLE.
+
+@@ 2f584f8a8f
+<strong>El REPEATABLE READ de MySQL/InnoDB</strong> también evita en la práctica la mayoría de las lecturas fantasma. Un <code>SELECT</code> normal lee de una instantánea, como en PostgreSQL. Las lecturas con lock (<code>SELECT ... FOR UPDATE</code>), <code>UPDATE</code> y <code>DELETE</code> usan otro mecanismo: <em>gap locking</em> y <em>next-key locks</em>, que bloquean los rangos entre entradas del índice y no solo las filas que coinciden, de modo que un <code>INSERT</code> concurrente que caería dentro de un rango bloqueado queda bloqueado sin más, en lugar de ser simplemente invisible. A diferencia de PostgreSQL, no detecta la actualización perdida: una lectura normal seguida de una escritura sobrescribe el otro cambio. Por esto mismo InnoDB tiene más deadlocks en REPEATABLE READ que en READ COMMITTED: los gap locks entran en conflicto mucho más a menudo que los locks de filas exactas.
+
+@@ de47c047ac
+Locks de fila: compartidos, exclusivos y <code>SKIP LOCKED</code>
+
+@@ f530660732
+Un <strong>lock compartido</strong> (de lectura) permite que otras transacciones también lean la fila, pero bloquea a las que escriben. Un <strong>lock exclusivo</strong> (de escritura) bloquea cualquier otro lock sobre esa fila hasta que se libera con el commit o el rollback. En los motores con MVCC, como PostgreSQL, Oracle e InnoDB, un <code>SELECT</code> normal no toma ningún lock de fila ni queda bloqueado: lee la última versión confirmada. <code>SELECT ... FOR UPDATE</code> toma explícitamente un lock exclusivo sobre las filas seleccionadas mientras dure la transacción.
+
+@@ 2fda6518b5
+El patrón de producción: <code>FOR UPDATE SKIP LOCKED</code>
+
+@@ ec4a34e7c5
+Una cola de trabajos ingenua en la que varios procesos consultan la misma tabla con <code>FOR UPDATE</code> pone a todos en serie sobre la fila que se bloquea primero: el segundo se queda esperando. <code>SKIP LOCKED</code> le dice al motor que se salte sin más las filas ya bloqueadas por otra transacción, así que los procesos concurrentes toman cada uno una fila distinta en lugar de hacer cola. Es el mecanismo real que hay detrás de la mayoría de las implementaciones caseras de outbox y colas de trabajos, antes de recurrir a un broker de mensajería dedicado.
+
+@@ bf8bf86966
+Deadlocks: cómo se forman y cómo los resuelve el motor
+
+@@ dd382d2164
+Un deadlock ocurre cuando dos transacciones tienen cada una un lock que la otra necesita, y cada una espera a que la otra lo libere. Ninguna puede avanzar. No es un bug de la base de datos: es un riesgo inherente a cualquier sistema que bloquea recursos, y se puede evitar por completo en la capa de la aplicación.
+
+@@ f9c1856ebc
+El motor rompe el deadlock por ti, pero tu código tiene que gestionarlo
+
+@@ ddc2536720
+Todos los motores de base de datos de producción ejecutan un detector de deadlocks que comprueba periódicamente el grafo de esperas ("waits-for") entre los locks activos. Cuando encuentra un ciclo, elige una transacción como víctima (en InnoDB, la que ha modificado menos filas; en PostgreSQL, aquella cuyo <code>deadlock_timeout</code> vence primero y descubre el ciclo) y la aborta con un error de deadlock detectado (SQLState <code>40P01</code> en PostgreSQL, <code>40001</code> en MySQL y SQL Server), mientras deja avanzar a la otra. Tu aplicación <strong>debe</strong> capturar ese error concreto y reintentar la transacción abortada; tratarlo como un fallo genérico y rendirse pierde la operación.
+
+@@ e5d49420c6
+La solución estructural, la que de verdad evita los deadlocks en lugar de gestionarlos a posteriori, es <strong>adquirir siempre los locks de varias filas en el mismo orden</strong> en todo el código (por ejemplo, siempre por clave primaria ascendente):
+
+@@ ad42697235
+Control de transacciones con JDBC a pelo: lo que envuelven todos los frameworks
+
+@@ 10475f220c
+El autocommit es <code>true</code> por defecto en una <code>Connection</code> de JDBC: cada sentencia hace commit por su cuenta en cuanto se ejecuta. La atomicidad de varias sentencias exige desactivarlo explícitamente y hacer rollback ante cualquier fallo. HikariCP hace rollback del trabajo abierto y restaura el autocommit cuando la conexión vuelve al pool, pero no todos los pools lo hacen, así que el ejemplo lo restaura explícitamente.
+
+@@ bee3bfe478
+Reintentar un deadlock con JDBC a pelo
+
+@@ 75d453016a
+Captura explícitamente el SQLState del deadlock y reintenta un número limitado de veces, en lugar de tratar todas las <code>SQLException</code> igual:
+
+@@ 76b21bb585
+Locking optimista frente a pesimista, en SQL
+
+@@ 748685b8de
+Ambas estrategias resuelven la actualización perdida de la sección 2, pero en momentos opuestos: el locking pesimista impide que el conflicto llegue a ocurrir; el optimista deja que ocurra y lo detecta al escribir.
+
+@@ d8185a618a
+Pesimista
+
+@@ f801eda69c
+<strong>Cuándo aflora el conflicto</strong>
+
+@@ 84d325f642
+Al escribir (0 filas afectadas)
+
+@@ 9386294d8c
+Nunca: la segunda transacción simplemente espera
+
+@@ ed1926ccbb
+<strong>Lock que se retiene</strong>
+
+@@ a64a1fbee6
+Lock de fila mientras dure la transacción
+
+@@ e59f0343cf
+<strong>Throughput con poca contención</strong>
+
+@@ 6a682a222c
+Excelente: sin bloqueos
+
+@@ 4065a24465
+Coste innecesario para conflictos poco frecuentes
+
+@@ 0415de159a
+<strong>Comportamiento con mucha contención</strong>
+
+@@ 9a6927f52f
+Tormentas de reintentos: la mayoría de los que escriben pierde la carrera y debe reintentar
+
+@@ ae761e7505
+Se pone en serie limpiamente: los que escriben hacen cola en lugar de fallar
+
+@@ 5fda7d7e4a
+<strong>Riesgo de deadlock</strong>
+
+@@ 7fd5ea7a26
+Ninguno: no hay locks con los que bloquearse
+
+@@ 2e5af535ea
+Presente; mira la sección 5
+
+@@ 1c951f099f
+<strong>Dónde encaja</strong>
+
+@@ 176647b86f
+Aplicaciones web, tablas muy leídas con pocos conflictos
+
+@@ 605b81f927
+Contadores con mucha contención (inventario de una venta flash), libros contables
+
+@@ fb8590d5d5
+Mantén las transacciones lo más cortas posible: empieza tarde y haz commit pronto. Ni llamadas HTTP, ni E/S de ficheros, ni esperar al usuario con una transacción abierta
+
+@@ 046207ca12
+Expresa las operaciones de leer-modificar-escribir como una única sentencia atómica <code>UPDATE ... SET x = x - ?</code> siempre que puedas: cierra la ventana de la actualización perdida sin necesidad de un lock explícito
+
+@@ a32e9fea35
+Elige el nivel de aislamiento de forma deliberada, por transacción; no lo subas globalmente "por si acaso": ten claro qué anomalía evitas y por qué
+
+@@ ccd145df67
+Usa <code>FOR UPDATE SKIP LOCKED</code> para colas o procesos que compiten por filas en lugar de un <code>FOR UPDATE</code> normal, que los pone en serie sin necesidad
+
+@@ 74ea85f043
+Adquiere los locks de varias filas en un único orden coherente en todo el código (p. ej. clave primaria ascendente): elimina clases enteras de deadlocks por estructura, no por reacción
+
+@@ 7093e8e3c8
+Captura el SQLState de deadlock de tu motor (<code>40P01</code> en PostgreSQL, <code>40001</code> en MySQL) y reintenta con un número limitado de intentos: una transacción bien diseñada debería poder reintentarse sin riesgo
+
+@@ 6d518e35ad
+Haz rollback ante cualquier excepción, no solo <code>SQLException</code>, antes de que la conexión vuelva al pool
+
+@@ 09d4d73500
+No dejes una conexión parada a mitad de una transacción mientras esperas a un sistema externo: es la causa más común de los incidentes de "pool de conexiones agotado" en producción
+
+@@ 056418689f
+No des por hecho que READ COMMITTED evita las actualizaciones perdidas: no lo hace; solo las evitan las sentencias atómicas, el locking explícito o la comprobación optimista de versión
+
+@@ c4853fdc26
+No pongas SERIALIZABLE globalmente esperando que "arregle los bugs de concurrencia": multiplica los fallos de serialización bajo carga, y todo el que escribe necesita un bucle de reintentos para sobrevivir
+
+@@ fed1258793
+No des por hecho que tu nivel de aislamiento se comporta exactamente como el estándar ANSI: compruébalo en tu motor concreto (sección 3); un código correcto en PostgreSQL puede comportarse de otra forma en MySQL
+
+@@ 99eb8d5047
+No uses locking pesimista en tablas muy leídas y con pocos conflictos: el coste de los locks reduce el throughput mucho más que el conflicto ocasional que evitan
+
+@@ bc49ff7e06
+No trates todas las <code>SQLException</code> igual en un método transaccional: un error de deadlock se recupera reintentando; la violación de una restricción, no
+
+@@ 48dab4b77a
+¿Qué es una transacción de base de datos y qué hacen <code>COMMIT</code> y <code>ROLLBACK</code>?
+
+@@ da59724dfc
+Una transacción es un grupo de sentencias SQL que la base de datos trata como una unidad indivisible, iniciada con <code>BEGIN</code>. <code>COMMIT</code> hace permanentes todos los cambios de la transacción y visibles para las demás. <code>ROLLBACK</code> deshace todos los cambios hechos desde <code>BEGIN</code>, como si nada hubiera ocurrido.
+
+@@ f972d477a4
+¿Qué diferencia hay entre una lectura sucia y una lectura no repetible?
+
+@@ 2c9ee31a8a
+Una lectura sucia es leer datos que otra transacción aún no ha confirmado: puede que esos datos nunca lleguen a existir si la otra hace rollback. Una lectura no repetible es leer dos veces la misma fila ya confirmada dentro de una transacción y obtener dos valores distintos, porque otra transacción confirmó un cambio en ella entre ambas lecturas.
+
+@@ bdd2969878
+¿Qué diferencia hay entre el locking optimista y el pesimista?
+
+@@ 1aa9e59889
+El locking pesimista adquiere de entrada un lock en la base de datos (<code>SELECT ... FOR UPDATE</code>), así que ninguna otra transacción puede tocar esa fila hasta que se libere. El optimista no toma ningún lock: lee un número de versión, y la escritura final solo se completa si la versión no ha cambiado; si no, falla y quien llama reintenta.
+
+@@ 6720a637b0
+Explica por qué el REPEATABLE READ de PostgreSQL evita las lecturas fantasma aunque el estándar SQL no lo exija en ese nivel.
+
+@@ c9266bfd2c
+PostgreSQL implementa REPEATABLE READ como snapshot isolation: la transacción toma una instantánea coherente de toda la base de datos en su primera sentencia, y todas las lecturas posteriores de esa transacción salen de esa misma instantánea congelada, confirmen lo que confirmen después otras transacciones. Como la instantánea no puede ganar filas nuevas, una lectura fantasma es estructuralmente imposible: no es que una política la impida, es que no puede ocurrir por cómo funciona la visibilidad en MVCC. Lo que Postgres no evita en este nivel es el conflicto entre escrituras: si dos transacciones intentan actualizar la misma fila a partir de sus respectivas instantáneas, la segunda espera y, cuando la primera hace commit, recibe un fallo de serialización y debe reintentar la transacción entera. Es un fallo distinto al de READ COMMITTED, donde la segunda escritura espera y después continúa con la fila actualizada.
+
+@@ d188c0c621
+Describe cómo se forma un deadlock entre dos transacciones y cómo lo resuelve la base de datos. ¿Cómo se evita desde la aplicación?
+
+@@ 83ea2907de
+Un deadlock se forma cuando la transacción A tiene un lock que necesita la transacción B y, a la vez, B tiene un lock que necesita A: una espera circular en la que ninguna puede avanzar. El detector de deadlocks de la base de datos recorre periódicamente el grafo de esperas entre los locks activos; cuando encuentra un ciclo, elige una transacción como víctima (el criterio depende del motor) y la aborta con un error de deadlock, dejando avanzar a la otra. La aplicación debe capturar ese error concreto (SQLState <code>40P01</code> en PostgreSQL, <code>40001</code> en MySQL) y reintentar la transacción abortada; tratarlo como un error fatal pierde la operación. Pero la prevención real es estructural: adquirir siempre los locks de varias filas en el mismo orden en todo el código (por ejemplo, ordenando por clave primaria ascendente antes de bloquear), lo que hace imposible que se dé la espera circular, sea cual sea la dirección en la que fluya la operación de negocio.
+
+@@ 44b8700e38
+Estás construyendo el descuento de inventario de una venta flash, con una contención de escritura altísima en unas pocas filas de producto. ¿Elegirías <code>SELECT ... FOR UPDATE</code> o locking optimista con una columna de versión, y qué fallo arrastra tu elección bajo carga?
+
+@@ c6d81b23f2
+El locking pesimista (<code>FOR UPDATE</code>) es la elección correcta aquí precisamente porque la contención es alta y se concentra en unas pocas filas. En este mismo escenario, el locking optimista produce una tormenta de reintentos: casi todos los que escriben a la vez leen la misma versión, todos menos uno pierden la carrera al hacer commit, y todos ellos reintentan, volviendo a leer, a calcular y a escribir, y a menudo chocan de nuevo en el siguiente intento. Esa amplificación puede hacer que el locking optimista rinda peor que el pesimista justo con la alta contención que normalmente se le elogia por evitar en otros casos. El pesimista, en cambio, pone en serie limpiamente a los que escriben mediante la cola del lock: peor latencia por petición bajo carga, pero sin reintentos desperdiciados ni riesgo de perder una actualización en silencio. Si el descuento no necesita una lectura previa, un único <code>UPDATE ... SET quantity = quantity - ? WHERE product_id = ? AND quantity >= ?</code> da la misma garantía con un solo viaje a la base de datos y un lock más corto. La contrapartida que hay que vigilar es el riesgo de deadlock: con varias filas bloqueadas por transacción, el orden de los locks (la pregunta anterior) pasa a ser obligatorio, no opcional.
+
+@@ 830d73cf2d
+<a href="jdbc.html" class="related-link"><span class="related-icon">🔌</span>JDBC</a> <a href="connection-pooling.html" class="related-link"><span class="related-icon">🏊</span>Connection pooling</a> <a href="../jakarta-ee/jpa.html" class="related-link"><span class="related-icon">💾</span>JPA (Java Persistence API)</a> <a href="relationships.html" class="related-link"><span class="related-icon">🔗</span>Relaciones entre entidades</a> <a href="orms.html" class="related-link"><span class="related-icon">🗺️</span>ORMs</a> <a href="../jakarta-ee/transactions.html" class="related-link"><span class="related-icon">🏢</span>Jakarta Transactions (JTA)</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
