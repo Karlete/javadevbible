@@ -6,6 +6,9 @@
     <title>JAX-RS: Jakarta REST APIs vs Spring MVC - JavaDev Bible</title>
     <meta name="description" content="The Jakarta EE standard for REST APIs: resource classes, parameter binding, exception mappers, filters, and how JAX-RS compares to Spring MVC.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/jax-rs.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/jax-rs.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/jax-rs.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/jax-rs.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="JAX-RS: Jakarta REST APIs vs Spring MVC">
@@ -76,6 +79,7 @@
             </nav>
             <h1>JAX-RS — Jakarta RESTful Web Services</h1>
             <p class="topic-subtitle">The standard specification for REST APIs in Jakarta EE — resource classes, parameter binding, exception mappers, filters, and how JAX-RS compares to Spring MVC in real projects</p>
+            <p class="reviewed-stamp">Checked against Jakarta REST 4.0 (Jakarta EE 11) — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#jakarta-ee" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -170,16 +174,15 @@
                         </tr>
                         <tr>
                             <td>Greenfield choice today</td>
-                            <td>Quarkus (excellent JAX-RS via RESTEasy Reactive), Helidon</td>
+                            <td>Quarkus (Quarkus REST, formerly RESTEasy Reactive), Helidon</td>
                             <td>Spring Boot (still dominant in enterprise)</td>
                         </tr>
                     </table>
                     <p>Spring Boot is the more common choice for new projects, but JAX-RS is
                         the standard in a large body of existing Jakarta EE systems and is
-                        the <em>native</em> model in Quarkus, which is gaining traction for
-                        cloud-native workloads. Understanding JAX-RS also makes Spring MVC
-                        trivial by comparison — the mental model is nearly identical,
-                        the annotations just have different names.</p>
+                        the <em>native</em> model in Quarkus, which is common in cloud-native projects. The mental model is nearly the same as Spring MVC's,
+                    so knowing one makes the other easy to read: most annotations just
+                    have different names.</p>
                 </div>
             </section>
 
@@ -254,21 +257,23 @@
 }
 
 <span class="comment">// DTOs as records — immutable, no boilerplate, JSON-B/Jackson compatible</span>
-<span class="keyword">public record</span> <span class="class-name">CustomerDto</span>(<span class="class-name">Long</span> id, <span class="class-name">String</span> username, <span class="class-name">String</span> email) {}
-<span class="keyword">public record</span> <span class="class-name">CreateCustomerRequest</span>(<span class="annotation">@NotBlank</span> <span class="class-name">String</span> username,
-                               <span class="annotation">@Email</span> <span class="class-name">String</span> email) {}
-<span class="keyword">public record</span> <span class="class-name">UpdateCustomerRequest</span>(<span class="annotation">@Size</span>(max = <span class="number">50</span>) <span class="class-name">String</span> username) {}</code></pre>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">CustomerDto</span>(<span class="class-name">Long</span> id, <span class="class-name">String</span> fullName, <span class="class-name">String</span> email) {}
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">CreateCustomerRequest</span>(<span class="annotation">@NotBlank</span> <span class="class-name">String</span> fullName,
+                                     <span class="annotation">@NotBlank</span> <span class="annotation">@Email</span> <span class="class-name">String</span> email) {}
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">UpdateCustomerRequest</span>(<span class="annotation">@NotBlank</span> <span class="annotation">@Size</span>(max = <span class="number">100</span>) <span class="class-name">String</span> fullName) {}</code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Resource classes are instantiated per-request by default — never rely on field state</div>
-                    <p>Unlike Spring's singleton controllers, a JAX-RS resource class
-                        receives a new instance per HTTP request. Any state held in fields
+                    <p>Unlike Spring's singleton controllers, the specification creates a new instance of a
+                    resource class per HTTP request. Any state held in fields
                         (counters, caches, partially built objects) is silently lost between
                         calls. Stateful logic belongs in injected CDI beans with appropriate
                         scope (<code>@ApplicationScoped</code>, <code>@RequestScoped</code>,
-                        etc.), not in the resource class itself. Some providers (Jersey, CXF)
-                        allow <code>@Singleton</code> on the resource class to opt out of
-                        this default — but then you must handle concurrency yourself.</p>
+                        etc.), not in the resource class itself. A resource that is also a CDI bean follows its CDI scope, so
+                    <code>@ApplicationScoped</code> gives one shared instance, and in
+                    Quarkus REST a single instance is the default. In those cases you
+                    must handle concurrency yourself, one more reason to keep resource
+                    classes free of mutable fields.</p>
                 </div>
             </section>
 
@@ -280,8 +285,9 @@
                 <p>JAX-RS can inject virtually anything from the request into method
                     parameters or fields using annotations. Every injection annotation
                     handles type conversion from the raw <code>String</code> to the Java type
-                    automatically, or throws a <code>400 Bad Request</code> if conversion
-                    fails.</p>
+                    automatically. If the conversion fails, the client gets a <code>404 Not Found</code> for
+                    path and query parameters (the URL does not identify anything), and
+                    a <code>400 Bad Request</code> for headers, cookies and form fields.</p>
 
                 <pre><code><span class="annotation">@Path</span>(<span class="string">"/products"</span>)
 <span class="keyword">public class</span> <span class="class-name">ProductResource</span> {
@@ -328,7 +334,9 @@
                 <table>
                     <tr><th>Annotation</th><th>Source</th><th>Null if missing?</th></tr>
                     <tr><td><code>@PathParam</code></td><td>URL path segment (<code>/{id}</code>)</td><td>Only if the regex allows the segment to be absent — unusual. If the path matches, the value is always present</td></tr>
-                    <tr><td><code>@QueryParam</code></td><td>URL query string (<code>?key=value</code>)</td><td>Yes — null for reference types, 0/false for primitives unless <code>@DefaultValue</code> is set</td></tr>
+                    <tr><td><code>@QueryParam</code></td><td>URL query string (<code>?key=value</code>)</td><td>Yes — null for reference types, 0/false for primitives, an empty collection for
+                    <code>List</code> and <code>Set</code>, unless
+                    <code>@DefaultValue</code> is set</td></tr>
                     <tr><td><code>@HeaderParam</code></td><td>HTTP request header</td><td>Yes — null if the header is absent</td></tr>
                     <tr><td><code>@CookieParam</code></td><td>HTTP cookie</td><td>Yes — null if the cookie is absent</td></tr>
                     <tr><td><code>@FormParam</code></td><td>Form field (<code>application/x-www-form-urlencoded</code>)</td><td>Yes — null if the field is absent</td></tr>
@@ -337,12 +345,15 @@
                 </table>
 
                 <div class="info-box note">
-                    <div class="info-box-title"><code>@Context</code> is deprecated in Jakarta REST 4.0</div>
-                    <p>Jakarta EE 11 ships RESTful Web Services 4.0, which deprecates
-                        <code>@Context</code> in favour of CDI <code>@Inject</code> for the same
-                        objects. It still works and you will see it everywhere in existing
-                        code, which is why this page shows it; in new code on an EE 11 runtime,
-                        prefer <code>@Inject UriInfo uriInfo</code>.</p>
+                    <div class="info-box-title"><code>@Context</code> is changing after Jakarta REST 4.0</div>
+                    <p>Jakarta EE 11 ships RESTful Web Services 4.0, where <code>@Context</code> is still the
+                    standard way to get these objects, and its documentation warns that
+                    injection will move to CDI. In the drafts of version 5.0 (planned
+                    for Jakarta EE 12, not released as of December 2026) you write
+                    <code>@Inject @Context UriInfo uriInfo</code>. On an EE 11 runtime
+                    keep using <code>@Context</code>: a plain <code>@Inject
+                    UriInfo</code> works in some implementations, but the specification
+                    does not guarantee it.</p>
                 </div>
 
                 <h3><code>@BeanParam</code> — grouping parameters to avoid long parameter lists</h3>
@@ -380,8 +391,7 @@
 
                 <div class="info-box warning">
                     <div class="info-box-title">Idempotent does not mean "no side effects" — it means "same result if called N times"</div>
-                    <p><code>DELETE /customers/42</code> is idempotent: the first call removes the
-                        user, the second call finds nothing and should return 204 or 404 — the
+                    <p><code>DELETE /customers/42</code> is idempotent: the first call removes the customer, the second call finds nothing and should return 204 or 404 — the
                         resource ends up absent either way. Returning a 500 on the second call
                         because the row no longer exists in the database is incorrect. The
                         convention is 204 for both cases (or 404 if your API contract says
@@ -413,7 +423,7 @@
     <span class="keyword">return</span> <span class="class-name">Response</span>.noContent().build();
 }
 
-<span class="comment">// GET that returns null without a mapper → serializes as HTTP 200 with JSON null body.</span>
+<span class="comment">// A GET that returns null answers 204 No Content, not 404.</span>
 <span class="comment">// Always handle the not-found case explicitly:</span>
 <span class="annotation">@GET</span>
 <span class="annotation">@Path</span>(<span class="string">"/{id}"</span>)
@@ -492,44 +502,39 @@
     }
 }
 
-<span class="comment">// A single catch-all mapper for unhandled RuntimeExceptions</span>
+<span class="comment">// A catch-all mapper for everything that has no mapper of its own</span>
 <span class="annotation">@Provider</span>
-<span class="keyword">public class</span> <span class="class-name">GlobalExceptionMapper</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">GlobalExceptionMapper</span>
         <span class="keyword">implements</span> <span class="class-name">ExceptionMapper</span>&lt;<span class="class-name">Exception</span>&gt; {
 
     <span class="annotation">@Override</span>
-    <span class="keyword">public</span> <span class="class-name">Response</span> <span class="function">toResponse</span>(<span class="class-name">Exception</span> ex) {
-        <span class="comment">// Never leak internal exception details to clients in production</span>
+    <span class="keyword">public</span> <span class="class-name">Response</span> toResponse(<span class="class-name">Exception</span> ex) {
+        <span class="keyword">if</span> (ex <span class="keyword">instanceof</span> <span class="class-name">WebApplicationException</span> wae) {
+            <span class="keyword">return</span> wae.getResponse();  <span class="comment">// a 404 or a 403 keeps its own status</span>
+        }
+        <span class="comment">// Log the detail, and never send it to the client</span>
+        log.error(<span class="string">"Unhandled exception"</span>, ex);
         <span class="keyword">return</span> <span class="class-name">Response</span>.serverError()
-                       .type(<span class="class-name">Problem</span>.MEDIA_TYPE)
-                       .entity(<span class="keyword">new</span> <span class="class-name">Problem</span>(
-                           <span class="string">"about:blank"</span>,
-                           <span class="string">"Internal Server Error"</span>,
-                           <span class="number">500</span>,
-                           <span class="string">"An unexpected error occurred"</span>,
-                           <span class="keyword">null</span>))
-                       .build();
+            .type(<span class="class-name">Problem</span>.MEDIA_TYPE)
+            .entity(<span class="keyword">new</span> <span class="class-name">Problem</span>(
+                <span class="string">"about:blank"</span>,
+                <span class="string">"Internal Server Error"</span>,
+                <span class="number">500</span>,
+                <span class="string">"An unexpected error occurred"</span>,
+                <span class="keyword">null</span>))
+            .build();
     }
 }</code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">A <code>ExceptionMapper&lt;Exception&gt;</code> intercepts JAX-RS's own <code>WebApplicationException</code> — this is usually wrong</div>
+                    <div class="info-box-title">An <code>ExceptionMapper&lt;Exception&gt;</code> also receives JAX-RS's own
+                    <code>WebApplicationException</code></div>
                     <p>If you register a mapper for the root <code>Exception</code> type, it
                         also catches every <code>WebApplicationException</code> (including
                         <code>NotFoundException</code>, <code>ForbiddenException</code>, etc.)
-                        and overrides their status codes with whatever your mapper returns.
-                        The fix is to check whether the caught exception is a
-                        <code>WebApplicationException</code> and pass it through:</p>
-                    <pre><code><span class="annotation">@Override</span>
-<span class="keyword">public</span> <span class="class-name">Response</span> <span class="function">toResponse</span>(<span class="class-name">Exception</span> ex) {
-    <span class="keyword">if</span> (ex <span class="keyword">instanceof</span> <span class="class-name">WebApplicationException</span> wae) {
-        <span class="keyword">return</span> wae.getResponse();   <span class="comment">// let JAX-RS handle its own exceptions</span>
-    }
-    <span class="keyword">return</span> <span class="class-name">Response</span>.serverError()
-                   .type(<span class="class-name">Problem</span>.MEDIA_TYPE)
-                   .entity(<span class="keyword">new</span> <span class="class-name">Problem</span>(<span class="string">"about:blank"</span>, <span class="string">"Internal Server Error"</span>, <span class="number">500</span>, <span class="string">"..."</span>, <span class="keyword">null</span>))
-                   .build();
-}</code></pre>
+                        and overrides their status codes with whatever your mapper returns: every 404 becomes a
+                    500. That is why the mapper above starts by checking for a
+                    <code>WebApplicationException</code> and returning its own response.</p>
                 </div>
             </section>
 
@@ -553,7 +558,10 @@
     <span class="keyword">private</span> <span class="class-name">JwtValidator</span> jwtValidator;
 
     <span class="annotation">@Override</span>
-    <span class="keyword">public void</span> <span class="function">filter</span>(<span class="class-name">ContainerRequestContext</span> ctx) {
+    <span class="keyword">public</span> <span class="keyword">void</span> filter(<span class="class-name">ContainerRequestContext</span> ctx) {
+        <span class="comment">// A CORS preflight never carries the token: rejecting it blocks the real call</span>
+        <span class="keyword">if</span> (<span class="string">"OPTIONS"</span>.equals(ctx.getMethod())) <span class="keyword">return</span>;
+
         <span class="class-name">String</span> header = ctx.getHeaderString(<span class="class-name">HttpHeaders</span>.AUTHORIZATION);
         <span class="keyword">if</span> (header == <span class="keyword">null</span> || !header.startsWith(<span class="string">"Bearer "</span>)) {
             ctx.abortWith(<span class="class-name">Response</span>.status(<span class="class-name">Response.Status</span>.UNAUTHORIZED)
@@ -580,22 +588,24 @@
     <span class="keyword">public void</span> <span class="function">filter</span>(<span class="class-name">ContainerRequestContext</span> req,
                       <span class="class-name">ContainerResponseContext</span> res) {
         <span class="keyword">var</span> headers = res.getHeaders();
-        headers.add(<span class="string">"Access-Control-Allow-Origin"</span>,  <span class="string">"https://shop.example.com"</span>);
-        headers.add(<span class="string">"Access-Control-Allow-Methods"</span>, <span class="string">"GET, POST, PUT, PATCH, DELETE, OPTIONS"</span>);
-        headers.add(<span class="string">"Access-Control-Allow-Headers"</span>, <span class="string">"Authorization, Content-Type"</span>);
-        headers.add(<span class="string">"Access-Control-Max-Age"</span>,       <span class="string">"86400"</span>);
+        headers.putSingle(<span class="string">"Access-Control-Allow-Origin"</span>,  <span class="string">"https://shop.example.com"</span>);
+        headers.putSingle(<span class="string">"Access-Control-Allow-Methods"</span>, <span class="string">"GET, POST, PUT, PATCH, DELETE, OPTIONS"</span>);
+        headers.putSingle(<span class="string">"Access-Control-Allow-Headers"</span>, <span class="string">"Authorization, Content-Type"</span>);
+        headers.putSingle(<span class="string">"Access-Control-Max-Age"</span>,       <span class="string">"7200"</span>);
     }
 }</code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title"><code>Access-Control-Allow-Origin: *</code> and credentials don't mix</div>
-                    <p>If the browser sends a request with cookies or an
-                        <code>Authorization</code> header (a "credentialed request"), the
-                        wildcard <code>*</code> origin is rejected by every modern browser.
-                        You must echo back the specific <code>Origin</code> header value from
-                        the request, add
-                        <code>Access-Control-Allow-Credentials: true</code>, and whitelist only
-                        your known origins server-side. The wildcard is only safe for public,
+                    <p>If the front end asks the browser to send cookies (<code>credentials: "include"</code>,
+                    a "credentialed request"), browsers reject the wildcard
+                    <code>*</code> origin. You must compare the request's
+                    <code>Origin</code> with a list of known origins on the server,
+                    return that exact value with <code>Vary: Origin</code>, and add
+                    <code>Access-Control-Allow-Credentials: true</code>. A bearer token
+                    that JavaScript puts in the <code>Authorization</code> header is not
+                    a credential in this sense, but it does trigger a preflight, and the
+                    header must be named in <code>Access-Control-Allow-Headers</code>. The wildcard is only safe for public,
                         anonymous read APIs.</p>
                 </div>
 
@@ -628,23 +638,29 @@
                 <p>JAX-RS uses the <code>Accept</code> and <code>Content-Type</code> headers
                     to select the right <code>MessageBodyWriter</code>/<code>MessageBodyReader</code>
                     for serialization. <code>@Produces</code> declares what the endpoint can
-                    return; <code>@Consumes</code> declares what it can accept. If no matching
-                    provider is found, JAX-RS returns <code>406 Not Acceptable</code> or
-                    <code>415 Unsupported Media Type</code> automatically.</p>
+                    return; <code>@Consumes</code> declares what it can accept. If the client's
+                    <code>Accept</code> matches nothing in <code>@Produces</code>,
+                    JAX-RS returns <code>406 Not Acceptable</code>; if the request's
+                    <code>Content-Type</code> matches nothing in <code>@Consumes</code>,
+                    <code>415 Unsupported Media Type</code>. A declared type with no
+                    writer able to produce it is a server error: <code>500</code>.</p>
 
                 <pre><code><span class="annotation">@GET</span>
 <span class="annotation">@Path</span>(<span class="string">"/{id}"</span>)
 <span class="annotation">@Produces</span>({<span class="class-name">MediaType</span>.APPLICATION_JSON, <span class="class-name">MediaType</span>.APPLICATION_XML})
 <span class="keyword">public</span> <span class="class-name">ProductDto</span> <span class="function">getProduct</span>(<span class="annotation">@PathParam</span>(<span class="string">"id"</span>) <span class="class-name">Long</span> id) {
     <span class="comment">// Sends JSON if client sends: Accept: application/json</span>
-    <span class="comment">// Sends XML if client sends:  Accept: application/xml</span>
+    <span class="comment">// Sends XML if client sends:  Accept: application/xml. This needs an XML</span>
+    <span class="comment">//   provider: XML Binding (JAXB) left the platform in Jakarta EE 11, and it</span>
+    <span class="comment">//   does not handle records</span>
     <span class="comment">// Returns 406 if client sends: Accept: text/csv</span>
     <span class="keyword">return</span> productService.findById(id);
 }</code></pre>
 
                 <h3>JSON-B configuration — controlling serialization</h3>
-                <pre><code><span class="comment">// JSON-B (Jakarta JSON Binding) is the spec-standard JSON provider</span>
-<span class="comment">// Customize it by providing a Jsonb instance or using annotations on the DTO</span>
+                <pre><code><span class="comment">// JSON-B (Jakarta JSON Binding) is the spec-standard JSON provider.</span>
+<span class="comment">// Customize it with a ContextResolver&lt;Jsonb&gt; or with annotations on the DTO.</span>
+<span class="comment">// JSON-B 3.0 (Jakarta EE 11) does not mention records; Yasson supports them.</span>
 
 <span class="keyword">public record</span> <span class="class-name">ProductDto</span>(
     <span class="class-name">Long</span> id,
@@ -670,11 +686,12 @@
                 <h2>Bean Validation Integration</h2>
                 <p>JAX-RS integrates with Jakarta Bean Validation out of the box on any
                     certified Jakarta EE container. Adding <code>@Valid</code> to a parameter
-                    or return type triggers constraint validation automatically — no manual
-                    validation code needed. Validation failures are caught by a built-in
-                    <code>ExceptionMapper</code> for
-                    <code>ConstraintViolationException</code> (the container usually provides
-                    one; register a custom one to control the response shape).</p>
+                    or return type triggers constraint validation automatically — no manual validation code
+                    needed. A <code>ConstraintViolationException</code> caused by the
+                    request becomes a <code>400</code>, and one caused by the return
+                    value a <code>500</code>, because in that case the fault is the
+                    server's. Register your own <code>ExceptionMapper</code> to control
+                    the response shape.</p>
 
                 <pre><code><span class="keyword">public record</span> <span class="class-name">CreateProductRequest</span>(
     <span class="annotation">@NotBlank</span>(<span class="string">message = "Name is required"</span>)
@@ -694,7 +711,8 @@
 <span class="keyword">public</span> <span class="class-name">Response</span> <span class="function">create</span>(<span class="annotation">@Valid</span> <span class="class-name">CreateProductRequest</span> request) {
     <span class="comment">// If any constraint fails, JAX-RS intercepts and returns 400</span>
     <span class="comment">// before this line is ever reached</span>
-    <span class="keyword">return</span> <span class="class-name">Response</span>.status(<span class="number">201</span>).entity(productService.create(request)).build();
+    <span class="keyword">return</span> <span class="class-name">Response</span>.status(<span class="class-name">Response</span>.<span class="class-name">Status</span>.CREATED)
+        .entity(productService.create(request)).build();
 }
 
 <span class="comment">// Register a custom mapper to control the error response shape:</span>
@@ -706,8 +724,9 @@
     <span class="keyword">public</span> <span class="class-name">Response</span> <span class="function">toResponse</span>(<span class="class-name">ConstraintViolationException</span> ex) {
         <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">String</span>&gt; errors = ex.getConstraintViolations().stream()
             .collect(<span class="class-name">Collectors</span>.toMap(
-                cv -> cv.getPropertyPath().toString(),
-                cv -> cv.getMessage()
+                cv -&gt; cv.getPropertyPath().toString(),
+                cv -&gt; cv.getMessage(),
+                (first, second) -&gt; first + <span class="string">"; "</span> + second  <span class="comment">// two errors on one field</span>
             ));
         <span class="keyword">return</span> <span class="class-name">Response</span>.status(<span class="class-name">Response.Status</span>.BAD_REQUEST)
                        .entity(errors)
@@ -722,10 +741,11 @@
             <section class="content-section">
                 <h2>Async Processing — <code>@Suspended</code> and <code>CompletionStage</code></h2>
                 <p>JAX-RS offers two async models. The <code>@Suspended</code> model
-                    (JAX-RS 2.0) suspends the request-handling thread and resumes the
-                    response from any other thread. The <code>CompletionStage</code> return
-                    type (JAX-RS 2.1) is the cleaner modern approach — no thread management,
-                    integrates with virtual threads in Java 21.</p>
+                    (JAX-RS 2.0) releases the request-handling thread and resumes the response from any
+                    other thread. The <code>CompletionStage</code> return type (JAX-RS
+                    2.1) does the same with less code. On a server that runs requests on
+                    virtual threads (Java 21+), a plain blocking method is usually
+                    enough, because a waiting request no longer holds a platform thread.</p>
 
                 <pre><code><span class="comment">// JAX-RS 2.1+: return CompletionStage — clean, no manual thread management</span>
 <span class="annotation">@GET</span>
@@ -750,23 +770,21 @@
                  .exceptionally(ex -> { ar.resume(ex); <span class="keyword">return null</span>; });
 }
 
-<span class="comment">// Important: new Thread(() -> ...).start() in a resource method is wrong.</span>
-<span class="comment">// Use @Asynchronous on the EJB service, or an injected ManagedExecutorService,</span>
-<span class="comment">// so the container manages the thread lifecycle (transactions, security context).</span></code></pre>
+<span class="comment">// Important: new Thread(() -&gt; ...).start() in a resource method is wrong.</span>
+<span class="comment">// Use an injected ManagedExecutorService, or @Asynchronous from Jakarta Concurrency</span>
+<span class="comment">// on a CDI bean, so the container manages the threads and their context.</span></code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Never spawn raw threads from inside a JAX-RS resource method</div>
-                    <p>The original file in this project showed
-                        <code>new Thread(() -&gt; ...).start()</code> inside an async
-                        resource — this is wrong in a managed environment. Raw threads bypass
-                        the container's thread pool management, don't inherit the current
-                        transaction context or security context, can't use
-                        <code>@PersistenceContext</code> injection reliably, and may exhaust
-                        file descriptors under load. Use a
-                        <code>ManagedExecutorService</code> (injected via
-                        <code>@Resource</code>), <code>@Asynchronous</code> EJB methods, or
-                        return a <code>CompletionStage</code> from a properly managed async
-                        service.</p>
+                    <p>A <code>new Thread(() -&gt; ...).start()</code> inside a resource is wrong in a managed
+                    environment. Raw threads bypass the container's limits, so their
+                    number grows with the traffic until memory runs out. They also have
+                    no security context, no request scope and no JNDI naming context,
+                    and the container does not stop them when the application is
+                    undeployed. Use a <code>ManagedExecutorService</code> (injected via
+                    <code>@Resource</code>) or <code>@Asynchronous</code> methods, which
+                    carry that context for you. The transaction is never carried over:
+                    the new thread starts its own.</p>
                 </div>
             </section>
 
@@ -779,17 +797,21 @@
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Always return <code>Response</code> from <code>@POST</code> with a <code>Location</code> header pointing to the new resource — this is the correct REST contract, and clients depend on it to retrieve the created entity</li>
-                        <li>Use <code>@NameBinding</code> to scope filters to specific endpoints instead of running them globally — authentication filters on a health check endpoint are unnecessary overhead</li>
+                        <li>Always return <code>Response</code> from <code>@POST</code> with a <code>Location</code> header pointing to the new resource — it is what HTTP defines for a <code>201</code>, and it
+                    lets clients retrieve the created entity</li>
+                        <li>Use <code>@NameBinding</code> for filters that only some endpoints need, such as extra
+                    logging. For authentication, a global filter with a short list of
+                    public paths is safer: with name binding, an endpoint where someone
+                    forgets the annotation is open to everyone</li>
                         <li>Use DTOs (records) as request and response types — never expose <code>@Entity</code> classes at the boundary. Bidirectional JPA relationships cause infinite serialization loops</li>
-                        <li>Register a <code>ExceptionMapper&lt;ConstraintViolationException&gt;</code> to control the validation error response shape — the default varies by provider and is usually not API-quality</li>
+                        <li>Register an <code>ExceptionMapper&lt;ConstraintViolationException&gt;</code> to control the validation error response shape — the default varies by provider and is usually not API-quality</li>
                         <li>Set explicit CORS origins, never <code>*</code> when credentials are involved</li>
-                        <li>Use <code>CompletionStage</code> return types for async endpoints instead of <code>@Suspended</code> — cleaner code, better integration with modern Java concurrency</li>
+                        <li>Use <code>CompletionStage</code> return types for async endpoints instead of <code>@Suspended</code> — less code, and an exception completes the response through the usual mappers</li>
                     </ul>
 
                     <h3>❌ Don't</h3>
                     <ul>
-                        <li>Don't return <code>null</code> from resource methods — it serializes as HTTP 204 or an empty body, not a 404. Throw <code>NotFoundException</code> or use an <code>Optional</code>-aware pattern</li>
+                        <li>Don't return <code>null</code> from resource methods — the client receives a 204 with no body, not a 404. Throw <code>NotFoundException</code> or use an <code>Optional</code>-aware pattern</li>
                         <li>Don't put business logic in resource classes — they are HTTP adapters only. All validation beyond format checking, all transactions, and all domain rules belong in a service layer</li>
                         <li>Don't register an <code>ExceptionMapper&lt;Exception&gt;</code> without first checking for and passing through <code>WebApplicationException</code> — otherwise your 404s become 500s</li>
                         <li>Don't spawn raw <code>Thread</code> objects from resource methods — use container-managed threading</li>
@@ -820,9 +842,10 @@
                     <details class="qa">
                         <summary>What HTTP status code should a successful <code>@POST</code> that creates a resource return?</summary>
                         <p>201 Created, along with a <code>Location</code> header containing the URI
-                    of the newly created resource. Returning 200 OK is technically wrong
-                    because 200 means "here is the state of an existing resource" while
-                    201 means "I created something new and here is where to find it."</p>
+                    of the newly created resource. A 200 OK is not an error in itself, but it loses
+                    information: 201 tells the client that something new exists, and
+                    <code>Location</code> tells it where. If the creation will finish
+                    later, the right code is 202 Accepted.</p>
                     </details>
 
                     <details class="qa">
@@ -888,10 +911,9 @@
                     so fields on the resource class are never shared between concurrent
                     requests — there is no concurrency problem on the resource class itself.
                     The trade-off is that instantiation and injection happen on every request.
-                    Annotating the resource class with <code>@Singleton</code> (Jersey) or
-                    registering it as a singleton creates one shared instance for all
-                    requests, eliminating per-request instantiation overhead at the cost of
-                    requiring thread-safe handling for any mutable state. In practice,
+                    Giving the resource class a wider CDI scope such as <code>@ApplicationScoped</code>
+                    creates one shared instance for all requests, which saves that work
+                    at the cost of requiring thread-safe handling for any mutable state. In practice,
                     resource classes should hold no mutable state at all — only injected
                     services — making the per-request default safe and the singleton
                     alternative irrelevant.</p>

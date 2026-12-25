@@ -127,6 +127,15 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | trust boundary | frontera de confianza |
 | trade-off | contrapartida |
 | preflight, Same-Origin Policy, head-of-line blocking, stream, heartbeat, backoff, circuit breaker, polling, full-duplex | igual (en inglés) |
+| qualifier / producer / interceptor (CDI) | cualificador / productor / interceptor |
+| client proxy, session bean, message-driven bean, exception mapper, scriptlet, listener | proxy de cliente; el resto, igual (en inglés) |
+| self-invocation | autoinvocación |
+| no-arg constructor | constructor sin argumentos |
+| Web Profile / Core Profile / Full Platform | Web Profile / Core Profile / plataforma completa |
+| embedded server / application server | servidor embebido / servidor de aplicaciones |
+| cross-cutting concerns | lógica transversal |
+| compensating transaction | transacción de compensación |
+| two-phase commit | commit en dos fases |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 

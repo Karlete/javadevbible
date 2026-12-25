@@ -6,6 +6,9 @@
     <title>EJB (Enterprise JavaBeans) in Jakarta EE - JavaDev Bible</title>
     <meta name="description" content="What EJBs were, why Spring replaced them, what still survives in legacy systems, and how to recognise them when you encounter them">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/ejb.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/ejb.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/ejb.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/ejb.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="EJB (Enterprise JavaBeans) in Jakarta EE">
@@ -76,6 +79,7 @@
             </nav>
             <h1>EJB — Enterprise JavaBeans</h1>
             <p class="topic-subtitle">What EJBs were, why Spring replaced them, what still survives in legacy systems, and how to recognise them when you encounter them</p>
+            <p class="reviewed-stamp">Checked against Enterprise Beans 4.0 (Jakarta EE 11) · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#jakarta-ee" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -102,10 +106,13 @@
                 <h2>What is EJB — and Why Does It Still Matter?</h2>
                 <p><strong>EJB (Enterprise JavaBeans)</strong> is a server-side component
                     model that was the dominant way to build enterprise Java applications from
-                    roughly 1999 to 2010. An EJB is a CDI bean with additional container-
-                    managed services baked in: distributed transactions, declarative security,
-                    connection pooling, instance pooling, remote invocation, and scheduling —
-                    all without writing a line of infrastructure code.</p>
+                    the late 1990s until Spring took that place. An EJB is a class whose instances the
+                    container manages and surrounds with services: declarative
+                    transactions (distributed ones included), declarative security,
+                    instance pooling, remote invocation, and scheduling — all without
+                    writing a line of infrastructure code. It predates CDI by a decade;
+                    today a session bean can also be injected with <code>@Inject</code>
+                    like any CDI bean.</p>
 
                 <p>EJBs are not dead. They are dead <em>in new projects</em>. Banking
                     systems, insurance platforms, government portals, and telecom backends
@@ -190,15 +197,17 @@
                         </tr>
                         <tr>
                             <td>Requires</td>
-                            <td>Full Jakarta EE application server</td>
+                            <td>Jakarta EE server: the Web Profile is enough for EJB Lite, the full Platform for
+                    remote beans, MDBs and persistent timers</td>
                             <td>Spring Boot with embedded Tomcat</td>
                         </tr>
                     </table>
                     <p>Spring won on simplicity and developer experience. EJB 3.0 (2006) and
                         the shift to annotations made EJBs dramatically easier than EJB 2.x,
-                        but Spring had already won the mindshare. Today, EJB Lite (no remote,
-                        no JMS) is available in the Web Profile — it's not entirely gone,
-                        but no new project should start with it when Spring exists.</p>
+                        but Spring had already won the mindshare. Today, EJB Lite (no remote interfaces, no message-driven beans, no persistent timers) is
+                    still part of the Web Profile, but a new project has no reason to
+                    start with it: CDI with <code>@Transactional</code> or Spring covers
+                    the same needs.</p>
                 </div>
             </section>
 
@@ -209,17 +218,17 @@
                 <h2>Why EJB 2.x Was Painful — and Why EJB 3 Came Too Late</h2>
 
                 <pre><code><span class="comment">/*
- * EJB 2.x (1999–2006) — what developers actually had to write:
+ * EJB 1.x and 2.x (1998–2006) — what developers actually had to write:
  *
  * 1. A Remote interface (what remote callers see)
- * 2. A Local interface (what local callers see)
- * 3. A Home interface (factory for the bean)
- * 4. The bean implementation class (extending EntityBean or SessionBean)
- * 5. A deployment descriptor (ejb-jar.xml) — hundreds of lines of XML
+ * 2. A Local interface (what local callers see, since 2.0)
+ * 3. A Home interface for each of them (factory for the bean)
+ * 4. The bean class (implementing SessionBean or EntityBean and their callbacks)
+ * 5. A deployment descriptor (ejb-jar.xml) — long, repetitive XML
  * 6. Vendor-specific XML for each app server (jboss.xml, weblogic-ejb-jar.xml...)
  *
- * For a simple CRUD service: 5+ files, ~500 lines of boilerplate.
- * For a domain with 20 entities: 100+ files before writing business logic.
+ * A simple CRUD service needed four or five files before any business logic,
+ * and a domain with 20 entities multiplied that by 20.
  *
  * EJB 3.0 (2006) replaced all of this with:
  */</span>
@@ -235,9 +244,9 @@
 }
 
 <span class="comment">/*
- * EJB 3 was genuinely good. The problem: Spring had already won.
- * By 2006, most greenfield enterprise Java was Spring-based.
- * EJB 3's elegance arrived at market too late to reclaim developers.
+ * EJB 3 was genuinely good. The problem was timing: Spring 1.0 had been out
+ * since 2004 and many teams had already moved to it, so a better EJB did not
+ * give them a reason to go back.
  */</span></code></pre>
             </section>
 
@@ -257,28 +266,33 @@
     <span class="annotation">@Inject</span>
     <span class="keyword">private</span> <span class="class-name">PaymentGateway</span> gateway;
 
-    <span class="comment">// Transaction starts automatically when this method is called.
-    // If it returns normally → COMMIT. If it throws RuntimeException → ROLLBACK.</span>
-    <span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">placeOrder</span>(<span class="class-name">Cart</span> cart, <span class="class-name">PaymentDetails</span> payment) {
+    <span class="comment">// Transaction starts automatically when this method is called.</span>
+    <span class="comment">// If it returns normally → COMMIT. If it throws RuntimeException → ROLLBACK.</span>
+    <span class="keyword">public</span> <span class="class-name">Order</span> placeOrder(<span class="class-name">Cart</span> cart, <span class="class-name">PaymentDetails</span> payment) {
         <span class="class-name">Order</span> order = <span class="keyword">new</span> <span class="class-name">Order</span>(cart);
-        em.persist(order);                   <span class="comment">// persisted in the same transaction</span>
-        gateway.charge(payment, cart.total()); <span class="comment">// if this throws, order.persist() rolls back too</span>
+        em.persist(order);                    <span class="comment">// persisted in the same transaction</span>
+        gateway.charge(payment, cart.total());  <span class="comment">// if this throws, the order is rolled back too</span>
         <span class="keyword">return</span> order;
     }
 }
 
 <span class="comment">/*
- * The container maintains a POOL of @Stateless instances.
- * Under load: pool grows. At rest: pool shrinks.
+ * The container can keep a POOL of @Stateless instances and gives each call an
+ * instance of its own, so two threads never run inside the same one at once.
  * No client holds a reference to a specific instance between calls.
- * Equivalent to Spring's @Service (singleton by default, stateless by convention).
+ * Closest Spring equivalent: a stateless @Service — but that is ONE shared
+ * instance, so a mutable field that was harmless in the EJB becomes a race.
  */</span></code></pre>
 
                 <h3>@Stateful — one instance per client conversation</h3>
                 <pre><code><span class="annotation">@Stateful</span>
-<span class="keyword">public class</span> <span class="class-name">ShoppingCart</span> {
+<span class="annotation">@StatefulTimeout</span>(value = <span class="number">20</span>, unit = <span class="class-name">TimeUnit</span>.MINUTES)  <span class="comment">// idle time before the container may remove it</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ShoppingCart</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">List</span>&lt;<span class="class-name">CartItem</span>&gt; items = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+    <span class="annotation">@Inject</span>
+    <span class="keyword">private</span> <span class="class-name">OrderService</span> orderService;
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">List</span>&lt;<span class="class-name">CartItem</span>&gt; items = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
 
     <span class="keyword">public void</span> <span class="function">add</span>(<span class="class-name">Product</span> product, <span class="keyword">int</span> qty) {
         items.add(<span class="keyword">new</span> <span class="class-name">CartItem</span>(product, qty));
@@ -291,14 +305,13 @@
     }
 
     <span class="annotation">@Remove</span>  <span class="comment">// client calls this to signal "I'm done, destroy this bean"</span>
-    <span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">checkout</span>(<span class="class-name">PaymentDetails</span> payment) {
-        <span class="comment">// final order processing</span>
-        <span class="keyword">return</span> orderService.placeOrder(items, payment);
+    <span class="keyword">public</span> <span class="class-name">Order</span> checkout(<span class="class-name">PaymentDetails</span> payment) {
+        <span class="keyword">return</span> orderService.placeOrder(<span class="keyword">new</span> <span class="class-name">Cart</span>(items), payment);
     }
 
     <span class="annotation">@PreDestroy</span>
     <span class="keyword">public void</span> <span class="function">cleanup</span>() {
-        <span class="comment">// called by container after @Remove or on session timeout</span>
+        <span class="comment">// called by the container after @Remove, or when the bean times out</span>
     }
 }</code></pre>
 
@@ -307,9 +320,13 @@
                     <p>Each client reference holds a dedicated instance. If clients don't call
                         the <code>@Remove</code> method (because they crash, navigate away, or
                         the developer simply forgot), the container accumulates unreachable
-                        <code>@Stateful</code> instances until the session timeout fires —
-                        typically 30 minutes. Under moderate load with a generous timeout,
-                        this is a heap pressure issue that manifests as a slow memory leak.
+                        <code>@Stateful</code> instances until they time out. Without
+                    <code>@StatefulTimeout</code> that limit depends on the server and
+                    its configuration, and it can be "never". Under moderate load this
+                    is a heap pressure issue that shows up as a slow memory leak. (A
+                    bean injected with <code>@Inject</code> and given a CDI scope such
+                    as <code>@SessionScoped</code> is removed by the container when the
+                    scope ends.)
                         When reading legacy code, look for <code>@Stateful</code> beans without
                         a corresponding <code>@Remove</code> call on every exit path.</p>
                 </div>
@@ -326,13 +343,14 @@
         config = loadFromDatabase();  <span class="comment">// runs once at startup</span>
     }
 
-    <span class="comment">// @Lock(LockType.READ) — multiple threads can call simultaneously (default for reads)</span>
+    <span class="comment">// READ — many threads can run this method at the same time.</span>
+    <span class="comment">// It must be declared: the default for every method is WRITE.</span>
     <span class="annotation">@Lock</span>(<span class="class-name">LockType</span>.READ)
     <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">get</span>(<span class="class-name">String</span> key) {
         <span class="keyword">return</span> config.get(key);
     }
 
-    <span class="comment">// @Lock(LockType.WRITE) — exclusive access, blocks all reads and writes</span>
+    <span class="comment">// WRITE — exclusive access, blocks all other calls to locked methods</span>
     <span class="annotation">@Lock</span>(<span class="class-name">LockType</span>.WRITE)
     <span class="keyword">public void</span> <span class="function">refresh</span>() {
         config = loadFromDatabase();
@@ -340,9 +358,10 @@
 }
 
 <span class="comment">/*
- * Spring equivalent: @Component + @ApplicationScope (CDI) or a Spring singleton bean
- * with explicit synchronization or ReadWriteLock.
- * @Singleton EJB gives you the read/write lock semantics declaratively.
+ * Spring equivalent: a plain singleton @Component. Spring adds no locking at
+ * all, so use a volatile immutable Map, a ConcurrentHashMap or a ReadWriteLock.
+ * A @Singleton EJB that never declares LockType.READ is a bottleneck in the
+ * other direction: it serves one call at a time.
  */</span></code></pre>
             </section>
 
@@ -380,11 +399,12 @@
 
                 <div class="info-box tip">
                     <div class="info-box-title">Spring @Transactional has the same propagation types — same mental model</div>
-                    <p>Spring's <code>@Transactional(propagation = Propagation.REQUIRES_NEW)</code>
-                        maps directly to EJB's
-                        <code>@TransactionAttribute(REQUIRES_NEW)</code>. The vocabulary is
-                        different but the semantics are identical — Spring modelled its
-                        transaction abstraction on EJB's declarative model. If you understand
+                    <p>Spring's <code>@Transactional(propagation = Propagation.REQUIRES_NEW)</code> maps
+                    directly to EJB's <code>@TransactionAttribute(REQUIRES_NEW)</code>.
+                    Spring modelled its transaction abstraction on EJB's declarative
+                    model: the six types mean the same, the default rollback rule is the
+                    same (unchecked exceptions only), and Spring adds a seventh type,
+                    <code>NESTED</code>, based on savepoints. If you understand
                         one, you understand the other. The key advantage of Spring's version:
                         it works on any Spring bean, not just EJBs.</p>
                 </div>
@@ -409,8 +429,9 @@
             <section class="content-section">
                 <h2>Message-Driven Beans — Async Processing via JMS</h2>
                 <p>A <strong>Message-Driven Bean (MDB)</strong> is an EJB that listens to a
-                    JMS queue or topic and processes messages asynchronously. It's the Jakarta
-                    EE answer to "I need to process work off the request thread without polling."
+                    JMS queue or topic (or to another system connected through a resource adapter) and
+                    processes messages asynchronously. It's the Jakarta EE answer to "I
+                    need to process work off the request thread without polling."
                     In modern systems this role is filled by Kafka consumers or Spring's
                     <code>@JmsListener</code> — but MDBs are widespread in legacy banking
                     and payment systems.</p>
@@ -420,8 +441,7 @@
 
 <span class="annotation">@MessageDriven</span>(activationConfig = {
     <span class="annotation">@ActivationConfigProperty</span>(propertyName = <span class="string">"destinationType"</span>,   propertyValue = <span class="string">"jakarta.jms.Queue"</span>),
-    <span class="annotation">@ActivationConfigProperty</span>(propertyName = <span class="string">"destinationLookup"</span>, propertyValue = <span class="string">"java:/jms/queue/OrderQueue"</span>),
-    <span class="annotation">@ActivationConfigProperty</span>(propertyName = <span class="string">"acknowledgeMode"</span>,   propertyValue = <span class="string">"Auto-acknowledge"</span>)
+    <span class="annotation">@ActivationConfigProperty</span>(propertyName = <span class="string">"destinationLookup"</span>, propertyValue = <span class="string">"java:/jms/queue/OrderQueue"</span>)
 })
 <span class="keyword">public class</span> <span class="class-name">OrderProcessingMDB</span> <span class="keyword">implements</span> <span class="class-name">MessageListener</span> {
 
@@ -434,10 +454,11 @@
             <span class="class-name">TextMessage</span> textMsg = (<span class="class-name">TextMessage</span>) message;
             <span class="class-name">Long</span> orderId = <span class="class-name">Long</span>.parseLong(textMsg.getText());
             orderService.processOrder(orderId);
-            <span class="comment">// container auto-acknowledges on successful return</span>
+            <span class="comment">// returns normally → the transaction commits and the message is consumed</span>
         } <span class="keyword">catch</span> (<span class="class-name">JMSException</span> e) {
-            <span class="keyword">throw new</span> <span class="class-name">RuntimeException</span>(<span class="string">"Failed to process message"</span>, e);
-            <span class="comment">// RuntimeException causes the container to NOT acknowledge → message redelivered</span>
+            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">RuntimeException</span>(<span class="string">"Failed to process message"</span>, e);
+            <span class="comment">// RuntimeException → rollback: the message goes back to the queue and is</span>
+            <span class="comment">// redelivered, up to the limit set in the broker (then: dead letter queue)</span>
         }
     }
 }</code></pre>
@@ -447,10 +468,14 @@
                     <p>Spring's <code>@JmsListener</code> is the direct replacement in
                         Spring Boot projects: same concept (method called when a message
                         arrives), same JMS integration, but configured through Spring's
-                        <code>JmsListenerContainerFactory</code> rather than the EJB
-                        container's activation config XML. The acknowledgement semantics
-                        are identical — successful return acknowledges, uncaught exception
-                        triggers redelivery (depending on the acknowledgement mode).</p>
+                    <code>JmsListenerContainerFactory</code> rather than the EJB
+                    container's activation properties. There is one difference to check
+                    when migrating: an MDB receives the message and writes to the
+                    database in a single JTA transaction by default. Spring Boot,
+                    without a JTA transaction manager, uses a local JMS transaction: an
+                    uncaught exception still triggers redelivery, but the database
+                    commits separately, so the listener must tolerate receiving the same
+                    message twice.</p>
                 </div>
             </section>
 
@@ -493,14 +518,17 @@
                 <div class="info-box note">
                     <div class="info-box-title">persistent = false on @Schedule — what it means and why it matters</div>
                     <p>By default, EJB timers are <strong>persistent</strong> — the container
-                        stores them in a database so they survive server restarts. A daily job
-                        that was supposed to run at 02:00 while the server was down will fire
-                        immediately on restart. For most maintenance tasks this is wrong
-                        behaviour: a catch-up cleanup run at 09:47 on Monday because the server
-                        was restarted causes data anomalies. Setting
+                        stores them (in files or in a database, depending on the server) so they survive
+                    restarts. A daily job that was supposed to run at 02:00 while the
+                    server was down fires once as soon as the server is back. For many
+                    maintenance tasks this is not what you want: a heavy cleanup starts
+                    at 09:47 on a Monday, in the middle of working hours, because the
+                    server was restarted. Setting
                         <code>persistent = false</code> makes the timer ephemeral — it's
-                        simply missed if the server is down, and resumes on the next scheduled
-                        occurrence. Always set explicitly.</p>
+                        simply missed if the server is down, and resumes on the next scheduled occurrence. In a
+                    cluster it also changes who runs the job: a non-persistent timer
+                    exists in every node, so each of them runs it. Always set the value
+                    explicitly.</p>
                 </div>
             </section>
 
@@ -519,8 +547,10 @@
                     </tr>
                     <tr>
                         <td>New Quarkus project</td>
-                        <td>Partially</td>
-                        <td>Quarkus supports CDI fully and JAX-RS; EJB Lite is supported but CDI + MicroProfile is the idiomatic path</td>
+                        <td>No</td>
+                        <td>Quarkus has no EJB container. Its equivalents are CDI beans with
+                    <code>@Transactional</code>, <code>@Scheduled</code> and messaging
+                    extensions</td>
                     </tr>
                     <tr>
                         <td>Maintaining legacy WildFly / WebSphere app</td>
@@ -529,8 +559,11 @@
                     </tr>
                     <tr>
                         <td>Need distributed (XA) transactions across multiple databases</td>
-                        <td>EJB container JTA is still strong here</td>
-                        <td>Spring can do JTA too, but the EJB container's JTA integration is battle-tested in financial systems</td>
+                        <td>Not required</td>
+                        <td>The server ships the transaction manager and its recovery already integrated; in Spring
+                    you add and configure one. CDI beans with
+                    <code>@Transactional</code> get the same JTA support, so this is a
+                    reason to use the server, not EJB itself</td>
                     </tr>
                     <tr>
                         <td>Government / regulated systems with Jakarta EE certification requirements</td>
@@ -551,7 +584,11 @@
                     <ul>
                         <li>When maintaining EJB code, learn the defaults before changing anything: <code>@Stateless</code> methods are <code>REQUIRED</code> transactions and only unchecked exceptions roll back</li>
                         <li>Migrate EJBs to CDI beans with <code>@Transactional</code> (or to Spring) one service at a time, keeping the public interface stable</li>
-                        <li>Replace <code>@Schedule</code> and <code>@Asynchronous</code> with Jakarta Concurrency (<code>ManagedScheduledExecutorService</code>) or the Spring equivalents when you migrate</li>
+                        <li>Replace the EJB <code>@Schedule</code> and <code>@Asynchronous</code> with Jakarta
+                    Concurrency when you migrate: its own <code>@Asynchronous</code>
+                    works on CDI beans and, since version 3.1 (Jakarta EE 11), accepts a
+                    schedule in <code>runAt</code>. In Spring, use
+                    <code>@Scheduled</code> and <code>@Async</code></li>
                         <li>Use <code>@ApplicationException(rollback = true)</code> on checked business exceptions that must roll back</li>
                     </ul>
                 </div>
@@ -561,7 +598,7 @@
                     <ul>
                         <li>Don't start a new project on EJB; CDI plus <code>@Transactional</code> covers the same needs with less container coupling</li>
                         <li>Don't call an EJB method through <code>this</code> and expect its transaction attribute to apply — like Spring proxies, the container only intercepts calls that come through the proxy</li>
-                        <li>Don't keep conversational state in a <code>@Stateless</code> bean's fields; instances are pooled and shared between clients</li>
+                        <li>Don't keep conversational state in a <code>@Stateless</code> bean's fields; the next call may get a different instance, and another client may get this one</li>
                         <li>Don't use remote EJB interfaces for new service-to-service calls — HTTP or messaging is the interoperable choice</li>
                     </ul>
                 </div>
@@ -582,8 +619,9 @@
                     <code>@Stateful</code>: one instance per client, state is preserved across
                     method calls until the client calls a <code>@Remove</code> method.
                     <code>@Singleton</code>: one instance shared by all clients for the
-                    application's lifetime, with container-managed read/write locking
-                    via <code>@Lock</code>.</p>
+                    application's lifetime, with container-managed read/write locking via <code>@Lock</code>
+                    (every method takes the exclusive WRITE lock unless you declare
+                    READ).</p>
                     </details>
 
                     <details class="qa">
@@ -608,12 +646,12 @@
                         <p>EJB 3.0 (2006) eliminated most of the EJB 2.x pain — annotations replaced
                     XML, POJOs replaced required interfaces, <code>@PersistenceContext</code>
                     replaced manual JNDI lookups. The problem was timing: Spring had already
-                    achieved critical mass between 2003 and 2005, during the EJB 2.x dark age.
+                    been adopted by many teams while EJB 2.x was the only official option.
                     Spring also offered a lighter operational footprint (no full app server
                     required), easier unit testing (POJO-based, no container needed), and a
                     broader abstraction surface (data access, web MVC, batch, security — all
-                    integrated). By the time EJB 3 was good, switching from it had higher
-                    switching costs than staying with Spring.</p>
+                    integrated). By the time EJB 3 was good, going back to an application server had a cost
+                    and offered little in return.</p>
                     </details>
 
                     <details class="qa">
@@ -626,16 +664,17 @@
                     silently ignored. Spring's <code>@Transactional</code> has the identical
                     problem for the identical reason: Spring AOP also uses a proxy, and
                     <code>this.someMethod()</code> bypasses it. The fix in both cases is to
-                    inject a reference to self via the container, or restructure to avoid
-                    self-calls across transactional boundaries.</p>
+                    call through a reference obtained from the container
+                    (<code>SessionContext.getBusinessObject(...)</code> or
+                    self-injection), or restructure to avoid self-calls across
+                    transactional boundaries.</p>
                     </details>
 
                     <details class="qa">
                         <summary>What is persistent = false on @Schedule, and what happens when you omit it?</summary>
                         <p>Without <code>persistent = false</code>, the EJB container persists timer
-                    metadata to a database. On server restart, any timers that should have
-                    fired while the server was down are fired immediately on startup —
-                    regardless of what time it is. For a 02:00 nightly cleanup this means
+                    metadata. On server restart, a timer that should have fired while the server was down
+                    fires once on startup — regardless of what time it is. For a 02:00 nightly cleanup this means
                     it runs at 09:47 Monday morning after a weekend maintenance restart,
                     potentially conflicting with live business operations. Setting
                     <code>persistent = false</code> makes the timer ephemeral — missed

@@ -6,6 +6,9 @@
     <title>Java Servlets &amp; JSP: How Web Apps Work - JavaDev Bible</title>
     <meta name="description" content="The foundation of Java web development — what Spring MVC is built on, and why understanding it matters even if you never write one directly">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/servlets-jsp.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/servlets-jsp.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/servlets-jsp.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/servlets-jsp.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Servlets &amp; JSP: How Web Apps Work">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Servlets &amp; JSP</h1>
             <p class="topic-subtitle">The foundation of Java web development — what Spring MVC is built on, and why understanding it matters even if you never write one directly</p>
+            <p class="reviewed-stamp">Checked against Servlet 6.1 · Pages 4.0 (Jakarta EE 11) · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#jakarta-ee" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -108,8 +112,7 @@
                     inside a <strong>Servlet Container</strong>.</p>
 
                 <p>The reason a Spring developer needs to understand this: <strong>Spring MVC's
-                    <code>DispatcherServlet</code> is itself a Servlet</strong> — it implements
-                    <code>HttpServlet</code> and is registered in a Servlet Container exactly
+                    <code>DispatcherServlet</code> is itself a Servlet</strong> — it extends <code>HttpServlet</code> and is registered in a Servlet Container exactly
                     like any other servlet. Every HTTP request your Spring Boot application
                     handles goes through this chain:</p>
 
@@ -168,8 +171,7 @@
                     <p>In new Spring Boot projects, you almost never write a raw
                         <code>HttpServlet</code> subclass — Spring MVC handles all routing.
                         The cases where raw Servlets still appear: integrating a third-party
-                        library that registers its own servlet (e.g. H2 Console,
-                        Swagger UI embeds), legacy codebases pre-Spring MVC, and Jakarta EE
+                        library that registers its own servlet (e.g. the H2 console, or Apache CXF for SOAP), legacy codebases pre-Spring MVC, and Jakarta EE
                         projects on WildFly or Payara that don't use Spring at all. The
                         concepts transfer directly — request/response, lifecycle, filters —
                         even if you write them through Spring abstractions.</p>
@@ -183,24 +185,25 @@
                 <h2>The Servlet Lifecycle</h2>
 
                 <pre><code><span class="comment">/*
- *  Container startup
+ *  First request for this servlet (or container startup, with loadOnStartup)
  *      │
  *      ▼
  *  new HelloServlet()          ← container calls the no-arg constructor
  *      │
  *      ▼
  *  init(ServletConfig config)  ← called ONCE, before any request is handled
- *      │                          override to set up resources (DB connections, etc.)
+ *      │                          override to set up what every request will share
  *      ▼
  *  ┌──────────────────────────────────────────────┐
- *  │  For each incoming request (concurrent):      │
+ *  │  For each incoming request (concurrent):     │
  *  │                                              │
- *  │  service(request, response)                   │
- *  │      ├── doGet()    ← GET requests            │
- *  │      ├── doPost()   ← POST requests           │
- *  │      ├── doPut()    ← PUT requests            │
- *  │      ├── doDelete() ← DELETE requests         │
- *  │      └── ...                                  │
+ *  │  service(request, response)                  │
+ *  │      ├── doGet()    ← GET requests           │
+ *  │      ├── doPost()   ← POST requests          │
+ *  │      ├── doPut()    ← PUT requests           │
+ *  │      ├── doPatch()  ← PATCH (Servlet 6.1)    │
+ *  │      ├── doDelete() ← DELETE requests        │
+ *  │      └── ...                                 │
  *  └──────────────────────────────────────────────┘
  *      │
  *      ▼
@@ -214,11 +217,10 @@
                         all concurrent requests to it across multiple threads simultaneously.
                         Any instance variable on a servlet is shared across all requests — a
                         classic race condition waiting to happen. The rule: servlets must have
-                        <strong>no mutable instance state</strong>. Everything request-specific
-                        lives in local variables inside the handler method, or in the
-                        <code>HttpSession</code>. This is the same reason Spring's
-                        <code>@Controller</code> beans are singletons by default and must also
-                        be stateless.</p>
+                        <strong>no mutable instance state</strong>. Everything request-specific lives in local
+                    variables inside the handler method or in request attributes.
+                    Spring's <code>@Controller</code> beans are singletons by default
+                    too, so the same rule applies to them.</p>
                 </div>
 
                 <pre><code><span class="keyword">import</span> jakarta.servlet.*;
@@ -226,7 +228,8 @@
 <span class="keyword">import</span> jakarta.servlet.annotation.*;
 <span class="keyword">import</span> java.io.*;
 
-<span class="annotation">@WebServlet</span>(<span class="string">"/hello"</span>)
+<span class="annotation">@WebServlet</span>(urlPatterns = <span class="string">"/hello"</span>,
+            initParams = <span class="annotation">@WebInitParam</span>(name = <span class="string">"greeting"</span>, value = <span class="string">"Hello"</span>))
 <span class="keyword">public class</span> <span class="class-name">HelloServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
 
     <span class="comment">// ✅ Safe: set once in init(), never changed — effectively final</span>
@@ -268,29 +271,33 @@
         <span class="keyword">throws</span> <span class="class-name">ServletException</span>, <span class="class-name">IOException</span> {
 
     <span class="comment">// ── Reading the request ───────────────────────────────────────────────</span>
-    <span class="class-name">String</span> name   = request.getParameter(<span class="string">"name"</span>);        <span class="comment">// query param or form field</span>
-    <span class="class-name">String</span> auth   = request.getHeader(<span class="string">"Authorization"</span>);  <span class="comment">// request header</span>
-    <span class="class-name">String</span> method = request.getMethod();                  <span class="comment">// "GET", "POST", etc.</span>
-    <span class="class-name">String</span> uri    = request.getRequestURI();              <span class="comment">// "/shop/api/customers"</span>
-    <span class="class-name">String</span> body   = request.getReader().lines()           <span class="comment">// raw body as string</span>
-        .collect(java.util.stream.<span class="class-name">Collectors</span>.joining());
+    <span class="class-name">String</span> name   = request.getParameter(<span class="string">"name"</span>);         <span class="comment">// query param or form field</span>
+    <span class="class-name">String</span> auth   = request.getHeader(<span class="string">"Authorization"</span>);   <span class="comment">// request header</span>
+    <span class="class-name">String</span> method = request.getMethod();                   <span class="comment">// "GET", "POST", etc.</span>
+    <span class="class-name">String</span> uri    = request.getRequestURI();               <span class="comment">// "/shop/api/customers"</span>
+
+    <span class="comment">// For a JSON body, read it instead of calling getParameter(): the body can be</span>
+    <span class="comment">// consumed only once, and getParameter() consumes it when it is a form</span>
+    <span class="comment">// String body = request.getReader().readAllAsString();   // Java 25+</span>
 
     <span class="comment">// Attributes (server-side data attached to THIS request, not from client)</span>
     request.setAttribute(<span class="string">"customer"</span>, currentCustomer);
     <span class="class-name">Object</span> customer = request.getAttribute(<span class="string">"customer"</span>);
 
-    <span class="comment">// ── Building the response ─────────────────────────────────────────────</span>
-    response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_CREATED);         <span class="comment">// 201</span>
-    response.setContentType(<span class="string">"application/json;charset=UTF-8"</span>);
+    <span class="comment">// ── Building the response: choose ONE of these three ──────────────────</span>
+
+    <span class="comment">// 1. Write the body yourself. Use a JSON library: concatenating request</span>
+    <span class="comment">//    data into a JSON string lets the client break or inject content</span>
+    response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_CREATED);          <span class="comment">// 201</span>
     response.setHeader(<span class="string">"Location"</span>, <span class="string">"/api/customers/123"</span>);
+    response.setContentType(<span class="string">"application/json;charset=UTF-8"</span>);
+    jsonMapper.writeValue(response.getWriter(), <span class="keyword">new</span> <span class="class-name">CustomerDto</span>(<span class="number">123L</span>, name));
 
-    response.getWriter().println(<span class="string">"{\"id\":123,\"name\":\""</span> + name + <span class="string">"\"}"</span>);
+    <span class="comment">// 2. Forward — server-side: same request, same URL in the browser</span>
+    <span class="comment">// request.getRequestDispatcher("/WEB-INF/views/success.jsp").forward(request, response);</span>
 
-    <span class="comment">// Forward vs Redirect — different things, different use cases</span>
-    request.getRequestDispatcher(<span class="string">"/WEB-INF/views/success.jsp"</span>)
-           .forward(request, response);   <span class="comment">// server-side: same request, same URL in browser</span>
-
-    response.sendRedirect(<span class="string">"/dashboard"</span>);  <span class="comment">// client-side: new GET request, URL changes</span>
+    <span class="comment">// 3. Redirect — client-side: new GET request, URL changes</span>
+    <span class="comment">// response.sendRedirect("/dashboard");</span>
 }</code></pre>
 
                 <div class="info-box note">
@@ -313,13 +320,15 @@
             <section class="content-section">
                 <h2>Filters — Cross-Cutting Concerns Before the Servlet</h2>
                 <p>A <code>Filter</code> intercepts requests <em>before</em> they reach any
-                    servlet — and responses on the way back out. The filter chain runs in
-                    declared order; each filter calls <code>chain.doFilter()</code> to pass
+                    servlet — and responses on the way back out. The order is set by the <code>&lt;filter-mapping&gt;</code> entries in
+                    <code>web.xml</code>, or by <code>@Order</code> in Spring Boot;
+                    between <code>@WebFilter</code> classes the specification defines no
+                    order. Each filter calls <code>chain.doFilter()</code> to pass
                     control to the next filter or the servlet, or it can short-circuit by
                     writing directly to the response without calling
                     <code>chain.doFilter()</code>.</p>
 
-                <pre><code><span class="annotation">@WebFilter</span>(<span class="string">"/*"</span>)  <span class="comment">// applies to every URL</span>
+                <pre><code><span class="annotation">@WebFilter</span>(<span class="string">"/*"</span>)  <span class="comment">// applies to every URL (Spring Boot: needs @ServletComponentScan)</span>
 <span class="keyword">public class</span> <span class="class-name">RequestLoggingFilter</span> <span class="keyword">implements</span> <span class="class-name">Filter</span> {
 
     <span class="annotation">@Override</span>
@@ -330,10 +339,12 @@
         <span class="class-name">HttpServletRequest</span> httpReq = (<span class="class-name">HttpServletRequest</span>) req;
         <span class="keyword">long</span> start = <span class="class-name">System</span>.currentTimeMillis();
 
-        chain.doFilter(req, res);   <span class="comment">// ← hand off to the next filter or the servlet</span>
-
-        <span class="keyword">long</span> elapsed = <span class="class-name">System</span>.currentTimeMillis() - start;
-        log.info(<span class="string">"{} {} → {}ms"</span>, httpReq.getMethod(), httpReq.getRequestURI(), elapsed);
+        <span class="keyword">try</span> {
+            chain.doFilter(req, res);   <span class="comment">// ← hand off to the next filter or the servlet</span>
+        } finally {                      <span class="comment">// also logs requests that end in an exception</span>
+            <span class="keyword">long</span> elapsed = <span class="class-name">System</span>.currentTimeMillis() - start;
+            log.info(<span class="string">"{} {} → {}ms"</span>, httpReq.getMethod(), httpReq.getRequestURI(), elapsed);
+        }
     }
 }
 
@@ -351,6 +362,7 @@
             ((<span class="class-name">HttpServletResponse</span>) res).sendError(<span class="class-name">HttpServletResponse</span>.SC_UNAUTHORIZED);
             <span class="keyword">return</span>;  <span class="comment">// short-circuit — servlet never runs</span>
         }
+        <span class="comment">// ...validate the token here: a header that starts with "Bearer " proves nothing</span>
         chain.doFilter(req, res);
     }
 }</code></pre>
@@ -373,14 +385,15 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>JSP — Historical Context, Not a Recommendation</h2>
-                <p><strong>JSP (JavaServer Pages)</strong> allowed embedding Java code
-                    directly inside HTML, so the server could render dynamic content without
-                    routing through a servlet for every page. It was the dominant server-side
+                <p><strong>JSP (JavaServer Pages, today Jakarta Pages)</strong> embeds Java code directly
+                    inside HTML. The container translates each page into a servlet and
+                    compiles it, so nobody has to write HTML with
+                    <code>println()</code>. It was the dominant server-side
                     rendering technology in Java from the late 1990s through the mid-2000s.</p>
 
                 <pre><code><span class="comment">&lt;!-- customers.jsp — a realistic example showing WHY JSP fell out of favour --&gt;</span>
 &lt;%@ page import="java.util.List" %&gt;
-&lt;%@ taglib uri="http://java.sun.com/jsp/jstl/core" prefix="c" %&gt;
+&lt;%@ taglib uri="jakarta.tags.core" prefix="c" %&gt;  &lt;%-- before Jakarta EE 10: http://java.sun.com/jsp/jstl/core --%&gt;
 
 &lt;html&gt;&lt;body&gt;
 &lt;h1&gt;Customers&lt;/h1&gt;
@@ -409,15 +422,15 @@
                         when developers forgot to escape output. Three things killed it in
                         practice:</p>
                     <ul>
-                        <li><strong>Thymeleaf</strong> (Spring's default today) — pure HTML
+                        <li><strong>Thymeleaf</strong> (the usual choice with Spring) — pure HTML
                             templates that work in a browser directly, no Java code in the
                             template, natural templating syntax with <code>th:*</code>
                             attributes</li>
                         <li><strong>Single-Page Applications</strong> (React, Vue, Angular) —
                             the server returns JSON, the browser renders HTML entirely
                             client-side; JSP becomes irrelevant</li>
-                        <li><strong>Freemarker / Mustache</strong> — logic-less templating
-                            that enforces separation of concerns at the language level</li>
+                        <li><strong>FreeMarker / Mustache</strong> — templates that cannot contain Java code.
+                    Mustache goes further and allows almost no logic</li>
                     </ul>
                     <p>You will encounter JSP in legacy systems. You should understand how it
                         works, recognise the XSS risks of raw scriptlets, and know how to
@@ -447,7 +460,7 @@
 <span class="annotation">@WebServlet</span>(<span class="string">"/customers"</span>)
 <span class="keyword">public class</span> <span class="class-name">CustomerListServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
 
-    <span class="keyword">private</span> <span class="class-name">CustomerService</span> customerService;  <span class="comment">// can't @Inject here without CDI — see CDI page</span>
+    <span class="keyword">private</span> <span class="class-name">CustomerService</span> customerService;   <span class="comment">// a Jakarta EE server allows @Inject here; plain Tomcat does not</span>
 
     <span class="annotation">@Override</span>
     <span class="keyword">public void</span> <span class="function">init</span>() {
@@ -478,19 +491,24 @@
         <span class="keyword">throws</span> <span class="class-name">ServletException</span>, <span class="class-name">IOException</span> {
 
     <span class="keyword">if</span> (authenticate(req.getParameter(<span class="string">"username"</span>), req.getParameter(<span class="string">"password"</span>))) {
+        <span class="comment">// If the visitor already had a session, change its ID at login: otherwise an</span>
+        <span class="comment">// attacker who planted that ID shares the session (session fixation)</span>
+        <span class="keyword">if</span> (req.getSession(<span class="keyword">false</span>) != <span class="keyword">null</span>) req.changeSessionId();
+
         <span class="comment">// getSession(true) = create if absent; getSession(false) = return null if absent</span>
         <span class="class-name">HttpSession</span> session = req.getSession(<span class="keyword">true</span>);
         session.setAttribute(<span class="string">"username"</span>, req.getParameter(<span class="string">"username"</span>));
-        session.setMaxInactiveInterval(<span class="number">30</span> * <span class="number">60</span>);  <span class="comment">// 30 minutes; -1 = never expire</span>
+        session.setMaxInactiveInterval(<span class="number">30</span> * <span class="number">60</span>);  <span class="comment">// 30 minutes; 0 or less = never expire</span>
         res.sendRedirect(<span class="string">"/dashboard"</span>);           <span class="comment">// PRG pattern — prevents form resubmission</span>
     } <span class="keyword">else</span> {
         res.sendRedirect(<span class="string">"/login?error=invalid"</span>);
     }
 }
 
-<span class="comment">// Logout — always invalidate, never just remove attributes</span>
+<span class="comment">// Logout, in its own servlet. A POST, not a GET: with a GET, any page could log</span>
+<span class="comment">// the user out with an image tag. Always invalidate, never just remove attributes</span>
 <span class="annotation">@Override</span>
-<span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> res)
+<span class="keyword">protected</span> <span class="keyword">void</span> doPost(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> res)
         <span class="keyword">throws</span> <span class="class-name">ServletException</span>, <span class="class-name">IOException</span> {
 
     <span class="class-name">HttpSession</span> session = req.getSession(<span class="keyword">false</span>);  <span class="comment">// false = don't create if absent</span>
@@ -501,14 +519,14 @@
 }</code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">Sessions and stateless REST APIs don't mix</div>
-                    <p><code>HttpSession</code> is a server-side state store — it breaks
-                        horizontal scaling without sticky sessions or a shared session store
-                        (Redis, Hazelcast). This is precisely why REST APIs prefer stateless
-                        authentication (JWT bearer tokens) over session-based auth. The
-                        Spring Security page covers both approaches and explains exactly when
-                        to use each. Sessions remain appropriate for traditional server-rendered
-                        web applications; they are an anti-pattern in REST APIs.</p>
+                    <div class="info-box-title">Sessions and APIs: know what you are choosing</div>
+                    <p><code>HttpSession</code> is a server-side state store — with several instances it needs
+                    sticky sessions or a shared session store (Redis, Hazelcast). An API
+                    called by mobile apps or by other services normally uses stateless
+                    authentication (bearer tokens) for that reason. An API that only
+                    serves your own browser front end works well with a session cookie,
+                    which JavaScript cannot read and which the server can revoke at any
+                    moment. The Spring Security page covers both approaches.</p>
                 </div>
             </section>
 
@@ -517,16 +535,18 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>WebSocket — Bidirectional Communication from the Servlet Container</h2>
-                <p>The WebSocket spec (<code>jakarta.websocket.*</code>) is part of the same
-                    Servlet container infrastructure. A WebSocket endpoint is deployed
-                    alongside servlets in the same WAR and managed by the same container —
-                    which is why it belongs in this section rather than a separate page.</p>
+                <p>WebSocket (<code>jakarta.websocket.*</code>) is a specification of its own, and servlet
+                    containers such as Tomcat and Jetty implement both. A WebSocket
+                    endpoint is deployed alongside servlets in the same WAR, and its
+                    connection starts as an HTTP request to that container. The protocol
+                    itself is covered in <a
+                    href="../web-concepts/websocket.html">WebSocket</a>.</p>
 
                 <pre><code><span class="keyword">import</span> jakarta.websocket.*;
 <span class="keyword">import</span> jakarta.websocket.server.ServerEndpoint;
 
-<span class="annotation">@ServerEndpoint</span>(<span class="string">"/ws/chat"</span>)  <span class="comment">// URL: ws://host/app/ws/chat</span>
-<span class="keyword">public class</span> <span class="class-name">ChatEndpoint</span> {
+<span class="annotation">@ServerEndpoint</span>(<span class="string">"/ws/chat"</span>)  <span class="comment">// URL: wss://host/app/ws/chat</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ChatEndpoint</span> {  <span class="comment">// unlike a servlet, one instance per connection</span>
 
     <span class="annotation">@OnOpen</span>
     <span class="keyword">public void</span> <span class="function">onOpen</span>(<span class="class-name">Session</span> session) {
@@ -554,8 +574,9 @@
                 <div class="info-box note">
                     <div class="info-box-title">WebSocket in Spring Boot uses the same @ServerEndpoint, differently wired</div>
                     <p>Spring Boot supports <code>@ServerEndpoint</code> directly — just
-                        declare a <code>ServerEndpointExporter</code> bean to register
-                        Jakarta WebSocket endpoints with the embedded container. Spring also
+                        declare a <code>ServerEndpointExporter</code> bean to register Jakarta WebSocket
+                    endpoints with the embedded container (not when you deploy a WAR to
+                    an external server, which finds them by itself). Spring also
                         provides its own higher-level WebSocket + STOMP abstraction
                         (<code>@MessageMapping</code>) for publish-subscribe messaging patterns.
                         Both approaches ultimately use the same Servlet container WebSocket
@@ -602,8 +623,7 @@
                         <summary>What is a Servlet, and what is its relationship with Spring MVC?</summary>
                         <p>A Servlet is a Java class that receives an HTTP request and produces an
                     HTTP response. Spring MVC's <code>DispatcherServlet</code> is itself a
-                    Servlet — it implements <code>HttpServlet</code> and is registered in a
-                    Servlet Container (Tomcat, Jetty). Every HTTP request in a Spring Boot
+                    Servlet — it extends <code>HttpServlet</code> and is registered in a Servlet Container (Tomcat, Jetty). Every HTTP request in a Spring Boot
                     application flows through <code>DispatcherServlet</code> before reaching
                     any <code>@Controller</code> method.</p>
                     </details>
@@ -646,16 +666,19 @@
                     </details>
 
                     <details class="qa">
-                        <summary>Why is HttpSession an anti-pattern for REST APIs, and what's the correct alternative?</summary>
+                        <summary>What does HttpSession cost in a REST API, and when would you use tokens instead?</summary>
                         <p><code>HttpSession</code> is server-side state — it exists on one JVM
                     instance. Under horizontal scaling, a request hitting a different server
-                    finds no session unless you use sticky sessions (which defeats the purpose
-                    of load balancing) or a shared external session store (Redis, adding
-                    operational complexity). REST's statelessness constraint says each request
+                    finds no session unless you use sticky sessions (which distribute load less evenly and
+                    lose the session when that instance goes down) or a shared external
+                    session store (Redis, one more system to operate). REST's statelessness constraint says each request
                     must carry all the context the server needs — which is exactly what JWT
-                    bearer tokens provide: the user's identity and claims travel in the
-                    <code>Authorization</code> header on every request, no server-side
-                    state required.</p>
+                    bearer tokens provide: the user's identity and claims travel in the <code>Authorization</code>
+                    header on every request, no server-side state required. The price is
+                    that a signed token stays valid until it expires, so logging a user
+                    out at once needs short lifetimes or a revocation list. Tokens fit
+                    APIs with many kinds of clients; for a single browser front end, a
+                    session cookie is simpler and easier to revoke.</p>
                     </details>
 
                     <details class="qa">
@@ -665,8 +688,7 @@
                     developers forgot to escape output. Three things replaced it: Thymeleaf
                     (pure HTML templates, no Java in the file), Single-Page Applications
                     (server returns JSON, browser renders HTML — JSP irrelevant), and
-                    logic-less templating engines (Freemarker, Mustache) that enforce
-                    separation of concerns at the language level.</p>
+                    template engines such as FreeMarker and Mustache, whose templates cannot contain Java code.</p>
                     </details>
                 </div>
             </section>

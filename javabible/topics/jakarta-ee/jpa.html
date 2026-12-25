@@ -6,6 +6,9 @@
     <title>JPA (Java Persistence API) &amp; Hibernate Guide - JavaDev Bible</title>
     <meta name="description" content="The specification behind Hibernate and Spring Data JPA: entity mapping, the persistence context, N+1 queries, and why an entity must never be a record.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/jpa.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/jpa.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/jpa.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/jpa.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="JPA (Java Persistence API) &amp; Hibernate Guide">
@@ -76,6 +79,7 @@
             </nav>
             <h1>JPA — Java Persistence API</h1>
             <p class="topic-subtitle">The specification behind Hibernate and Spring Data JPA — entity mapping, the persistence context, N+1 queries, Open Session in View, and why an entity should never be a record</p>
+            <p class="reviewed-stamp">Checked against Jakarta Persistence 3.2 · Hibernate 7.4 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#jakarta-ee" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -187,7 +191,7 @@ rs.close(); stmt.close(); conn.close();</code></pre>
 
                 <p>Spring Data JPA does not replace Hibernate — it needs a JPA provider
                     underneath it to function, and that provider is Hibernate by default in
-                    every Spring Boot starter. When <code>CustomerRepository extends
+                    <code>spring-boot-starter-data-jpa</code>. When <code>CustomerRepository extends
                     JpaRepository&lt;Customer, Long&gt;</code> generates a working implementation
                     from nothing but a method signature, it is Spring Data JPA parsing that
                     method name, building a JPQL query, and delegating execution to the
@@ -229,7 +233,7 @@ rs.close(); stmt.close(); conn.close();</code></pre>
     <span class="annotation">@Column</span>(name = <span class="string">"created_at"</span>, updatable = <span class="keyword">false</span>)
     <span class="keyword">private</span> <span class="class-name">Instant</span> createdAt;
 
-    <span class="comment">// Required by JPA: a no-arg constructor, package-private or higher.</span>
+    <span class="comment">// Required by JPA: a no-arg constructor, public or protected.</span>
     <span class="comment">// Hibernate uses it (via reflection) to instantiate entities before</span>
     <span class="comment">// populating fields — you never call this yourself.</span>
     <span class="keyword">protected</span> <span class="function">Customer</span>() { }
@@ -248,19 +252,19 @@ rs.close(); stmt.close(); conn.close();</code></pre>
                 </figure>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">An entity must never be a <code>record</code></div>
+                    <div class="info-box-title">An entity cannot be a <code>record</code></div>
                     <p>This project's convention is <em>"always use record for DTOs"</em> — and
-                        that convention explicitly excludes entities. A <code>record</code> is
-                        implicitly <code>final</code>, has no no-arg constructor, and its
-                        fields are immutable. Hibernate needs to: (1) subclass the entity to
-                        create lazy-loading proxies for relationships — impossible on a
-                        <code>final</code> class; (2) instantiate the entity via a no-arg
-                        constructor and populate fields afterward via reflection — impossible
-                        without a no-arg constructor and mutable fields; (3) mutate fields
-                        directly for dirty checking on managed entities. Entities are mutable,
-                        non-final, framework-managed objects by design. Records are the right
-                        tool for query projections and API responses — never for
-                        <code>@Entity</code> classes.</p>
+                        that convention explicitly excludes entities. The specification forbids it, and the
+                    reasons are practical: a <code>record</code> is implicitly
+                    <code>final</code>, has no no-arg constructor, and its fields are
+                    immutable. Hibernate needs to: (1) subclass the entity to create
+                    lazy-loading proxies for relationships; (2) instantiate it via a
+                    no-arg constructor and populate the fields afterward; (3) let your
+                    code change a managed entity, which is what dirty checking is for.
+                    Records do fit query projections, API responses and, since Jakarta
+                    Persistence 3.2, two places inside the mapping:
+                    <code>@Embeddable</code> classes and composite keys
+                    (<code>@IdClass</code>).</p>
                 </div>
 
                 <h3>Primary Key Generation Strategies</h3>
@@ -282,6 +286,11 @@ rs.close(); stmt.close(); conn.close();</code></pre>
                         <td>Portable across any database but the slowest option due to lock contention — avoid unless the database genuinely lacks sequence support</td>
                     </tr>
                     <tr>
+                        <td><code>UUID</code></td>
+                        <td>The provider generates a <code>UUID</code> in Java (since Persistence 3.1)</td>
+                        <td>No round-trip and the ID is known before the insert, but the key takes 16 bytes and random values are inserted all over the index</td>
+                    </tr>
+                    <tr>
                         <td><code>AUTO</code></td>
                         <td>Provider picks a strategy based on the dialect</td>
                         <td>Convenient for prototypes; pin an explicit strategy before production so behavior doesn't silently change with a dialect upgrade</td>
@@ -290,18 +299,20 @@ rs.close(); stmt.close(); conn.close();</code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">equals() and hashCode() on entities — the trap that breaks Sets</div>
-                    <p>Using the auto-generated <code>id</code> field for <code>equals()</code>
-                        is the natural instinct and the wrong default. A <strong>transient</strong>
-                        entity (not yet persisted) has <code>id == null</code>, so two different
-                        new entities are "equal" until persisted — breaking any
-                        <code>HashSet&lt;Customer&gt;</code> built before the flush. The safer pattern
-                        is a stable business key (e.g. <code>email</code>) or, for entities with
-                        no natural key, overriding <code>equals()</code>/<code>hashCode()</code>
-                        based on a constant when the entity is used in collections only after
-                        persistence. Never use Lombok's <code>@Data</code> on an entity — it
-                        generates <code>equals()</code>/<code>hashCode()</code> over every field,
-                        which triggers full lazy-loading of every relationship the moment the
-                        entity is put in a <code>HashSet</code> or compared.</p>
+                    <p>Letting the IDE generate both methods from the <code>id</code> field is the natural
+                    instinct and has two problems. A <strong>transient</strong> entity
+                    (not yet persisted) has <code>id == null</code>, so two different
+                    new entities compare as equal. And the hash code changes when the
+                    entity receives its ID, so a <code>HashSet&lt;Customer&gt;</code>
+                    that already contained it can no longer find it. The safer pattern
+                    is a unique business key that never changes (a product's
+                    <code>sku</code>). For entities without one, compare by
+                    <code>id</code> only when it is not null, and return a constant from
+                    <code>hashCode()</code>. Never use Lombok's <code>@Data</code> on an entity — it
+                        generates <code>equals()</code>/<code>hashCode()</code> over every field, which loads
+                    every lazy relationship the moment the entity is put in a
+                    <code>HashSet</code> or compared, and overflows the stack when the
+                    relationship is bidirectional.</p>
                 </div>
             </section>
 
@@ -431,9 +442,10 @@ Deleted from the database</code></pre>
                         side, and only the owning side's state is written to the database. If
                         you set <code>order.setCustomer(customer)</code> you get a working foreign
                         key. If you only do <code>customer.getOrders().add(order)</code> without
-                        also setting the back-reference, JPA writes nothing — the collection
-                        update is silently ignored because <code>Customer</code> is the inverse
-                        (<code>mappedBy</code>) side. This is precisely why the
+                        also setting the back-reference, the foreign key is not written, because
+                    <code>Customer</code> is the inverse (<code>mappedBy</code>) side:
+                    an existing order silently keeps its old customer, and a new one
+                    fails on the <code>NOT NULL</code> column. This is precisely why the
                         <code>addOrder()</code>/<code>removeOrder()</code> helper pattern above
                         exists — it makes it impossible to update one side and forget the other.</p>
                 </div>
@@ -445,7 +457,7 @@ Deleted from the database</code></pre>
                     <tr><td><code>MERGE</code></td><td><code>em.merge()</code> to children</td><td>Rarely needed alone</td></tr>
                     <tr><td><code>REMOVE</code></td><td>Deletes children when the parent is deleted</td><td>Dangerous on <code>@ManyToOne</code> — deleting one <code>Order</code> should never cascade-delete the shared <code>Customer</code></td></tr>
                     <tr><td><code>REFRESH</code></td><td>Reloads children from the DB when the parent is refreshed</td><td>Rare, used to discard uncommitted in-memory changes</td></tr>
-                    <tr><td><code>ALL</code></td><td>All of the above</td><td>The single most common source of accidental cascading deletes in code review — apply cascades individually and deliberately, not as a default</td></tr>
+                    <tr><td><code>ALL</code></td><td>All of the above, plus <code>DETACH</code></td><td>The single most common source of accidental cascading deletes in code review — apply cascades individually and deliberately, not as a default</td></tr>
                 </table>
 
                 <h3>@ManyToMany — with an explicit join entity as the modern default</h3>
@@ -479,8 +491,9 @@ Deleted from the database</code></pre>
                     <code>FetchType.LAZY</code>; <code>@ManyToOne</code> and
                     <code>@OneToOne</code> default to <code>FetchType.EAGER</code>. That EAGER
                     default on <code>@ManyToOne</code> is one of JPA's most-criticized design
-                    decisions, and it directly causes the most common performance bug in every
-                    JPA codebase: <strong>N+1 queries</strong>.</p>
+                    decisions, because it is one of the ways into the most common performance bug in JPA
+                    code: <strong>N+1 queries</strong>. Lazy collections touched inside
+                    a loop are the other:</p>
 
                 <pre><code><span class="comment">// 1 query to fetch all customers, then N additional queries — one per</span>
 <span class="comment">// customer — the first time .getOrders() is touched inside the loop:</span>
@@ -498,29 +511,35 @@ Deleted from the database</code></pre>
                 <pre><code><span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; customers = em.createQuery(
     <span class="string">"SELECT DISTINCT c FROM Customer c LEFT JOIN FETCH c.orders"</span>,
     <span class="class-name">Customer</span>.<span class="keyword">class</span>).getResultList();
-<span class="comment">// 1 query total. DISTINCT is required — the join multiplies customer rows</span>
-<span class="comment">// once per order, and Hibernate needs it to de-duplicate the Java result.</span></code></pre>
+<span class="comment">// 1 query total. The join returns one row per order, so the same customer</span>
+<span class="comment">// arrives several times: DISTINCT removes the duplicates. Hibernate 6 and</span>
+<span class="comment">// later already do that without it; other providers still need it.</span></code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">You cannot fetch-join two collections in the same query</div>
-                    <p>Fetch-joining more than one <code>@OneToMany</code>/<code>@ManyToMany</code>
-                        collection at once produces a <code>MultipleBagFetchException</code> in
-                        Hibernate — the cartesian product between two collections makes the
-                        result set ambiguous to map back into Java objects. Fetch one collection
-                        per query, use an <code>@EntityGraph</code> (Spring Data JPA), or switch
-                        the collection type from <code>List</code> to <code>Set</code>, which
-                        allows fetching two at once at the cost of losing the ability to remove
-                        by index.</p>
+                    <div class="info-box-title">Do not fetch-join two collections in the same query</div>
+                    <p>Fetch-joining two <code>List</code> collections at once throws a
+                    <code>MultipleBagFetchException</code> in Hibernate — the result is
+                    the cartesian product of both, and the provider cannot tell which
+                    repeated rows are real. An <code>@EntityGraph</code> with both
+                    collections fails the same way. Changing the type to
+                    <code>Set</code> removes the exception but not the problem: a
+                    customer with 50 orders and 20 addresses still produces 1,000 rows.
+                    Fetch one collection per query, or leave them lazy and set
+                    <code>hibernate.default_batch_fetch_size</code>, which loads the
+                    collections of many parents in one query.</p>
                 </div>
 
                 <div class="info-box tip">
                     <div class="info-box-title">Default EAGER on @ManyToOne is almost always wrong</div>
                     <p>Explicitly set <code>fetch = FetchType.LAZY</code> on every
                         <code>@ManyToOne</code> and <code>@OneToOne</code> unless you have a
-                        specific reason not to. The EAGER default means every query that loads
-                        an <code>Order</code> silently also loads its <code>Customer</code> — and
-                        if that <code>Customer</code> has its own eager relationships, the chain
-                        keeps growing. Lazy-by-default and explicit fetch joins where needed gives
+                        specific reason not to. The EAGER default means every query that loads an
+                    <code>Order</code> also loads its <code>Customer</code>, and a JPQL
+                    query does it with one extra <code>SELECT</code> per customer — and
+                    if that <code>Customer</code> has its own eager relationships, the
+                    chain keeps growing. One exception to know: on the
+                    <code>mappedBy</code> side of a <code>@OneToOne</code>, Hibernate
+                    ignores <code>LAZY</code> unless you enable bytecode enhancement. Lazy-by-default and explicit fetch joins where needed gives
                         you control over exactly what gets loaded, instead of discovering the real
                         query shape by reading Hibernate's SQL log.</p>
                 </div>
@@ -532,10 +551,11 @@ Deleted from the database</code></pre>
             <section class="content-section">
                 <h2>Open Session in View (OSIV) — the Setting Everyone Ignores Until It Bites</h2>
                 <p>Spring Boot ships with <code>spring.jpa.open-in-view=true</code> by default,
-                    and logs a warning about it on every startup that most developers have
-                    learned to ignore. OSIV keeps the persistence context (and its underlying
-                    database connection) open for the <em>entire HTTP request</em>, not just
-                    for the duration of the <code>@Transactional</code> service method.</p>
+                    and logs a warning about it on startup until you set the property explicitly. OSIV keeps
+                    the persistence context open for the <em>entire HTTP request</em>,
+                    not just for the duration of the <code>@Transactional</code> service
+                    method, and with it the database connection, from the first query
+                    until the response is finished.</p>
 
                 <pre><code><span class="comment">// Without OSIV, this throws LazyInitializationException:</span>
 <span class="annotation">@GetMapping</span>(<span class="string">"/customers/{id}"</span>)
@@ -548,15 +568,15 @@ Deleted from the database</code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Why OSIV = true feels convenient and why that's the problem</div>
-                    <p>With OSIV enabled the example above just works — the connection stays
-                        open through serialization, so <code>getOrders()</code> silently
+                    <p>With OSIV enabled the example above just works — the persistence context stays open
+                    through serialization, so <code>getOrders()</code> silently
                         triggers a lazy-load query at the last possible moment. That
                         convenience is exactly the trap: it means N+1 queries can now happen
                         inside the view/serialization layer, invisible to the service layer
                         where developers actually look for performance problems, and every
-                        request holds a database connection open for its entire duration
-                        (including template rendering or JSON serialization time), reducing
-                        the effective size of your connection pool under load.</p>
+                        request that touches the database holds its connection until the end (including calls to
+                    other services and JSON serialization time), reducing the effective
+                    size of your connection pool under load.</p>
                 </div>
 
                 <p>The production-grade fix is <code>spring.jpa.open-in-view=false</code>
@@ -593,17 +613,21 @@ Deleted from the database</code></pre>
 <span class="class-name">Long</span> count = em.createQuery(<span class="string">"SELECT COUNT(o) FROM Order o"</span>, <span class="class-name">Long</span>.<span class="keyword">class</span>)
                   .getSingleResult();</code></pre>
 
-                <h3>The Criteria API — type-safe queries built at compile time</h3>
-                <p>JPQL is a string — typos and field renames only surface at runtime. The
-                    Criteria API builds the same query as a type-safe object graph, checked by
-                    the compiler, at the cost of considerably more verbose code:</p>
+                <h3>The Criteria API — queries built in code</h3>
+                <p>JPQL is a string — typos and field renames only surface at runtime. The Criteria API
+                    builds the same query as an object graph. The compiler checks the
+                    attributes only if you use the static metamodel (the
+                    <code>Order_</code> class that <code>hibernate-processor</code>
+                    generates): with strings, as in <code>root.get("total")</code>, a
+                    typo still fails at runtime. The price is considerably more verbose
+                    code:</p>
                 <pre><code><span class="class-name">CriteriaBuilder</span> cb = em.getCriteriaBuilder();
 <span class="class-name">CriteriaQuery</span>&lt;<span class="class-name">Order</span>&gt; query = cb.createQuery(<span class="class-name">Order</span>.<span class="keyword">class</span>);
 <span class="class-name">Root</span>&lt;<span class="class-name">Order</span>&gt; root = query.from(<span class="class-name">Order</span>.<span class="keyword">class</span>);
 
 query.select(root)
-     .where(cb.greaterThanOrEqualTo(root.get(<span class="string">"total"</span>), <span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"100.00"</span>)))
-     .orderBy(cb.asc(root.get(<span class="string">"placedAt"</span>)));
+     .where(cb.greaterThanOrEqualTo(root.get(<span class="class-name">Order_</span>.total), <span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"100.00"</span>)))
+     .orderBy(cb.asc(root.get(<span class="class-name">Order_</span>.placedAt)));
 
 <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; largeOrders = em.createQuery(query).getResultList();
 <span class="comment">// Most teams reserve Criteria for dynamic queries built from optional</span>
@@ -614,9 +638,9 @@ query.select(root)
     <span class="string">"SELECT * FROM customers WHERE email LIKE ?1"</span>, <span class="class-name">Customer</span>.<span class="keyword">class</span>)
     .setParameter(<span class="number">1</span>, <span class="string">"%@gmail.com"</span>)
     .getResultList();
-<span class="comment">// Loses database portability and JPQL's compile-time entity awareness —</span>
-<span class="comment">// reach for it only for vendor-specific features JPQL can't express</span>
-<span class="comment">// (window functions, full-text search, database-specific hints).</span></code></pre>
+<span class="comment">// Loses database portability, and works with tables instead of entities —</span>
+<span class="comment">// reach for it only for features JPQL can't express (full-text search,</span>
+<span class="comment">// recursive queries, database-specific hints).</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -637,17 +661,17 @@ query.select(root)
 }
 
 <span class="comment">// If two checkout transactions load the same product row and both try to</span>
-<span class="comment">// decrement stock, the second commit's WHERE version = ? matches zero rows</span>
-<span class="comment">// and Hibernate throws OptimisticLockException — no row was silently</span>
-<span class="comment">// overwritten. The caller decides whether to retry or fail the request.</span></code></pre>
+<span class="comment">// decrement stock, the second one's WHERE version = ? matches zero rows and</span>
+<span class="comment">// an OptimisticLockException is thrown at flush or commit — no change was</span>
+<span class="comment">// silently overwritten. The caller decides whether to retry or fail.</span></code></pre>
 
                 <h3>Pessimistic locking — when lost updates are unacceptable and retries aren't viable</h3>
                 <pre><code><span class="class-name">Product</span> product = em.find(<span class="class-name">Product</span>.<span class="keyword">class</span>, id, <span class="class-name">LockModeType</span>.PESSIMISTIC_WRITE);
-<span class="comment">// Issues SELECT ... FOR UPDATE — the database row-locks until the</span>
-<span class="comment">// transaction commits. Other transactions requesting the same lock block.</span>
-<span class="comment">// Trades throughput for a hard guarantee against concurrent writes —</span>
-<span class="comment">// reach for it in payment capture, seat reservations, and inventory</span>
-<span class="comment">// decrements where a lost update is not an acceptable outcome.</span></code></pre>
+<span class="comment">// Issues SELECT ... FOR UPDATE (or the equivalent in your database): the row</span>
+<span class="comment">// stays locked until the transaction ends, and other transactions asking for</span>
+<span class="comment">// the same lock wait. Trades throughput for certainty — worth it when conflicts</span>
+<span class="comment">// are frequent and a retry is expensive: seat reservations, a product on sale.</span>
+<span class="comment">// Set jakarta.persistence.lock.timeout so that nobody waits forever.</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -705,7 +729,8 @@ query.select(root)
                         <li>Don't use Lombok's <code>@Data</code> or <code>@EqualsAndHashCode</code> on entities — it generates field-based equality that forces lazy associations to load</li>
                         <li>Don't put an entity in a <code>HashSet</code> before it has a stable identity or business key</li>
                         <li>Don't cascade <code>REMOVE</code> from the "many" side of a <code>@ManyToOne</code> — that deletes a shared parent</li>
-                        <li>Don't fetch-join two collections in the same JPQL query — restructure or use <code>Set</code></li>
+                        <li>Don't fetch-join two collections in the same JPQL query — use one query per collection
+                    or batch fetching</li>
                         <li>Don't leave <code>open-in-view</code> at its default without understanding what it's hiding</li>
                     </ul>
                 </div>
@@ -740,8 +765,10 @@ query.select(root)
                         <summary>What is lazy loading?</summary>
                         <p>An association marked <code>FetchType.LAZY</code> is not loaded from the
                     database until the code actually accesses it (e.g. calling
-                    <code>.getOrders()</code>). It's implemented via a runtime proxy that
-                    triggers the query on first access.</p>
+                    <code>.getOrders().size()</code>). Hibernate puts a proxy (for a single entity) or its
+                    own collection class in the field, and that object runs the query on
+                    first use. The persistence context must still be open at that
+                    moment; if not, you get a <code>LazyInitializationException</code>.</p>
                     </details>
                 </div>
 
@@ -761,8 +788,8 @@ query.select(root)
 
                     <details class="qa">
                         <summary>What is Open Session in View, and why do many senior engineers disable it in production?</summary>
-                        <p>OSIV keeps the persistence context (and a database connection) open for
-                    the full HTTP request instead of just the transactional service method.
+                        <p>OSIV keeps the persistence context (and, once used, a database connection) open for the
+                    full HTTP request instead of just the transactional service method.
                     It's convenient — lazy associations can still be accessed during JSON
                     serialization — but it hides N+1 queries inside the view layer, holds
                     connections open longer than necessary (shrinking the effective pool size
@@ -775,12 +802,13 @@ query.select(root)
                     </details>
 
                     <details class="qa">
-                        <summary>Why should an entity never be a <code>record</code>?</summary>
-                        <p>Hibernate needs to generate proxy subclasses for lazy-loaded associations
+                        <summary>Why can't an entity be a <code>record</code>?</summary>
+                        <p>The specification does not allow it. Hibernate needs to generate proxy subclasses for lazy-loaded associations
                     (impossible on an implicitly <code>final</code> record), instantiate the
-                    entity via a no-arg constructor and populate fields via reflection
-                    (records have neither), and mutate fields in place for dirty checking
-                    (record fields are immutable). Records are the right shape for DTOs and
+                    entity via a no-arg constructor and populate its fields afterward (records allow
+                    neither), and detect the changes your code makes to a managed
+                    instance (a record cannot change). A record can be an
+                    <code>@Embeddable</code> since Jakarta Persistence 3.2. Records are the right shape for DTOs and
                     query projections, which are read-once and thrown away — the opposite of
                     an entity's mutable, tracked lifecycle.</p>
                     </details>

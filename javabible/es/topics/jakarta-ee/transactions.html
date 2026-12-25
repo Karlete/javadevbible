@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jakarta Transactions (JTA) y @Transactional - JavaDev Bible</title>
+    <meta name="description" content="Garantías ACID, propagación, niveles de aislamiento, la trampa del rollback con excepciones checked, transacciones distribuidas XA y el patrón Saga">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/transactions.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/transactions.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/transactions.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/transactions.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Jakarta Transactions (JTA) y @Transactional">
+    <meta property="og:description" content="Garantías ACID, propagación, niveles de aislamiento, la trampa del rollback con excepciones checked, transacciones distribuidas XA y el patrón Saga">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/transactions.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Jakarta Transactions: JTA",
+              "name": "Jakarta Transactions (JTA) y @Transactional",
+              "description": "Garantías ACID, propagación, niveles de aislamiento, la trampa del rollback con excepciones checked, transacciones distribuidas XA y el patrón Saga",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/transactions.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Jakarta EE",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Jakarta EE",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#jakarta-ee"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Jakarta Transactions: JTA",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/transactions.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#jakarta-ee">Jakarta EE</a> / Transacciones
+            </nav>
+            <h1>Jakarta Transactions: JTA</h1>
+            <p class="topic-subtitle">Garantías ACID, propagación, niveles de aislamiento, la trampa del rollback con excepciones checked, transacciones distribuidas XA y el patrón Saga</p>
+            <p class="reviewed-stamp">Comprobado con Jakarta Transactions 2.0 (Jakarta EE 11) · Hibernate 7.4 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#jakarta-ee" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS JTA AND WHY IT EXISTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es JTA y por qué existe?</h2>
+                <p>Una <strong>transacción</strong> es una secuencia de operaciones que la base de datos trata como una única unidad de trabajo indivisible. O todas las operaciones tienen éxito y se hacen permanentes juntas (commit), o todas se deshacen (rollback): no hay término medio. En la tienda, hacer un pedido inserta el pedido y reduce el stock del producto. Si el insert funciona pero la actualización del stock falla, la tienda ha vendido algo que nunca va a reservar. Sin semántica transaccional, eso es exactamente lo que ocurre.</p>
+
+                <p><strong>JTA</strong> (de Java Transaction API; la especificación se llama hoy Jakarta Transactions) es la parte de Jakarta EE que ofrece una interfaz independiente del fabricante para controlar transacciones en un entorno gestionado: la misma interfaz funciona tanto si el gestor de transacciones es de WildFly como de WebSphere o Payara. Sus interfaces principales son <code>UserTransaction</code> (para el control manual) y <code>TransactionManager</code> (que usa internamente el contenedor). La mayor parte del código de aplicación nunca las llama directamente: usa <code>@TransactionAttribute</code> (EJB) o <code>@Transactional</code> (CDI) para declarar la semántica transaccional.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/CheckoutService.java</span></figcaption>
+                    <pre><code><span class="comment">// Two connections, two auto-committed statements, no shared fate:
+// if the second one throws, the order row is already permanent and
+// the stock was never lowered.</span>
+orders.prepareStatement(<span class="string">"INSERT INTO orders (customer_id, status, total) VALUES (?, 'PENDING', ?)"</span>)
+      .executeUpdate();   <span class="comment">// committed immediately</span>
+inventory.prepareStatement(<span class="string">"UPDATE stock_levels SET quantity = quantity - ? WHERE product_id = ?"</span>)
+      .executeUpdate();   <span class="comment">// if this throws, the order already exists</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/CheckoutService.java</span></figcaption>
+                    <pre><code><span class="comment">// One transaction around both: they commit together or not at all.</span>
+<span class="annotation">@Transactional</span>
+<span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">placeOrder</span>(<span class="class-name">Order</span> order) {
+    orders.save(order);                 <span class="comment">// both writes join the same transaction</span>
+    stock.reserve(order.getItems());    <span class="comment">// an exception here rolls back the insert too</span>
+    <span class="keyword">return</span> order;
+}                                       <span class="comment">// normal return → both committed atomically</span></code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — ACID
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Propiedades ACID: qué garantiza de verdad cada una</h2>
+                <p>ACID se recita mucho y se entiende mal con la misma frecuencia. Cada propiedad la garantiza una parte distinta del motor de base de datos, y saber qué cubre cada una (y qué no) te ayuda a razonar sobre los modos de fallo.</p>
+
+                <table>
+                    <tr><th>Propiedad</th><th>Garantía</th><th>Quién lo garantiza</th><th>Qué NO cubre</th></tr>
+                    <tr>
+                        <td><strong>Atomicidad</strong></td>
+                        <td>Todas las operaciones de la transacción tienen éxito, o todas se deshacen</td>
+                        <td>El log de transacciones de la base de datos; el gestor de transacciones cuando participan varios recursos</td>
+                        <td>Fallos parciales entre transacciones confirmadas por separado (para eso están las sagas)</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Consistencia</strong></td>
+                        <td>La base de datos pasa de un estado válido a otro: se cumplen las restricciones y los triggers</td>
+                        <td>La base de datos (restricciones, comprobaciones de FK, triggers)</td>
+                        <td>La coherencia de la lógica de negocio: eso es responsabilidad del código de la aplicación</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Aislamiento</strong></td>
+                        <td>Las transacciones concurrentes no ven los cambios sin confirmar de las demás (el grado depende del nivel de aislamiento)</td>
+                        <td>Locks de la base de datos / MVCC</td>
+                        <td>El aislamiento completo por defecto: el nivel predeterminado (READ COMMITTED en la mayoría de las bases de datos) sigue permitiendo lecturas no repetibles y lecturas fantasma</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Durabilidad</strong></td>
+                        <td>Los efectos de una transacción confirmada sobreviven a una caída</td>
+                        <td>Write-ahead log volcado a almacenamiento duradero antes de confirmar el commit</td>
+                        <td>Los fallos del hardware de almacenamiento o un fsync mal configurado: eso es cosa de operaciones/infraestructura</td>
+                    </tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — CMT vs BMT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Transacciones gestionadas por el contenedor o por el bean</h2>
+
+                <h3>CMT: transacciones gestionadas por el contenedor (prefiérelas siempre)</h3>
+                <p>El contenedor inicia la transacción, hace commit y hace rollback por ti según las anotaciones. Tú declaras <em>qué</em> quieres; el entorno decide <em>cómo</em>. Es la opción correcta por defecto para casi todo el código de aplicación.</p>
+
+                <pre><code><span class="keyword">import</span> jakarta.ejb.Stateless;
+<span class="keyword">import</span> jakarta.ejb.TransactionAttribute;
+<span class="keyword">import</span> jakarta.ejb.TransactionAttributeType;
+
+<span class="annotation">@Stateless</span>
+<span class="keyword">public class</span> <span class="class-name">CheckoutService</span> {
+
+    <span class="annotation">@PersistenceContext</span>
+    <span class="keyword">private</span> <span class="class-name">EntityManager</span> em;
+
+    <span class="comment">// REQUIRED is the default — no annotation needed, but explicit is clearer</span>
+    <span class="annotation">@TransactionAttribute</span>(<span class="class-name">TransactionAttributeType</span>.REQUIRED)
+    <span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">Order</span> order, <span class="class-name">Long</span> productId, <span class="keyword">int</span> quantity) {
+        <span class="class-name">StockLevel</span> stock = em.find(<span class="class-name">StockLevel</span>.<span class="keyword">class</span>, productId);
+
+        <span class="keyword">if</span> (stock.getQuantity() &lt; quantity) {
+            <span class="keyword">throw new</span> <span class="class-name">InsufficientStockException</span>(productId, quantity);
+            <span class="comment">// RuntimeException → container rolls back the transaction automatically</span>
+        }
+        stock.decrease(quantity);   <span class="comment">// dirty-checked by JPA — no em.update() needed</span>
+        em.persist(order);
+        <span class="comment">// method returns normally → container commits both changes.</span>
+        <span class="comment">// StockLevel needs a @Version column: without it, two simultaneous orders</span>
+        <span class="comment">// can both pass the check above and sell the same units</span>
+    }
+}</code></pre>
+
+                <h3>BMT: transacciones gestionadas por el bean (solo cuando de verdad las necesites)</h3>
+                <p>BMT te da control programático completo: llamas tú a <code>userTransaction.begin()</code>, <code>commit()</code> y <code>rollback()</code>. Hace falta cuando necesitas un control fino que CMT no puede expresar: por ejemplo, hacer commit dentro de un bucle para no mantener abierta una transacción durante miles de registros, o comprobar el estado de rollback antes de decidir si continuar.</p>
+
+                <pre><code><span class="annotation">@Stateless</span>
+<span class="annotation">@TransactionManagement</span>(<span class="class-name">TransactionManagementType</span>.BEAN)
+<span class="keyword">public class</span> <span class="class-name">BatchImportService</span> {
+
+    <span class="annotation">@Resource</span>
+    <span class="keyword">private</span> <span class="class-name">UserTransaction</span> utx;
+
+    <span class="annotation">@PersistenceContext</span>
+    <span class="keyword">private</span> <span class="class-name">EntityManager</span> em;
+
+    <span class="keyword">public</span> <span class="keyword">void</span> importInChunks(<span class="class-name">List</span>&lt;<span class="class-name">Product</span>&gt; products) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        <span class="keyword">int</span> chunkSize = <span class="number">500</span>;
+        <span class="keyword">for</span> (<span class="keyword">int</span> i = <span class="number">0</span>; i &lt; products.size(); i += chunkSize) {
+            <span class="class-name">List</span>&lt;<span class="class-name">Product</span>&gt; chunk = products.subList(i,
+                <span class="class-name">Math</span>.min(i + chunkSize, products.size()));
+            utx.begin();
+            <span class="keyword">try</span> {
+                chunk.forEach(em::persist);
+                utx.commit();     <span class="comment">// commit every 500 rows — short transactions, less lock pressure</span>
+            } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
+                <span class="comment">// A failed commit() has already ended the transaction: calling</span>
+                <span class="comment">// rollback() then would hide the original exception with another one</span>
+                <span class="keyword">if</span> (utx.getStatus() != <span class="class-name">Status</span>.STATUS_NO_TRANSACTION) {
+                    utx.rollback();   <span class="comment">// only this chunk is rolled back, not the whole import</span>
+                }
+                <span class="keyword">throw</span> e;
+            }
+        }
+    }
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">BMT en un EJB <code>@Stateless</code>: la trampa de la transacción olvidada</div>
+                    <p>Un bean <code>@Stateless</code> debe terminar la transacción en el mismo método que la empezó. Si el método acaba con la transacción todavía abierta, el contenedor hace rollback, descarta la instancia del bean, registra un error de aplicación y lanza una excepción a quien lo llamó: se pierde un trabajo que creías guardado. Hasta entonces, la conexión y sus locks siguen ocupados. Asegúrate siempre de que todos los caminos de un método BMT terminan con un commit o un rollback, como en el <code>try/catch</code> de arriba.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — TRANSACTION PROPAGATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Propagación de transacciones: <code>@TransactionAttribute</code> y <code>@Transactional</code></h2>
+                <p>Todo método de un EJB y todo método de un bean de CDI anotado con <code>@Transactional</code> lleva un tipo de propagación que define qué ocurre con la transacción cuando se llama al método. Los dos sistemas de anotaciones expresan los mismos seis tipos con una sintaxis algo distinta:</p>
+
+                <pre><code><span class="comment">// EJB (on @Stateless / @Stateful / @Singleton beans)</span>
+<span class="annotation">@TransactionAttribute</span>(<span class="class-name">TransactionAttributeType</span>.REQUIRED)
+
+<span class="comment">// CDI (on @ApplicationScoped / @RequestScoped / any CDI-managed bean)</span>
+<span class="keyword">import</span> jakarta.transaction.Transactional;
+<span class="keyword">import</span> jakarta.transaction.Transactional.TxType;
+<span class="annotation">@Transactional</span>(<span class="class-name">TxType</span>.REQUIRED)</code></pre>
+
+                <table>
+                    <tr><th>Tipo</th><th>Quien llama no tiene transacción</th><th>Quien llama tiene una transacción</th><th>Caso de uso principal</th></tr>
+                    <tr>
+                        <td><strong>REQUIRED</strong> (por defecto)</td>
+                        <td>Se crea una transacción nueva</td>
+                        <td>Se une a la transacción existente</td>
+                        <td>La opción correcta por defecto para cualquier método que escriba en la base de datos</td>
+                    </tr>
+                    <tr>
+                        <td><strong>REQUIRES_NEW</strong></td>
+                        <td>Se crea una transacción nueva</td>
+                        <td>La transacción de quien llama se <em>suspende</em> y empieza una nueva e independiente. Al volver, se reanuda la primera</td>
+                        <td>Registro de auditoría que debe conservarse aunque la transacción que lo llama haga rollback. Usa una segunda conexión mientras la primera espera, así que dimensiona el pool para ello</td>
+                    </tr>
+                    <tr>
+                        <td><strong>MANDATORY</strong></td>
+                        <td>Lanza una excepción: <code>TransactionalException</code> con una <code>TransactionRequiredException</code> dentro, o <code>EJBTransactionRequiredException</code> en un EJB</td>
+                        <td>Se une a la transacción existente</td>
+                        <td>Métodos auxiliares internos que siempre deben llamarse dentro de una transacción existente: un contrato de diseño que se comprueba en ejecución</td>
+                    </tr>
+                    <tr>
+                        <td><strong>SUPPORTS</strong></td>
+                        <td>Se ejecuta sin transacción</td>
+                        <td>Se une a la transacción existente</td>
+                        <td>Lecturas que pueden funcionar con o sin contexto transaccional; rara vez es la opción correcta: prefiere REQUIRED o NOT_SUPPORTED</td>
+                    </tr>
+                    <tr>
+                        <td><strong>NOT_SUPPORTED</strong></td>
+                        <td>Se ejecuta sin transacción</td>
+                        <td>La transacción de quien llama se suspende mientras dura la llamada</td>
+                        <td>Operaciones de solo lectura o llamadas a recursos externos que no deben mantener locks sobre filas durante toda una transacción larga</td>
+                    </tr>
+                    <tr>
+                        <td><strong>NEVER</strong></td>
+                        <td>Se ejecuta sin transacción</td>
+                        <td>Lanza una excepción: <code>TransactionalException</code> con una <code>InvalidTransactionException</code> dentro, o <code>EJBException</code> en un EJB</td>
+                        <td>Métodos que no son seguros dentro de una transacción; poco usado</td>
+                    </tr>
+                </table>
+
+                <h3>La propagación en la práctica: registro de auditoría</h3>
+                <pre><code><span class="annotation">@ApplicationScoped</span>
+<span class="keyword">public class</span> <span class="class-name">AuditService</span> {
+
+    <span class="annotation">@PersistenceContext</span>
+    <span class="keyword">private</span> <span class="class-name">EntityManager</span> em;
+
+    <span class="comment">// REQUIRES_NEW: this commits in its own transaction regardless of</span>
+    <span class="comment">// whether the caller's transaction later rolls back.</span>
+    <span class="annotation">@Transactional</span>(<span class="class-name">TxType</span>.REQUIRES_NEW)
+    <span class="keyword">public void</span> <span class="function">log</span>(<span class="class-name">String</span> user, <span class="class-name">String</span> action, <span class="class-name">String</span> outcome) {
+        em.persist(<span class="keyword">new</span> <span class="class-name">AuditEntry</span>(user, action, outcome, <span class="class-name">Instant</span>.now()));
+    }
+}
+
+<span class="annotation">@ApplicationScoped</span>
+<span class="keyword">public class</span> <span class="class-name">CheckoutService</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">OrderRepository</span> orders;
+    <span class="keyword">private final</span> <span class="class-name">AuditService</span> audit;
+
+    <span class="annotation">@Inject</span>
+    <span class="keyword">public</span> <span class="class-name">CheckoutService</span>(<span class="class-name">OrderRepository</span> orders, <span class="class-name">AuditService</span> audit) {
+        <span class="keyword">this</span>.orders = orders;
+        <span class="keyword">this</span>.audit = audit;
+    }
+
+    <span class="keyword">protected</span> <span class="class-name">CheckoutService</span>() { <span class="keyword">this</span>(<span class="keyword">null</span>, <span class="keyword">null</span>); }  <span class="comment">// for the CDI client proxy</span>
+
+    <span class="annotation">@Transactional</span>
+    <span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">Order</span> order) {
+        audit.log(<span class="string">"checkout"</span>, <span class="string">"ORDER_ATTEMPT"</span>, <span class="string">"customer "</span> + order.getCustomer().getId());
+        <span class="comment">// AuditEntry committed immediately in its own tx.</span>
+
+        orders.save(order);
+        <span class="comment">// This tx commits or rolls back — the audit entry is already permanent either way.</span>
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — ROLLBACK RULES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Reglas de rollback: la trampa de las excepciones checked</h2>
+                <p>Es el bug silencioso más común en el código transaccional de Jakarta EE.</p>
+
+                <p>Por defecto, tanto <code>@Transactional</code> como CMT hacen rollback de la transacción cuando el método termina con una <strong>RuntimeException (unchecked)</strong>. Una <strong>excepción checked</strong>, es decir, la que extiende <code>Exception</code> pero no <code>RuntimeException</code>, <strong>no</strong> provoca rollback por defecto. La transacción hace commit aunque se haya lanzado una excepción.</p>
+
+                <pre><code><span class="annotation">@Transactional</span>
+<span class="keyword">public void</span> <span class="function">processPayment</span>(<span class="class-name">Order</span> order) <span class="keyword">throws</span> <span class="class-name">PaymentGatewayException</span> {
+    em.persist(order);             <span class="comment">// order persisted</span>
+    gateway.charge(order);         <span class="comment">// throws PaymentGatewayException (checked)</span>
+    <span class="comment">// Exception propagates up, but the transaction COMMITS.</span>
+    <span class="comment">// The order row exists in the database with no corresponding payment.</span>
+    <span class="comment">// Silent data inconsistency.</span>
+}
+
+<span class="comment">// THE FIX: declare rollbackOn for checked exceptions</span>
+<span class="annotation">@Transactional</span>(rollbackOn = <span class="class-name">PaymentGatewayException</span>.<span class="keyword">class</span>)
+<span class="keyword">public void</span> <span class="function">processPayment</span>(<span class="class-name">Order</span> order) <span class="keyword">throws</span> <span class="class-name">PaymentGatewayException</span> {
+    em.persist(order);
+    gateway.charge(order);  <span class="comment">// now rolls back the transaction if this throws</span>
+}
+
+<span class="comment">// Or wrap in a RuntimeException to get automatic rollback</span>
+<span class="annotation">@Transactional</span>
+<span class="keyword">public void</span> <span class="function">processPayment</span>(<span class="class-name">Order</span> order) {
+    em.persist(order);
+    <span class="keyword">try</span> {
+        gateway.charge(order);
+    } <span class="keyword">catch</span> (<span class="class-name">PaymentGatewayException</span> e) {
+        <span class="keyword">throw new</span> <span class="class-name">PaymentFailedException</span>(<span class="string">"Gateway rejected payment"</span>, e);
+        <span class="comment">// PaymentFailedException extends RuntimeException → rollback triggered</span>
+    }
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Capturar y tragarse una excepción dentro de un método <code>@Transactional</code> también hace commit sin avisar</div>
+                    <pre><code><span class="annotation">@Transactional</span>
+<span class="keyword">public void</span> <span class="function">dangerousPattern</span>(<span class="class-name">Order</span> order) {
+    em.persist(order);
+    <span class="keyword">try</span> {
+        gateway.charge(order);
+    } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
+        <span class="class-name">log</span>.error(<span class="string">"Payment failed"</span>, e);
+        <span class="comment">// Swallowed exception — method returns normally — transaction COMMITS.</span>
+        <span class="comment">// Order is in the database, payment was never taken.</span>
+    }
+}</code></pre>
+                    <p>La solución es volver a lanzar la excepción después de registrarla, o marcar la transacción para rollback antes de volver, sin que salga ninguna excepción del método: <code>SessionContext.setRollbackOnly()</code> en un EJB, o <code>setRollbackOnly()</code> sobre un <code>TransactionSynchronizationRegistry</code> inyectado en un bean de CDI.</p>
+                </div>
+
+                <h3>Autoinvocación: la trampa de saltarse el proxy</h3>
+                <pre><code><span class="comment">// BROKEN: calling a @Transactional method from within the same class</span>
+<span class="annotation">@ApplicationScoped</span>
+<span class="keyword">public class</span> <span class="class-name">OrderService</span> {
+
+    <span class="annotation">@Transactional</span>
+    <span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">OrderRequest</span> req) {
+        createOrder(req);     <span class="comment">// direct 'this' call — bypasses the CDI proxy</span>
+        reserveInventory(req); <span class="comment">// @Transactional on this method is silently ignored</span>
+    }
+
+    <span class="annotation">@Transactional</span>(TxType.REQUIRES_NEW)
+    <span class="keyword">public void</span> <span class="function">reserveInventory</span>(<span class="class-name">OrderRequest</span> req) {
+        <span class="comment">// This was supposed to run in a new transaction. It doesn't.</span>
+        <span class="comment">// It runs in placeOrder's transaction — or no transaction if placeOrder</span>
+        <span class="comment">// wasn't called from outside either.</span>
+    }
+}
+
+<span class="comment">// FIX OPTION 1: Inject self via CDI (self-injection goes through the proxy)</span>
+<span class="annotation">@ApplicationScoped</span>
+<span class="keyword">public class</span> <span class="class-name">OrderService</span> {
+
+    <span class="annotation">@Inject</span>
+    <span class="keyword">private</span> <span class="class-name">OrderService</span> self;   <span class="comment">// CDI-managed proxy of this bean</span>
+
+    <span class="annotation">@Transactional</span>
+    <span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">OrderRequest</span> req) {
+        self.reserveInventory(req);   <span class="comment">// through proxy → new transaction correctly started</span>
+    }
+
+    <span class="annotation">@Transactional</span>(TxType.REQUIRES_NEW)
+    <span class="keyword">public void</span> <span class="function">reserveInventory</span>(<span class="class-name">OrderRequest</span> req) { ... }
+}
+
+<span class="comment">// FIX OPTION 2 (cleaner): Extract reserveInventory into a separate CDI bean.</span>
+<span class="comment">// Two beans calling each other always go through proxies.</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — ISOLATION LEVELS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Niveles de aislamiento: qué problemas resuelve cada uno</h2>
+                <p>El aislamiento controla cuánto puede ver una transacción de los cambios en curso de otra. Más aislamiento significa menos anomalías en los datos, pero más esperas o más reintentos. La tabla muestra lo que permite el estándar SQL en cada nivel; las bases de datos reales suelen evitar más cosas.</p>
+
+                <table>
+                    <tr><th>Nivel de aislamiento</th><th>Lectura sucia</th><th>Lectura no repetible</th><th>Lectura fantasma</th><th>Uso típico</th></tr>
+                    <tr>
+                        <td><strong>READ UNCOMMITTED</strong></td>
+                        <td>Posible</td>
+                        <td>Posible</td>
+                        <td>Posible</td>
+                        <td>Casi nunca: puedes leer datos que luego se deshacen con un rollback. PostgreSQL lo trata como READ COMMITTED</td>
+                    </tr>
+                    <tr>
+                        <td><strong>READ COMMITTED</strong></td>
+                        <td>Evitada</td>
+                        <td>Posible</td>
+                        <td>Posible</td>
+                        <td>El predeterminado en PostgreSQL, Oracle y SQL Server: buen equilibrio para OLTP</td>
+                    </tr>
+                    <tr>
+                        <td><strong>REPEATABLE READ</strong></td>
+                        <td>Evitada</td>
+                        <td>Evitada</td>
+                        <td>Posible</td>
+                        <td>El predeterminado en MySQL/InnoDB. Úsalo cuando una transacción deba ver los mismos datos en todas sus consultas, como en un informe. En PostgreSQL evita también las lecturas fantasma</td>
+                    </tr>
+                    <tr>
+                        <td><strong>SERIALIZABLE</strong></td>
+                        <td>Evitada</td>
+                        <td>Evitada</td>
+                        <td>Evitada</td>
+                        <td>Reglas que afectan a varias filas y que ninguna restricción puede expresar. El coste son más esperas o, en PostgreSQL, transacciones que fallan y hay que reintentar</td>
+                    </tr>
+                </table>
+
+                <pre><code><span class="comment">/*
+ * The three anomalies, concretely:
+ *
+ * DIRTY READ: Transaction A reads a row that Transaction B modified but hasn't
+ *   committed yet. B rolls back. A is operating on data that never existed.
+ *
+ * NON-REPEATABLE READ: Transaction A reads row #42. Transaction B updates and
+ *   commits row #42. Transaction A reads row #42 again. Gets a different value.
+ *   Same query, different result within the same transaction.
+ *
+ * PHANTOM READ: Transaction A queries "SELECT * FROM orders WHERE total > 100".
+ *   Transaction B inserts a new order with total = 150 and commits.
+ *   Transaction A runs the same query again. Gets an extra row that wasn't there.
+ *   Same query, different set of rows within the same transaction.
+ */</span>
+
+<span class="comment">// Neither JTA nor JPA has a standard way to choose the level per transaction:</span>
+<span class="comment">// on a Jakarta EE server it is a property of the data source.</span>
+<span class="annotation">@DataSourceDefinition</span>(
+    name = <span class="string">"java:app/jdbc/reports"</span>,
+    className = <span class="string">"org.postgresql.xa.PGXADataSource"</span>,
+    url = <span class="string">"jdbc:postgresql://localhost:5432/shop"</span>,
+    isolationLevel = <span class="class-name">Connection</span>.TRANSACTION_REPEATABLE_READ)
+
+<span class="comment">// Spring lets you declare it on the method:</span>
+<span class="comment">// @Transactional(isolation = Isolation.REPEATABLE_READ)</span></code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El locking optimista con <code>@Version</code> evita las actualizaciones perdidas sin subir el nivel de aislamiento</div>
+                    <p>Al añadir <code>@Version Long version</code> a una entidad, Hibernate añade <code>WHERE version = ?</code> a cada UPDATE. Si dos transacciones leen la versión 3 de una fila y la primera en hacer commit la sube a la versión 4, el segundo commit no encuentra ninguna fila y se lanza una <code>OptimisticLockException</code>, así que nadie sobrescribe un cambio sin haberlo visto. Ninguna fila queda bloqueada entre la lectura y la escritura, y además funciona cuando ambas ocurren en peticiones distintas, algo que ningún nivel de aislamiento cubre. Encaja en cargas donde los conflictos son poco frecuentes. En <a href="jpa.html">JPA</a> tienes el ejemplo completo de <code>@Version</code>.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — FLUSH vs COMMIT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Flush frente a commit: qué hace de verdad cada uno</h2>
+                <p>Esta distinción confunde a quien empieza con JPA. No son la misma operación.</p>
+
+                <pre><code><span class="annotation">@Transactional</span>
+<span class="keyword">public void</span> <span class="function">createProductAndLog</span>(<span class="class-name">Product</span> product) {
+    em.persist(product);
+    <span class="comment">// At this point the product is in the persistence context (first-level cache).</span>
+    <span class="comment">// With SEQUENCE it already has its ID, and the INSERT has not been sent yet.</span>
+    <span class="comment">// With IDENTITY, Hibernate had to send the INSERT now to obtain the ID.</span>
+
+    em.flush();
+    <span class="comment">// NOW: every pending change has been sent to the database within the current</span>
+    <span class="comment">// transaction, and constraint violations have surfaced.</span>
+    <span class="comment">// The transaction is still open — other transactions cannot see this row yet.</span>
+
+    auditLog.record(product.getId(), <span class="string">"CREATED"</span>);
+    <span class="comment">// method returns normally → container COMMITS.</span>
+    <span class="comment">// Now the INSERT is permanent and visible to all other transactions.</span>
+}
+
+<span class="comment">/*
+ * Rule of thumb:
+ * - em.flush() = "write changes to the database, still within the transaction"
+ * - Commit = "make changes permanent and release all locks"
+ *
+ * You rarely call flush() yourself: it runs before the commit and before a
+ * query whose result could depend on pending changes. Calling it is useful to
+ * detect a constraint violation at a specific point, or in batches with clear().
+ */</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — XA DISTRIBUTED TRANSACTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Transacciones XA: abarcar varios recursos</h2>
+                <p>Una <strong>transacción XA</strong> coordina una única unidad de trabajo atómica entre varios recursos transaccionales independientes: dos bases de datos, o una base de datos y una cola JMS. Todos los recursos deben admitir el protocolo XA; Kafka, por ejemplo, no lo admite. Si algún recurso no consigue hacer commit, todos hacen rollback.</p>
+
+                <pre><code><span class="comment">// XA requires XA-capable drivers and a JTA transaction manager: included in an</span>
+<span class="comment">// application server such as WildFly; Narayana or Atomikos in a standalone app</span>
+
+<span class="annotation">@Stateless</span>
+<span class="keyword">public class</span> <span class="class-name">OrderFulfillmentService</span> {
+
+    <span class="annotation">@PersistenceContext</span>(unitName = <span class="string">"ordersDB"</span>)
+    <span class="keyword">private</span> <span class="class-name">EntityManager</span> ordersEm;
+
+    <span class="annotation">@PersistenceContext</span>(unitName = <span class="string">"inventoryDB"</span>)
+    <span class="keyword">private</span> <span class="class-name">EntityManager</span> inventoryEm;
+
+    <span class="annotation">@Inject</span>
+    <span class="annotation">@JMSConnectionFactory</span>(<span class="string">"java:/JmsXA"</span>)   <span class="comment">// WildFly's pooled XA connection factory</span>
+    <span class="keyword">private</span> <span class="class-name">JMSContext</span> jms;
+
+    <span class="annotation">@TransactionAttribute</span>(<span class="class-name">TransactionAttributeType</span>.REQUIRED)
+    <span class="keyword">public</span> <span class="keyword">void</span> fulfillOrder(<span class="class-name">Order</span> order, <span class="class-name">Long</span> productId, <span class="keyword">int</span> quantity) {
+        ordersEm.persist(order);                           <span class="comment">// write to orders DB</span>
+
+        <span class="class-name">StockLevel</span> stock = inventoryEm.find(<span class="class-name">StockLevel</span>.<span class="keyword">class</span>, productId);
+        stock.decrease(quantity);                          <span class="comment">// write to inventory DB</span>
+
+        jms.createProducer().send(
+            jms.createQueue(<span class="string">"shipping"</span>),
+            <span class="string">"SHIP:"</span> + order.getId());                     <span class="comment">// enqueue JMS message</span>
+
+        <span class="comment">// All three resources commit atomically via 2PC, or all roll back.</span>
+    }
+}</code></pre>
+
+                <h3>Commit en dos fases: cómo consigue XA la atomicidad</h3>
+                <pre><code><span class="comment">/*
+ * Phase 1 — PREPARE:
+ *   Transaction Manager asks every resource manager: "Can you commit?"
+ *   Each resource manager writes to its own write-ahead log and votes YES or NO.
+ *   A vote of NO from any single resource means the whole transaction will abort.
+ *
+ * Phase 2 — COMMIT (or ROLLBACK):
+ *   If ALL resource managers voted YES: TM sends COMMIT to each.
+ *   If ANY resource manager voted NO:   TM sends ROLLBACK to all.
+ *
+ * If the TM crashes between Phase 1 and Phase 2, the resources that voted YES
+ * are "in doubt": they keep their locks and cannot decide on their own.
+ * Proper JTA transaction managers (Narayana on WildFly, etc.) write their
+ * own recovery log so they can resolve in-doubt transactions on restart.
+ * This is why rolling your own XA coordinator is a terrible idea.
+ */</span></code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">XA tiene un coste y unas limitaciones reales: conócelos antes de recurrir a él</div>
+                    <p>El commit en dos fases añade al menos dos viajes de red al camino del commit y mantiene locks en todos los recursos participantes hasta reunir todos los votos. Si hay un fallo, la recuperación puede tardar de segundos a minutos. Los sistemas distribuidos modernos suelen evitar XA por completo en favor de arquitecturas basadas en eventos con consistencia eventual (el patrón Saga, más abajo). Reserva XA para los casos en que un único monolito toca varios recursos transaccionales y el coste operativo es aceptable: el ejemplo legítimo por excelencia son las escrituras en varias bases de datos de un sistema de pagos gestionado por un contenedor Jakarta EE muy probado.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — SAGA PATTERN
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El patrón Saga: transacciones sin XA en sistemas distribuidos</h2>
+                <p>Los microservicios no pueden compartir un gestor de transacciones JTA entre servicios: cada servicio tiene su propia base de datos y su propio ámbito transaccional. Aquí XA no funciona. El patrón Saga sustituye una única transacción distribuida por una secuencia de transacciones locales, cada una de las cuales publica un evento o mensaje. Si algún paso falla, los anteriores se deshacen con <strong>transacciones de compensación</strong>.</p>
+
+                <p>Hay dos estilos de coordinación: <strong>coreografía</strong> (cada servicio reacciona a los eventos del paso anterior, sin orquestador central) y <strong>orquestación</strong> (un orquestador dedicado dice a cada servicio qué hacer y gestiona los fallos). La orquestación es más fácil de razonar y de observar.</p>
+
+                <pre><code><span class="comment">// Orchestration-style saga: one class drives all steps and compensations</span>
+<span class="annotation">@ApplicationScoped</span>
+<span class="keyword">public class</span> <span class="class-name">PlaceOrderSaga</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">OrderService</span>     orderService;
+    <span class="keyword">private final</span> <span class="class-name">PaymentService</span>   paymentService;
+    <span class="keyword">private final</span> <span class="class-name">InventoryService</span> inventoryService;
+
+    <span class="annotation">@Inject</span>
+    <span class="keyword">public</span> <span class="class-name">PlaceOrderSaga</span>(<span class="class-name">OrderService</span> orderService, <span class="class-name">PaymentService</span> paymentService,
+                          <span class="class-name">InventoryService</span> inventoryService) {
+        <span class="keyword">this</span>.orderService = orderService;
+        <span class="keyword">this</span>.paymentService = paymentService;
+        <span class="keyword">this</span>.inventoryService = inventoryService;
+    }
+
+    <span class="keyword">protected</span> <span class="class-name">PlaceOrderSaga</span>() { <span class="keyword">this</span>(<span class="keyword">null</span>, <span class="keyword">null</span>, <span class="keyword">null</span>); }  <span class="comment">// for the CDI client proxy</span>
+
+    <span class="keyword">public void</span> <span class="function">execute</span>(<span class="class-name">OrderRequest</span> req) {
+        <span class="class-name">String</span> orderId    = <span class="keyword">null</span>;
+        <span class="class-name">String</span> paymentId  = <span class="keyword">null</span>;
+        <span class="class-name">String</span> reservationId = <span class="keyword">null</span>;
+
+        <span class="keyword">try</span> {
+            <span class="comment">// Each step commits its own local transaction independently</span>
+            orderId       = orderService.create(req);                      <span class="comment">// step 1</span>
+            paymentId     = paymentService.charge(req.getPayment());       <span class="comment">// step 2</span>
+            reservationId = inventoryService.reserve(req.getItems());      <span class="comment">// step 3</span>
+            orderService.confirm(orderId);                                 <span class="comment">// step 4</span>
+
+        } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
+            <span class="comment">// Compensate in reverse order — each compensation is its own local tx.</span>
+            <span class="comment">// It can fail too, so it must be idempotent and safe to retry</span>
+            <span class="keyword">if</span> (reservationId != <span class="keyword">null</span>) inventoryService.release(reservationId);
+            <span class="keyword">if</span> (paymentId     != <span class="keyword">null</span>) paymentService.refund(paymentId);
+            <span class="keyword">if</span> (orderId       != <span class="keyword">null</span>) orderService.cancel(orderId);
+            <span class="keyword">throw new</span> <span class="class-name">OrderFailedException</span>(<span class="string">"Saga rolled back: "</span> + e.getMessage(), e);
+        }
+    }
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Las sagas tienen consistencia eventual: siempre hay una ventana de estado parcial</div>
+                    <p>Entre un paso y otro, otros servicios y consultas pueden observar estados intermedios: un pedido que existe pero aún no se ha pagado, un pago cobrado cuyo stock todavía no se ha reservado. Es algo radicalmente distinto de una transacción de base de datos, donde el estado intermedio es invisible para todos los demás. Diseña la interfaz, las API y los consumidores para gestionar esos estados transitorios de forma explícita, con estados de pedido como <code>PENDING_PAYMENT</code>, <code>PAYMENT_CONFIRMED</code> y <code>RESERVED</code>, en lugar de suponer que algo está cerrado antes de que termine el último paso de la saga. La clase de arriba muestra la idea, pero su progreso solo vive en memoria: si el proceso se detiene después del pago, nadie compensa. En producción, guarda el estado de la saga después de cada paso para que otra instancia pueda retomarla, o usa un motor que lo haga por ti.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Usa CMT / <code>@Transactional</code> por defecto; recurre a BMT solo cuando necesites de verdad controlar los commits por bloques o no puedas expresar la semántica de forma declarativa</li>
+                        <li>Declara <code>rollbackOn = YourCheckedException.class</code> para cada excepción checked que represente un fallo real: por defecto, la transacción hace commit</li>
+                        <li>Mantén las transacciones lo más cortas posible: empieza tarde y termina pronto. Nada de llamadas HTTP externas, E/S de ficheros ni esperas a que el usuario escriba algo dentro de una transacción</li>
+                        <li>Usa locking optimista con <code>@Version</code> en las entidades sujetas a escrituras concurrentes: mejor throughput que subiendo el nivel de aislamiento</li>
+                        <li>Usa <code>REQUIRES_NEW</code> para el registro de auditoría: debe conservarse aunque la transacción que lo llama haga rollback</li>
+                        <li>En BMT, asegúrate de que todos los caminos terminan con un commit o un rollback: haz el rollback en el <code>catch</code>, después de comprobar el estado de la transacción</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No captures y te tragues excepciones dentro de un método <code>@Transactional</code> sin marcar también la transacción para rollback: el método parece terminar bien y la transacción hace commit con un estado corrupto</li>
+                        <li>No llames a un método <code>@Transactional</code> desde la misma instancia del bean de CDI: la llamada se salta el proxy y la anotación se ignora sin avisar</li>
+                        <li>No mantengas una transacción abierta durante varias peticiones HTTP (piénsatelo dos veces antes de usar un contexto de persistencia extendido): retiene una conexión a la base de datos todo ese tiempo y agota el pool de conexiones</li>
+                        <li>No uses el aislamiento SERIALIZABLE a la ligera: reduce el throughput con escrituras concurrentes, y tu código debe estar preparado para reintentar las transacciones que aborte la base de datos</li>
+                        <li>No recurras a las transacciones XA como solución por defecto para los datos distribuidos: valora antes los patrones basados en eventos y el modelo Saga; XA es caro de operar</li>
+                        <li>No confundas <code>em.flush()</code> con el commit: el flush escribe SQL dentro de la transacción; solo el commit del contenedor hace los cambios permanentes y visibles para otras transacciones</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 10 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Cuáles son las propiedades ACID de una transacción?</summary>
+                        <p>Atomicidad: todas las operaciones tienen éxito o todas se deshacen. Consistencia: la base de datos pasa de un estado válido a otro (se cumplen las restricciones). Aislamiento: las transacciones concurrentes no ven los cambios sin confirmar de las demás (en un grado que depende del nivel de aislamiento). Durabilidad: los cambios de una transacción confirmada sobreviven a una caída.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre <code>@TransactionAttribute(REQUIRED)</code> y <code>@TransactionAttribute(REQUIRES_NEW)</code>?</summary>
+                        <p>REQUIRED se une a la transacción existente si hay una activa, o crea una nueva si no la hay. REQUIRES_NEW siempre crea una transacción nueva y suspende la de quien llama mientras dura el método. La nueva transacción hace commit o rollback con independencia de la de quien llama. REQUIRES_NEW es la opción correcta para operaciones que deben confirmarse haga lo que haga quien llama; el ejemplo por excelencia es el registro de auditoría.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es <code>@Transactional</code> y en qué se diferencia de <code>@TransactionAttribute</code>?</summary>
+                        <p><code>@Transactional</code> es una anotación de interceptor de CDI, de <code>jakarta.transaction</code>, que se puede aplicar a cualquier bean gestionado por CDI. <code>@TransactionAttribute</code> es la anotación de EJB, de <code>jakarta.ejb</code>, y solo funciona en los EJB. Las dos expresan los mismos seis tipos de propagación; la versión de EJB usa las constantes de <code>TransactionAttributeType</code> y la de CDI, <code>TxType</code>. En código Jakarta EE nuevo, la anotación preferida es <code>@Transactional</code>. Spring tiene otra con el mismo nombre corto, <code>org.springframework.transaction.annotation.Transactional</code>, con más opciones (aislamiento, solo lectura, timeout): en un proyecto Spring, comprueba a cuál se refiere el import.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un método <code>@Transactional</code> captura una excepción checked, la registra en el log y termina con normalidad. ¿Qué pasa con la transacción y por qué es un incidente de producción a punto de ocurrir?</summary>
+                        <p>La transacción hace commit. <code>@Transactional</code> solo hace rollback con excepciones unchecked (o con las declaradas expresamente en <code>rollbackOn</code>). Si el método se traga la excepción y termina con normalidad, el contenedor ve un final limpio y confirma la transacción. El resultado es una transacción confirmada con escrituras parciales: por ejemplo, un pedido guardado cuyo pago falló, sin ningún error en el límite de la transacción. Una excepción del <code>EntityManager</code>, como la violación de una restricción, se comporta de otra forma: JPA marca la transacción para rollback al lanzarla, así que capturarla no salva nada, y quien llama recibe una <code>RollbackException</code> en el commit. La solución es no tragarse nunca excepciones dentro de un método transaccional sin volver a lanzarlas o llamar expresamente a <code>setRollbackOnly()</code>.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Explica el protocolo de commit en dos fases y sus modos de fallo.</summary>
+                        <p>2PC tiene dos fases. En la fase de preparación, el gestor de transacciones (TM) pregunta a cada gestor de recursos participante si puede hacer commit. Cada uno escribe su intención en un log duradero y vota YES o NO. En la fase de commit, si todos votaron YES, el TM envía COMMIT a todos; si alguno votó NO, envía ROLLBACK a todos. El modo de fallo crítico es la «ventana de duda» (in-doubt): si el TM se cae después de que todos los participantes hayan votado YES pero antes de enviar el COMMIT, esos participantes retienen los locks indefinidamente a la espera de una decisión que no llega. Para recuperarse, el TM tiene que consultar su propio log de recuperación al reiniciar y repetir la decisión de commit. Por eso los gestores de transacciones compatibles con JTA, como Narayana, mantienen un almacén de objetos persistente, y por eso un coordinador de transacciones distribuidas hecho a mano nunca es apropiado en producción.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuándo elegirías el patrón Saga en lugar de transacciones XA y cuál es su principal contrapartida en consistencia?</summary>
+                        <p>El patrón Saga es adecuado cuando los servicios participantes no pueden compartir un gestor de transacciones JTA, normalmente en microservicios donde cada servicio tiene su propia base de datos. XA no es viable entre servicios de red autónomos: una API HTTP no puede participar en un commit en dos fases y, aunque pudiera, todos los participantes tendrían que estar disponibles en el mismo momento. La saga sustituye una transacción atómica distribuida por una secuencia de transacciones locales coordinadas mediante eventos o un orquestador, con transacciones de compensación para deshacer. La principal contrapartida es la consistencia eventual: entre dos pasos cualesquiera de la saga, otros sistemas pueden observar estados intermedios (un pedido con el pago cobrado pero sin el stock reservado todavía). El sistema nunca está en el estado limpio de «todo o nada» que da una única transacción ACID: pasa por una serie de estados parciales, y cada uno debe diseñarse de forma explícita y gestionarse en los consumidores.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="jpa.html" class="related-link"><span class="related-icon">💾</span>JPA (Java Persistence API)</a> <a href="ejb.html" class="related-link"><span class="related-icon">🧩</span>EJB (Enterprise JavaBeans)</a> <a href="cdi.html" class="related-link"><span class="related-icon">💉</span>CDI (inyección de dependencias)</a> <a href="overview.html" class="related-link"><span class="related-icon">🏢</span>Visión general de Jakarta EE</a> <a href="../databases/transactions.html" class="related-link"><span class="related-icon">🔄</span>Transacciones (ACID): bases de datos</a> <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">🍃</span>Spring Data JPA</a> <a href="../../../topics/modern-stack/microservices.html" class="related-link"><span class="related-icon">🧩</span>Microservicios con Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+

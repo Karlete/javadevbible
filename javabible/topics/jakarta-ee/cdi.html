@@ -6,6 +6,9 @@
     <title>Jakarta CDI: Contexts &amp; Dependency Injection - JavaDev Bible</title>
     <meta name="description" content="The Jakarta EE standard for DI — how it compares to Spring, why proxies exist, and what bean-discovery-mode controls">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/cdi.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/cdi.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/jakarta-ee/cdi.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/jakarta-ee/cdi.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Jakarta CDI: Contexts &amp; Dependency Injection">
@@ -76,6 +79,7 @@
             </nav>
             <h1>CDI — Contexts &amp; Dependency Injection</h1>
             <p class="topic-subtitle">The Jakarta EE standard for DI — how it compares to Spring, why proxies exist, and what bean-discovery-mode controls</p>
+            <p class="reviewed-stamp">Checked against CDI 4.1 (Jakarta EE 11) · Spring Framework 7.1 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#jakarta-ee" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -106,10 +110,12 @@
                     your code manually constructing dependencies with <code>new</code>, a
                     container creates, wires, and manages the lifecycle of your objects.</p>
 
-                <p>The key distinction: CDI is a <strong>specification</strong> (defined in
-                    <code>jakarta.inject.*</code> and <code>jakarta.enterprise.context.*</code>),
-                    implemented by containers like Weld (the reference implementation, used in
-                    WildFly) and OpenWebBeans (used in TomEE). Spring DI is a
+                <p>The key distinction: CDI is a <strong>specification</strong> (its API lives in
+                    <code>jakarta.enterprise.*</code>, and it reuses
+                    <code>@Inject</code> and <code>@Qualifier</code> from
+                    <code>jakarta.inject</code>), implemented by containers like Weld
+                    (used in WildFly, Payara and Open Liberty) and OpenWebBeans (used in
+                    TomEE). Spring DI is a
                     <strong>framework implementation</strong> — it predates CDI and inspired
                     parts of it, but follows its own model. When you use Quarkus, you're using
                     CDI directly (via ArC, Quarkus's CDI implementation). When you use Spring
@@ -129,19 +135,21 @@
 
                 <figure class="code-file is-after">
                     <figcaption><span class="code-label">After</span> <span class="code-path">order/OrderService.java</span></figcaption>
-                    <pre><code><span class="comment">// The container creates OrderService and passes in what it needs; a test
-// passes a fake PaymentService to the same constructor, no container needed</span>
+                    <pre><code><span class="comment">// The container creates OrderService and passes in what it needs; a test</span>
+<span class="comment">// passes a fake PaymentService to the same constructor, no container needed</span>
 <span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">OrderService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">PaymentService</span> payment;
-    <span class="keyword">private final</span> <span class="class-name">EmailService</span>   email;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">PaymentService</span> payment;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">EmailService</span>   email;
 
     <span class="annotation">@Inject</span>  <span class="comment">// constructor injection — preferred, same as Spring</span>
-    <span class="keyword">public</span> <span class="function">OrderService</span>(<span class="class-name">PaymentService</span> payment, <span class="class-name">EmailService</span> email) {
+    <span class="keyword">public</span> <span class="class-name">OrderService</span>(<span class="class-name">PaymentService</span> payment, <span class="class-name">EmailService</span> email) {
         <span class="keyword">this</span>.payment = payment;
         <span class="keyword">this</span>.email   = email;
     }
+
+    <span class="keyword">protected</span> <span class="class-name">OrderService</span>() { <span class="keyword">this</span>(<span class="keyword">null</span>, <span class="keyword">null</span>); }  <span class="comment">// only for the client proxy, see below</span>
 }</code></pre>
                 </figure>
 
@@ -161,18 +169,19 @@
                         </tr>
                         <tr>
                             <td>Scope model</td>
-                            <td>Contextual — beans are contextual instances tied to a lifecycle</td>
-                            <td>Bean definition — prototype, singleton, request, session</td>
+                            <td>Default is <code>@Dependent</code>: a new instance per injection point</td>
+                            <td>Default is singleton: one instance per container</td>
                         </tr>
                         <tr>
                             <td>Disambiguation</td>
                             <td><code>@Qualifier</code> (custom annotation)</td>
-                            <td><code>@Qualifier</code> (string-based) or <code>@Primary</code></td>
+                            <td><code>@Qualifier("name")</code>, a custom qualifier annotation, or <code>@Primary</code></td>
                         </tr>
                         <tr>
                             <td>Proxy model</td>
-                            <td>Client proxies always — even for <code>@ApplicationScoped</code></td>
-                            <td>CGLIB proxies only when AOP is involved</td>
+                            <td>A client proxy for every normal scope, even <code>@ApplicationScoped</code>; none
+                    for <code>@Dependent</code> or <code>@Singleton</code></td>
+                            <td>The bean itself, unless AOP or a request/session scope needs a proxy</td>
                         </tr>
                         <tr>
                             <td>Used by</td>
@@ -191,21 +200,25 @@
 
                 <pre><code><span class="comment">// ✅ Constructor injection — preferred in CDI and Spring alike</span>
 <span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">ReportService</span> {
-    <span class="keyword">private final</span> <span class="class-name">CustomerRepository</span> customers;
-    <span class="keyword">private final</span> <span class="class-name">PdfGenerator</span>   pdf;
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ReportService</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">CustomerRepository</span> customers;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">PdfGenerator</span>   pdf;
 
     <span class="annotation">@Inject</span>
-    <span class="keyword">public</span> <span class="function">ReportService</span>(<span class="class-name">CustomerRepository</span> customers, <span class="class-name">PdfGenerator</span> pdf) {
+    <span class="keyword">public</span> <span class="class-name">ReportService</span>(<span class="class-name">CustomerRepository</span> customers, <span class="class-name">PdfGenerator</span> pdf) {
         <span class="keyword">this</span>.customers = customers;
         <span class="keyword">this</span>.pdf   = pdf;
-        <span class="comment">// fields are final — can't accidentally be null or reassigned</span>
+        <span class="comment">// fields are final — can't be reassigned</span>
     }
+
+    <span class="comment">// Required by the spec for @ApplicationScoped and @RequestScoped beans: the</span>
+    <span class="comment">// client proxy is a subclass. Quarkus generates it when it is missing.</span>
+    <span class="keyword">protected</span> <span class="class-name">ReportService</span>() { <span class="keyword">this</span>(<span class="keyword">null</span>, <span class="keyword">null</span>); }
 }
 
 <span class="comment">// ⚠️  Field injection — tempting but problematic</span>
 <span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">ReportService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ReportService</span> {
     <span class="annotation">@Inject</span> <span class="keyword">private</span> <span class="class-name">CustomerRepository</span> customers;  <span class="comment">// can't be final</span>
     <span class="annotation">@Inject</span> <span class="keyword">private</span> <span class="class-name">PdfGenerator</span>   pdf;    <span class="comment">// invisible dependencies in unit tests</span>
     <span class="comment">// to unit test, you need a CDI container or reflection-based injection</span>
@@ -246,7 +259,7 @@
 
                 <pre><code><span class="annotation">@RequestScoped</span>      <span class="comment">// one instance per HTTP request — destroyed when the request ends</span>
 <span class="annotation">@SessionScoped</span>      <span class="comment">// one instance per HTTP session — must implement Serializable</span>
-<span class="annotation">@ApplicationScoped</span>  <span class="comment">// one instance for the app lifetime — effectively a singleton</span>
+<span class="annotation">@ApplicationScoped</span>  <span class="comment">// one shared instance for the app lifetime</span>
 <span class="annotation">@ConversationScoped</span> <span class="comment">// developer-controlled: spans multiple requests when explicitly kept alive</span>
 <span class="annotation">@Dependent</span>          <span class="comment">// default: one instance per injection point — no shared state</span></code></pre>
 
@@ -260,7 +273,7 @@
 
 <span class="comment">// @SessionScoped — customer state across multiple requests</span>
 <span class="annotation">@SessionScoped</span>
-<span class="keyword">public class</span> <span class="class-name">CustomerSession</span> <span class="keyword">implements</span> <span class="class-name">Serializable</span> {  <span class="comment">// Serializable required for clustering</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CustomerSession</span> <span class="keyword">implements</span> <span class="class-name">Serializable</span> {  <span class="comment">// required: the container may store or replicate it</span>
     <span class="keyword">private</span> <span class="class-name">Long</span> customerId;
     <span class="keyword">private</span> <span class="class-name">String</span> username;
     <span class="keyword">private</span> <span class="class-name">Set</span>&lt;<span class="class-name">String</span>&gt; roles = <span class="keyword">new</span> <span class="class-name">HashSet</span>&lt;&gt;();
@@ -279,17 +292,16 @@
 }</code></pre>
 
                 <div class="info-box important">
-                    <div class="info-box-title">Scope mismatch — the #1 CDI runtime bug</div>
-                    <p>Injecting a <strong>shorter-lived</strong> bean into a
-                        <strong>longer-lived</strong> one is a scope mismatch. The most common
-                        case: injecting <code>@RequestScoped</code> directly into
-                        <code>@ApplicationScoped</code>. The application-scoped bean is created
-                        once; the request-scoped bean changes per request. If CDI injected the
-                        real <code>@RequestScoped</code> instance, the application-scoped bean
-                        would hold a stale reference after the first request ends. CDI solves
-                        this with a client proxy — see the next section. The bug manifests when
-                        a class is <code>final</code> or has no no-arg constructor, making it
-                        impossible to proxy, and CDI throws a deployment exception at startup.</p>
+                    <div class="info-box-title">Mixing scopes: what is safe and what is not</div>
+                    <p>Injecting a <code>@RequestScoped</code> bean into an <code>@ApplicationScoped</code> one
+                    is safe: CDI injects a client proxy that finds the instance of the
+                    current request (see the next section). Two cases do cause bugs.
+                    Calling that proxy where no request is active, for example from a
+                    scheduled job, throws <code>ContextNotActiveException</code>. And a
+                    <strong><code>@Dependent</code></strong> bean, which has no proxy,
+                    lives as long as the bean that holds it: injected into an
+                    <code>@ApplicationScoped</code> service it becomes one instance
+                    shared by every thread, so any state it keeps is shared too.</p>
                 </div>
             </section>
 
@@ -298,34 +310,36 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Client Proxies — How CDI Handles Scope Differences</h2>
-                <p>CDI almost never injects the <em>real</em> bean instance into another bean.
-                    It injects a <strong>client proxy</strong> — a generated subclass that
+                <p>For beans with a normal scope (<code>@ApplicationScoped</code>,
+                    <code>@RequestScoped</code>, <code>@SessionScoped</code>,
+                    <code>@ConversationScoped</code>), CDI never injects the
+                    <em>real</em> instance into another bean. It injects a
+                    <strong>client proxy</strong> — a generated subclass that
                     intercepts every method call and forwards it to the correct real instance
-                    for the current context. This is what makes scope mismatches safe and what
-                    enables interceptors to work transparently.</p>
+                    for the current context. This is what makes it safe to mix scopes, and what allows two beans to depend on each other.</p>
 
                 <pre><code><span class="comment">/*
  *  @ApplicationScoped bean holds a reference to a @RequestScoped bean:
  *
- *  ┌─────────────────────────────────┐
- *  │ ConfigService (@ApplicationScoped) │
- *  │                                  │
- *  │  @Inject                         │
- *  │  RequestContext ctx;             │ ← this is NOT a real RequestContext
- *  │                                  │   it's a CLIENT PROXY
- *  └─────────────────────────────────┘
+ *  ┌────────────────────────────────────┐
+ *  │ AuditService (@ApplicationScoped)  │
+ *  │                                    │
+ *  │  @Inject                           │
+ *  │  RequestContext ctx;               │ ← this is NOT a real RequestContext
+ *  │                                    │   it's a CLIENT PROXY
+ *  └────────────────────────────────────┘
  *              │
  *              │  every method call is forwarded by the proxy
  *              ▼
  *  ┌──────────────────────────────────────────────────────┐
- *  │  Proxy looks up the correct RequestContext instance  │
- *  │  for the CURRENT thread / HTTP request               │
+ *  │  Proxy looks up the RequestContext instance          │
+ *  │  of the request being handled                        │
  *  │  and delegates the call there                        │
  *  └──────────────────────────────────────────────────────┘
  *
  *  Request 1 → proxy resolves to RequestContext instance A
  *  Request 2 → proxy resolves to RequestContext instance B
- *  The proxy reference in ConfigService never changes.
+ *  The proxy reference in AuditService never changes.
  */</span>
 
 <span class="annotation">@ApplicationScoped</span>
@@ -347,20 +361,20 @@
                     <ul>
                         <li>The class must <strong>not be <code>final</code></strong> — a
                             <code>final</code> class cannot be subclassed</li>
-                        <li>No method must be <strong><code>final</code></strong> — final
-                            methods cannot be overridden in the subclass</li>
+                        <li>No non-private method may be <strong><code>final</code></strong> — final methods
+                    cannot be overridden in the subclass</li>
                         <li>There must be a <strong>no-arg constructor</strong> (can be
                             package-private or protected) — the proxy needs to instantiate
                             without arguments</li>
                     </ul>
-                    <p>Violation is a deployment error at startup — a
-                        <code>jakarta.enterprise.inject.spi.DeploymentException</code> — not a
-                        <code>NullPointerException</code> at runtime. This is better than it
-                        sounds: it fails fast and loudly, before any request is served. The
-                        same three constraints apply to Spring's CGLIB proxies (used for
-                        <code>@Transactional</code>, <code>@Async</code>, etc.) — if you've
-                        ever hit "cannot subclass final class" from Spring AOP, this is the
-                        exact same mechanism.</p>
+                    <p>The same rule applies to any bean with an interceptor, whatever its scope. Violation is
+                    a deployment error at startup, before any request is served, not a
+                    <code>NullPointerException</code> at runtime. Spring's CGLIB proxies
+                    (used for <code>@Transactional</code>, <code>@Async</code>, etc.)
+                    are subclasses too, with two differences: they do not need a no-arg
+                    constructor, and a <code>final</code> method does not stop the
+                    startup — Spring just does not intercept it, so the annotation has
+                    no effect. A <code>final</code> class fails in both.</p>
                 </div>
             </section>
 
@@ -377,12 +391,12 @@
                 <pre><code><span class="comment">// Define qualifier annotations</span>
 <span class="annotation">@Qualifier</span>
 <span class="annotation">@Retention</span>(<span class="class-name">RetentionPolicy</span>.RUNTIME)
-<span class="annotation">@Target</span>({<span class="class-name">ElementType</span>.FIELD, <span class="class-name">ElementType</span>.TYPE, <span class="class-name">ElementType</span>.PARAMETER})
+<span class="annotation">@Target</span>({<span class="class-name">ElementType</span>.FIELD, <span class="class-name">ElementType</span>.TYPE, <span class="class-name">ElementType</span>.METHOD, <span class="class-name">ElementType</span>.PARAMETER})
 <span class="keyword">public</span> <span class="annotation">@interface</span> <span class="class-name">Smtp</span> {}
 
 <span class="annotation">@Qualifier</span>
 <span class="annotation">@Retention</span>(<span class="class-name">RetentionPolicy</span>.RUNTIME)
-<span class="annotation">@Target</span>({<span class="class-name">ElementType</span>.FIELD, <span class="class-name">ElementType</span>.TYPE, <span class="class-name">ElementType</span>.PARAMETER})
+<span class="annotation">@Target</span>({<span class="class-name">ElementType</span>.FIELD, <span class="class-name">ElementType</span>.TYPE, <span class="class-name">ElementType</span>.METHOD, <span class="class-name">ElementType</span>.PARAMETER})
 <span class="keyword">public</span> <span class="annotation">@interface</span> <span class="class-name">Mock</span> {}
 
 <span class="comment">// Two implementations</span>
@@ -400,18 +414,27 @@
 
 <span class="comment">// Inject the one you need</span>
 <span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">NotificationService</span> {
-    <span class="keyword">private final</span> <span class="class-name">EmailService</span> emailService;
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">NotificationService</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">EmailService</span> emailService;
 
     <span class="annotation">@Inject</span>
-    <span class="keyword">public</span> <span class="function">NotificationService</span>(<span class="annotation">@Smtp</span> <span class="class-name">EmailService</span> emailService) {
+    <span class="keyword">public</span> <span class="class-name">NotificationService</span>(<span class="annotation">@Smtp</span> <span class="class-name">EmailService</span> emailService) {
         <span class="keyword">this</span>.emailService = emailService;
     }
+
+    <span class="keyword">protected</span> <span class="class-name">NotificationService</span>() { <span class="keyword">this</span>(<span class="keyword">null</span>); }  <span class="comment">// for the client proxy</span>
 }</code></pre>
 
                 <div class="info-box tip">
                     <div class="info-box-title">CDI @Qualifier vs Spring @Qualifier — type-safe vs string-based</div>
-                    <p>CDI qualifiers are custom annotations — compile-time type-safe, refactoring-friendly. Spring's <code>@Qualifier("smtp")</code> takes a string — a typo silently fails at runtime. Spring also offers <code>@Primary</code> for "this is the default when nothing else is specified," which CDI achieves with the built-in <code>@Default</code> qualifier. Both models work; CDI's is strictly safer.</p>
+                    <p>CDI qualifiers are custom annotations — compile-time type-safe, refactoring-friendly. Spring's <code>@Qualifier("smtp")</code> takes a string, so a typo compiles and the
+                    application fails at startup with no matching bean. Spring accepts
+                    custom annotations too: an annotation marked with its
+                    <code>@Qualifier</code> gives the same type safety. For "this is the
+                    default when nothing else is specified", Spring has
+                    <code>@Primary</code>; in CDI, leave the default implementation
+                    without a qualifier (it gets the built-in <code>@Default</code>) and
+                    put qualifiers only on the others.</p>
                 </div>
             </section>
 
@@ -426,32 +449,36 @@
                     bean factory that CDI manages.</p>
 
                 <pre><code><span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">Infrastructure</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">Infrastructure</span> {
 
-    <span class="comment">// Produce a configured ObjectMapper as a CDI bean</span>
+    <span class="comment">// Produce a configured Jackson 3 JsonMapper as a CDI bean.</span>
+    <span class="comment">// jakarta.inject.Singleton: one instance and no client proxy, so it does not</span>
+    <span class="comment">// matter whether the library class can be subclassed.</span>
     <span class="annotation">@Produces</span>
-    <span class="annotation">@ApplicationScoped</span>
-    <span class="keyword">public</span> <span class="class-name">ObjectMapper</span> <span class="function">objectMapper</span>() {
-        <span class="keyword">return new</span> <span class="class-name">ObjectMapper</span>()
-            .registerModule(<span class="keyword">new</span> <span class="class-name">JavaTimeModule</span>())
-            .disable(<span class="class-name">SerializationFeature</span>.WRITE_DATES_AS_TIMESTAMPS);
+    <span class="annotation">@Singleton</span>
+    <span class="keyword">public</span> <span class="class-name">JsonMapper</span> jsonMapper() {
+        <span class="keyword">return</span> <span class="class-name">JsonMapper</span>.builder()
+            .enable(<span class="class-name">SerializationFeature</span>.INDENT_OUTPUT)
+            .build();
     }
 
-    <span class="comment">// Produce a config value from a property file</span>
+    <span class="comment">// Produce a config value from an environment variable</span>
     <span class="annotation">@Produces</span>
     <span class="annotation">@Named</span>(<span class="string">"apiBaseUrl"</span>)
-    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">apiBaseUrl</span>() {
+    <span class="keyword">public</span> <span class="class-name">String</span> apiBaseUrl() {
         <span class="keyword">return</span> <span class="class-name">System</span>.getenv().getOrDefault(<span class="string">"API_BASE_URL"</span>, <span class="string">"http://localhost:8080"</span>);
     }
 }
 
-<span class="comment">// Now ObjectMapper is injectable anywhere as a CDI bean</span>
+<span class="comment">// Now JsonMapper is injectable anywhere as a CDI bean</span>
 <span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">JsonConverter</span> {
-    <span class="keyword">private final</span> <span class="class-name">ObjectMapper</span> mapper;
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">JsonConverter</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JsonMapper</span> mapper;
 
     <span class="annotation">@Inject</span>
-    <span class="keyword">public</span> <span class="function">JsonConverter</span>(<span class="class-name">ObjectMapper</span> mapper) { <span class="keyword">this</span>.mapper = mapper; }
+    <span class="keyword">public</span> <span class="class-name">JsonConverter</span>(<span class="class-name">JsonMapper</span> mapper) { <span class="keyword">this</span>.mapper = mapper; }
+
+    <span class="keyword">protected</span> <span class="class-name">JsonConverter</span>() { <span class="keyword">this</span>(<span class="keyword">null</span>); }  <span class="comment">// for the client proxy</span>
 }</code></pre>
             </section>
 
@@ -478,14 +505,18 @@
     <span class="keyword">public void</span> <span class="function">register</span>(<span class="class-name">String</span> email) {
         <span class="class-name">Customer</span> customer = createCustomer(email);
         registrationEvent.fire(<span class="keyword">new</span> <span class="class-name">CustomerRegisteredEvent</span>(customer.getId(), email));
-        <span class="comment">// all @Observes methods run synchronously before this line returns</span>
+        <span class="comment">// @Observes methods run synchronously before this line returns, in this</span>
+        <span class="comment">// transaction; an exception thrown by one of them reaches this method</span>
     }
 }
 
 <span class="comment">// Observers — registered automatically, no explicit subscription needed</span>
 <span class="annotation">@ApplicationScoped</span>
 <span class="keyword">public class</span> <span class="class-name">WelcomeEmailSender</span> {
-    <span class="keyword">public void</span> <span class="function">onRegistration</span>(<span class="annotation">@Observes</span> <span class="class-name">CustomerRegisteredEvent</span> event) {
+    <span class="comment">// AFTER_SUCCESS: runs only once the transaction has committed, so no</span>
+    <span class="comment">// customer gets a welcome email for a registration that was rolled back</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> onRegistration(
+            <span class="annotation">@Observes</span>(during = <span class="class-name">TransactionPhase</span>.AFTER_SUCCESS) <span class="class-name">CustomerRegisteredEvent</span> event) {
         sendWelcomeEmail(event.email());
     }
 }
@@ -497,23 +528,29 @@
     }
 }
 
-<span class="comment">// Async event — fire and continue, observer runs in a separate thread</span>
-<span class="keyword">public void</span> <span class="function">registerAsync</span>(<span class="class-name">String</span> email) {
+<span class="comment">// Async event: fireAsync() notifies ONLY @ObservesAsync methods. The @Observes</span>
+<span class="comment">// methods above never see it, and fire() never reaches the one below.</span>
+<span class="keyword">public</span> <span class="keyword">void</span> registerAsync(<span class="class-name">String</span> email) {
     <span class="class-name">Customer</span> customer = createCustomer(email);
     registrationEvent.fireAsync(<span class="keyword">new</span> <span class="class-name">CustomerRegisteredEvent</span>(customer.getId(), email));
-    <span class="comment">// returns immediately — observers run concurrently</span>
+    <span class="comment">// returns immediately with a CompletionStage</span>
+}
+
+<span class="keyword">public</span> <span class="keyword">void</span> onRegistrationAsync(<span class="annotation">@ObservesAsync</span> <span class="class-name">CustomerRegisteredEvent</span> event) {
+    <span class="comment">// runs in another thread: no transaction or request context from the caller</span>
 }</code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">CDI events vs Spring ApplicationEvent</div>
                     <p>Spring's equivalent is <code>ApplicationEventPublisher</code> +
-                        <code>@EventListener</code>. The model is identical — publisher fires,
-                        observers react, no direct coupling. CDI's version is arguably cleaner:
-                        <code>Event&lt;T&gt;</code> is injected as a typed dependency, and the
-                        observer method signature is the only "contract." Spring's
-                        <code>@EventListener</code> requires the event class to extend
-                        <code>ApplicationEvent</code> or be a plain object (since Spring 4.2).
-                        Both work; CDI's doesn't require any base class at all.</p>
+                        <code>@EventListener</code>. The model is the same — publisher fires, observers react, no direct coupling — and in
+                    both the event can be any plain object, such as a record. CDI
+                    injects a typed <code>Event&lt;T&gt;</code> per event class, while
+                    Spring uses one publisher for all of them. <code>@Observes(during =
+                    AFTER_SUCCESS)</code> corresponds to Spring's
+                    <code>@TransactionalEventListener</code>. For async, Spring puts
+                    <code>@Async</code> on the listener; in CDI the publisher and the
+                    observer must both choose the async variant.</p>
                 </div>
             </section>
 
@@ -543,7 +580,7 @@
         } <span class="keyword">finally</span> {
             <span class="keyword">long</span> ms = (<span class="class-name">System</span>.nanoTime() - start) / <span class="number">1_000_000</span>;
             log.debug(<span class="string">"{}.{}() took {}ms"</span>,
-                ctx.getTarget().getClass().getSimpleName(),
+                ctx.getMethod().getDeclaringClass().getSimpleName(),
                 ctx.getMethod().getName(), ms);
         }
     }
@@ -558,12 +595,13 @@
 }</code></pre>
 
                 <div class="info-box tip">
-                    <div class="info-box-title">CDI interceptors vs Spring AOP — different mechanism, same outcome</div>
+                    <div class="info-box-title">CDI interceptors vs Spring AOP — same outcome, same trap</div>
                     <p>Spring <code>@Transactional</code>, <code>@Async</code>, and
-                        <code>@Cacheable</code> are all implemented via Spring AOP, which uses
-                        CGLIB proxies — mechanically identical to CDI's client proxy model.
-                        CDI interceptors are the Jakarta standard for the same pattern. The
-                        practical difference: Spring AOP integrates with Spring's own
+                        <code>@Cacheable</code> are all implemented via Spring AOP proxies. CDI interceptors are
+                    the Jakarta standard for the same pattern, and they share its main
+                    limitation: a method that calls another method of the same class
+                    through <code>this</code> is not intercepted. The practical
+                    difference: Spring AOP integrates with Spring's own
                         annotations; CDI interceptors are portable across any CDI container
                         (Quarkus, WildFly, TomEE) without Spring.</p>
                 </div>
@@ -600,8 +638,12 @@
                     <tr><th>Annotation</th><th>Source</th></tr>
                     <tr><td><code>@ApplicationScoped</code>, <code>@RequestScoped</code>, <code>@SessionScoped</code>, <code>@ConversationScoped</code></td><td><code>jakarta.enterprise.context</code></td></tr>
                     <tr><td><code>@Dependent</code></td><td><code>jakarta.enterprise.context</code></td></tr>
-                    <tr><td><code>@Singleton</code></td><td><code>jakarta.inject</code></td></tr>
-                    <tr><td><code>@Interceptor</code>, <code>@Decorator</code></td><td><code>jakarta.interceptor</code></td></tr>
+                    <tr><td><code>@Singleton</code></td><td><code>jakarta.inject</code> — <strong>not</strong>
+                    bean-defining in the spec: a class with only this annotation is
+                    ignored (Quarkus does accept it)</td></tr>
+                    <tr><td><code>@Interceptor</code>,
+                    <code>@Decorator</code></td><td><code>jakarta.interceptor</code>,
+                    <code>jakarta.decorator</code></td></tr>
                     <tr><td>Any custom <code>@NormalScope</code> or <code>@Stereotype</code></td><td>User-defined</td></tr>
                 </table>
 
@@ -614,8 +656,8 @@
                         CDI 4.x (Jakarta EE 11 ships CDI 4.1) both behave like
                         <code>bean-discovery-mode="annotated"</code>.
                         An explicit <code>beans.xml</code> is only required when you need
-                        <code>all</code> mode or <code>none</code>, or when you need to include
-                        portable extensions and interceptors via XML.</p>
+                        <code>all</code> mode or <code>none</code>, or when you enable alternatives, interceptors or decorators through XML instead of
+                    <code>@Priority</code>.</p>
                 </div>
             </section>
 
@@ -685,35 +727,35 @@
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
                         <summary>What is a CDI client proxy and what three constraints does it impose on proxied classes?</summary>
-                        <p>When a longer-lived bean injects a shorter-lived one, CDI injects a
-                    generated subclass (client proxy) that forwards every method call to the
+                        <p>For any bean with a normal scope, CDI injects a generated subclass (client proxy) that forwards every method call to the
                     correct real instance for the current context — e.g. the right
-                    <code>@RequestScoped</code> instance for the current HTTP thread. Because
-                    the proxy is a subclass, the target class must not be <code>final</code>,
-                    none of its methods must be <code>final</code>, and it must have a no-arg
-                    constructor. Violating any of these produces a deployment exception at
-                    startup — the same constraints Spring's CGLIB proxies impose for
-                    <code>@Transactional</code> and <code>@Async</code>.</p>
+                    <code>@RequestScoped</code> instance for the current HTTP request. Because the proxy is a subclass, the target class must not be
+                    <code>final</code>, none of its non-private methods may be
+                    <code>final</code>, and it must have a non-private no-arg
+                    constructor. Violating any of these produces a deployment error at
+                    startup. Spring's CGLIB proxies are more lenient: they need no such
+                    constructor, and a <code>final</code> method is silently left
+                    without <code>@Transactional</code> or <code>@Async</code>
+                    behaviour.</p>
                     </details>
 
                     <details class="qa">
                         <summary>How do CDI qualifiers differ from Spring's @Qualifier, and why does the difference matter?</summary>
-                        <p>CDI qualifiers are custom annotations — compile-time type-safe, IDE-
-                    refactorable, and can carry members (attributes) for fine-grained
+                        <p>CDI qualifiers are custom annotations — compile-time type-safe, easy to rename from the IDE, and can carry members (attributes) for fine-grained
                     disambiguation. Spring's <code>@Qualifier("smtpEmail")</code> takes a
-                    string — a typo produces an <code>UnsatisfiedDependencyException</code> at
-                    startup (or worse, silently picks the wrong bean if names overlap). CDI's
-                    model eliminates the string entirely: if you rename the qualifier
-                    annotation, the compiler catches every usage site.</p>
+                    string — a typo compiles and produces an <code>UnsatisfiedDependencyException</code> at
+                    startup. CDI's model eliminates the string: if you rename the
+                    qualifier annotation, the compiler catches every usage site. The
+                    difference is one of defaults, not of capability, because Spring
+                    also supports custom qualifier annotations.</p>
                     </details>
 
                     <details class="qa">
                         <summary>What is bean-discovery-mode="annotated" and why is it preferred over "all"?</summary>
                         <p>In <code>annotated</code> mode, only classes carrying a bean-defining
                     annotation (<code>@ApplicationScoped</code>, <code>@RequestScoped</code>,
-                    etc.) are eligible as CDI beans. In <code>all</code> mode, every class in
-                    the archive is a potential bean — including third-party library classes,
-                    utility classes, and value objects — which causes slower startup, unexpected
+                    etc.) are eligible as CDI beans. In <code>all</code> mode, every class in that archive (each JAR has its own <code>beans.xml</code>) is a potential
+                    bean — including utility classes and value objects — which causes slower startup, unexpected
                     bean resolution conflicts, and proxying attempts on classes that can't be
                     proxied. <code>annotated</code> is the explicit, predictable default and
                     is what CDI 4.x uses when <code>beans.xml</code> is missing or empty.</p>
