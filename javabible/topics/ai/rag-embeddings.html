@@ -7,6 +7,9 @@
     <title>RAG &amp; Embeddings in Java: Vector Search Guide - JavaDev Bible</title>
     <meta name="description" content="Retrieval-Augmented Generation in Java — embeddings, vector stores, pgvector, and the QuestionAnswerAdvisor with Spring AI">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/ai/rag-embeddings.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/ai/rag-embeddings.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/ai/rag-embeddings.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/ai/rag-embeddings.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="RAG &amp; Embeddings in Java: Vector Search Guide">
@@ -78,6 +81,7 @@
             </nav>
             <h1>RAG &amp; Embeddings</h1>
             <p class="topic-subtitle">Give the model access to your data without fine-tuning — embeddings, vector stores, and Retrieval-Augmented Generation with Spring AI</p>
+            <p class="reviewed-stamp">Checked against Spring AI 2.1 · pgvector 0.8 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#ai" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -158,13 +162,12 @@
                 <div class="info-box note">
                     <div class="info-box-title">RAG vs fine-tuning — which one?</div>
                     <p><strong>Fine-tuning</strong> re-trains the model on your data. It is
-                        expensive ($thousands for a large model), requires ML expertise, and the
-                        result is a static snapshot that goes stale when your data changes.</p>
+                        slow and costly to repeat, needs a carefully prepared dataset, and the result is a
+                    static snapshot that goes stale when your data changes.</p>
                     <p><strong>RAG</strong> retrieves fresh data at query time from a vector
-                        store you control. It is cheap, keeps knowledge current, and requires no
-                        ML expertise. For the vast majority of enterprise use cases — product
-                        catalogues, documentation, order history, policy documents — RAG is
-                        the right choice. Fine-tuning is for teaching the model a new
+                        store you control. It is cheaper, keeps knowledge current, and lets you show where an answer came from. For
+                    the vast majority of enterprise use cases — product catalogues,
+                    documentation, manuals, policy documents — RAG is the right choice. Fine-tuning is for teaching the model a new
                         communication style or domain-specific reasoning pattern, not for
                         injecting factual data.</p>
                 </div>
@@ -176,8 +179,7 @@
             <section class="content-section">
                 <h2>Embeddings — Text as Vectors</h2>
 
-                <p>An <strong>embedding</strong> is a dense numerical vector (typically 768–3072
-                    numbers) that represents the semantic meaning of a piece of text. Two texts
+                <p>An <strong>embedding</strong> is a dense numerical vector (typically 768 to 3072 numbers) that represents the semantic meaning of a piece of text. Two texts
                     that mean the same thing in different words have vectors that are close
                     together in this high-dimensional space. Two texts with unrelated meanings
                     are far apart.</p>
@@ -186,39 +188,39 @@
                     question and retrieve the stored texts whose embeddings are closest to it —
                     not by keyword match, but by meaning.</p>
 
-                <pre><code><span class="comment">// EmbeddingModel is auto-configured from your Spring AI starter.
-// You rarely call it directly — VectorStore uses it internally.</span>
+                <pre><code><span class="comment">// EmbeddingModel is auto-configured from your Spring AI starter.</span>
+<span class="comment">// You rarely call it directly — VectorStore uses it internally.</span>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">ProductSheet</span>(<span class="class-name">String</span> sku, <span class="class-name">String</span> name, <span class="class-name">String</span> category, <span class="class-name">String</span> description) {}
+
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">ProductIngestionService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ProductIngestionService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">VectorStore</span> vectorStore;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">VectorStore</span> vectorStore;
 
-    <span class="keyword">public</span> <span class="function">ProductIngestionService</span>(<span class="class-name">VectorStore</span> vectorStore) {
+    <span class="keyword">public</span> <span class="class-name">ProductIngestionService</span>(<span class="class-name">VectorStore</span> vectorStore) {
         <span class="keyword">this</span>.vectorStore = vectorStore;
     }
 
-    <span class="comment">// Call this once at startup, or whenever products change.
-    // VectorStore embeds each document automatically using the configured EmbeddingModel.</span>
-    <span class="keyword">public void</span> <span class="function">ingestProducts</span>(<span class="class-name">List</span>&lt;<span class="class-name">Product</span>&gt; products) {
+    <span class="comment">// Call this when products change, not on every startup: each run pays</span>
+    <span class="comment">// for the embeddings again</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> ingestProducts(<span class="class-name">List</span>&lt;<span class="class-name">ProductSheet</span>&gt; products) {
         <span class="class-name">List</span>&lt;<span class="class-name">Document</span>&gt; documents = products.stream()
-            .map(p -> {
-                <span class="comment">// The text you embed determines what queries will match.
-                // Include all fields a customer might search for.</span>
-                <span class="class-name">String</span> content = <span class="class-name">String</span>.format(
-                    <span class="string">"Product: %s. Category: %s. Description: %s. Price: %s."</span>,
-                    p.name(), p.category(), p.description(), p.price());
-
-                <span class="keyword">return new</span> <span class="class-name">Document</span>(content, <span class="class-name">Map</span>.of(
-                    <span class="string">"productId"</span>,  p.id(),
-                    <span class="string">"category"</span>,   p.category(),
-                    <span class="string">"price"</span>,      p.price().toString()
-                ));
-            })
+            .map(p -&gt; <span class="class-name">Document</span>.builder()
+                <span class="comment">// Same product, same ID: adding it again replaces the old version</span>
+                .id(UUID.nameUUIDFromBytes(p.sku().getBytes(<span class="class-name">StandardCharsets</span>.UTF_8)).toString())
+                <span class="comment">// The text you embed determines what queries will match.</span>
+                <span class="comment">// Include all fields a customer might search for.</span>
+                .text(<span class="string">"Product: %s. Category: %s. Description: %s"</span>
+                    .formatted(p.name(), p.category(), p.description()))
+                .metadata(<span class="class-name">Map</span>.of(<span class="string">"sku"</span>, p.sku(), <span class="string">"category"</span>, p.category()))
+                .build())
             .toList();
 
         vectorStore.add(documents);
-        <span class="comment">// Each Document is sent to the EmbeddingModel, which returns a vector.
-        // The vector + original text + metadata are stored in the vector store.</span>
+        <span class="comment">// Each Document is sent to the EmbeddingModel, which returns a vector.</span>
+        <span class="comment">// The vector + original text + metadata are stored in the vector store.</span>
+        <span class="comment">// Price and stock are left out on purpose: they change too often. Read them</span>
+        <span class="comment">// from the database with the sku when you show the answer.</span>
     }
 }</code></pre>
 
@@ -227,9 +229,7 @@
                     <p>Embedding quality determines retrieval quality. If you embed only the
                         product name, a query for "waterproof shoes for rain" will not find
                         "Trail Runner Pro" unless its name mentions waterproofing. Include every
-                        field a user might search for — name, category, description, tags. Think
-                        of it as choosing what goes into a search index: garbage in, garbage
-                        out.</p>
+                        field a user might search for — name, category, description, tags. The same rule applies as with any search index: incomplete text gives incomplete results.</p>
                 </div>
             </section>
 
@@ -251,9 +251,8 @@
                     </tr>
                     <tr>
                         <td><code>SimpleVectorStore</code></td>
-                        <td>Development and tests. In-memory, no persistence. Disappears on
-                            restart</td>
-                        <td>Built-in (no extra dependency)</td>
+                        <td>Development and tests. In memory: lost on restart unless you call <code>save()</code> to write it to a file</td>
+                        <td><code>spring-ai-vector-store</code>; you declare the bean yourself</td>
                     </tr>
                     <tr>
                         <td><code>PgVectorStore</code></td>
@@ -274,35 +273,43 @@
                 </table>
 
                 <h3>PgVector — production setup</h3>
-                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
-&lt;<span class="keyword">dependency</span>&gt;
+                <pre><code>&lt;<span class="keyword">dependency</span>&gt;
     &lt;<span class="keyword">groupId</span>&gt;org.springframework.ai&lt;/<span class="keyword">groupId</span>&gt;
     &lt;<span class="keyword">artifactId</span>&gt;spring-ai-starter-vector-store-pgvector&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+<span class="comment">&lt;!-- QuestionAnswerAdvisor lives here (spring-ai-advisors-vector-store before 2.0) --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.ai&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-ai-vector-store-advisor&lt;/<span class="keyword">artifactId</span>&gt;
 &lt;/<span class="keyword">dependency</span>&gt;</code></pre>
 
                 <pre><code><span class="comment"># application.properties</span>
 spring.ai.vectorstore.pgvector.index-type=HNSW
 spring.ai.vectorstore.pgvector.distance-type=COSINE_DISTANCE
-spring.ai.vectorstore.pgvector.dimensions=1536        <span class="comment"># must match the embedding model's output size</span>
-spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># creates the vector_store table on startup</span></code></pre>
+<span class="comment"># Must match the embedding model's output size. An HNSW index on the vector type</span>
+<span class="comment"># accepts up to 2,000 dimensions: with a larger model, ask it for a shorter vector</span>
+spring.ai.vectorstore.pgvector.dimensions=1536
+<span class="comment"># Creates the extension, the table and the index on startup. Convenient in</span>
+<span class="comment"># development; in production create them with a Flyway migration</span>
+spring.ai.vectorstore.pgvector.initialize-schema=true</code></pre>
 
                 <pre><code><span class="comment">// VectorStore is auto-configured — inject it directly.</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">ProductSearchService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ProductSearchService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">VectorStore</span> vectorStore;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">VectorStore</span> vectorStore;
 
-    <span class="keyword">public</span> <span class="function">ProductSearchService</span>(<span class="class-name">VectorStore</span> vectorStore) {
+    <span class="keyword">public</span> <span class="class-name">ProductSearchService</span>(<span class="class-name">VectorStore</span> vectorStore) {
         <span class="keyword">this</span>.vectorStore = vectorStore;
     }
 
-    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Document</span>&gt; <span class="function">findSimilarProducts</span>(<span class="class-name">String</span> query) {
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Document</span>&gt; findSimilarProducts(<span class="class-name">String</span> query) {
         <span class="keyword">return</span> vectorStore.similaritySearch(
             <span class="class-name">SearchRequest</span>.builder()
                 .query(query)
                 .topK(<span class="number">5</span>)
-                .similarityThreshold(<span class="number">0.6</span>)  <span class="comment">// 0–1; below this, the result is noise</span>
-                .filterExpression(<span class="string">"category == 'footwear'"</span>)  <span class="comment">// metadata filter</span>
+                .similarityThreshold(<span class="number">0</span>.<span class="number">6</span>)   <span class="comment">// 0–1; the right value depends on the embedding model</span>
+                .filterExpression(<span class="string">"category == 'footwear'"</span>)   <span class="comment">// metadata filter</span>
                 .build()
         );
     }
@@ -376,27 +383,35 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
 }</code></pre>
 
                 <h3>Chunking — when documents are long</h3>
-                <pre><code><span class="comment">// A product description of 50 words fits in one document.
-// An order history PDF of 20 pages does not — it needs chunking.
-// Spring AI provides TokenTextSplitter for this.</span>
+                <pre><code><span class="comment">// A product description of 50 words fits in one document.</span>
+<span class="comment">// A returns policy of 20 pages does not — it needs chunking.</span>
+<span class="comment">// Spring AI provides TokenTextSplitter for this.</span>
 
 <span class="annotation">@Component</span>
-<span class="keyword">public class</span> <span class="class-name">DocumentIngestionService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">DocumentIngestionService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">VectorStore</span> vectorStore;
-    <span class="keyword">private final</span> <span class="class-name">TokenTextSplitter</span> splitter = <span class="keyword">new</span> <span class="class-name">TokenTextSplitter</span>();
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">VectorStore</span> vectorStore;
 
-    <span class="keyword">public</span> <span class="function">DocumentIngestionService</span>(<span class="class-name">VectorStore</span> vectorStore) {
+    <span class="comment">// The defaults are 800 tokens and no overlap. The overlap repeats the end of one</span>
+    <span class="comment">// chunk at the start of the next, so an idea cut at the boundary is not lost</span>
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">TokenTextSplitter</span> splitter = <span class="class-name">TokenTextSplitter</span>.builder()
+        .withChunkSize(<span class="number">500</span>)
+        .withChunkOverlap(<span class="number">50</span>)
+        .build();
+
+    <span class="keyword">public</span> <span class="class-name">DocumentIngestionService</span>(<span class="class-name">VectorStore</span> vectorStore) {
         <span class="keyword">this</span>.vectorStore = vectorStore;
     }
 
-    <span class="keyword">public void</span> <span class="function">ingestPolicyDocument</span>(<span class="class-name">String</span> documentText, <span class="class-name">String</span> documentId) {
+    <span class="keyword">public</span> <span class="keyword">void</span> ingestPolicyDocument(<span class="class-name">String</span> documentText, <span class="class-name">String</span> documentId) {
+        <span class="comment">// The number of chunks can change between versions: remove the old ones first.</span>
+        <span class="comment">// documentId is your own identifier, never text typed by a user</span>
+        vectorStore.delete(<span class="string">"source == '"</span> + documentId + <span class="string">"'"</span>);
+
         <span class="class-name">Document</span> doc = <span class="keyword">new</span> <span class="class-name">Document</span>(documentText,
             <span class="class-name">Map</span>.of(<span class="string">"source"</span>, documentId, <span class="string">"type"</span>, <span class="string">"policy"</span>));
 
-        <span class="class-name">List</span>&lt;<span class="class-name">Document</span>&gt; chunks = splitter.apply(<span class="class-name">List</span>.of(doc));
-        <span class="comment">// Each chunk is ~512 tokens with ~100-token overlap between chunks.
-        // Overlap ensures context around a concept is not split across boundaries.</span>
+        <span class="class-name">List</span>&lt;<span class="class-name">Document</span>&gt; chunks = splitter.apply(<span class="class-name">List</span>.of(doc));   <span class="comment">// each chunk keeps the metadata</span>
         vectorStore.add(chunks);
     }
 }</code></pre>
@@ -425,9 +440,9 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                         <td><strong>Similarity threshold too low</strong></td>
                         <td>Retrieval returns many irrelevant documents; model hallucinates from
                             noise</td>
-                        <td>Raise <code>similarityThreshold</code>. Start at 0.6, measure
-                            retrieval quality, adjust. Below 0.5, results are typically
-                            noise</td>
+                        <td>Raise <code>similarityThreshold</code>. There is no universal value: each embedding
+                    model spreads its scores differently. Look at the scores of good and
+                    bad matches in your own data and cut between them</td>
                     </tr>
                     <tr>
                         <td><strong>Chunk size too large</strong></td>
@@ -447,8 +462,7 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                         <td><strong>Ingestion not triggered on data change</strong></td>
                         <td>The model answers with stale product information</td>
                         <td>Trigger re-ingestion from an application event or a Kafka consumer
-                            when products are updated. Track ingested documents by ID and
-                            delete/re-add on change</td>
+                            when products are updated. Give each document a stable ID, so adding it again replaces it</td>
                     </tr>
                 </table>
             </section>
@@ -468,15 +482,18 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                     they are — including completely unrelated content that poisons the prompt.</p>
 
                 <p>✅ <strong>Do</strong> store metadata on every document (source ID, category,
-                    timestamp) and filter on it. Metadata filters are evaluated before vector
-                    similarity — they are free, and they dramatically improve retrieval
-                    precision.</p>
+                    timestamp) and filter on it: it improves precision a lot. Check how your store applies
+                    the filter. With an HNSW index, pgvector filters <em>after</em>
+                    scanning the index, so a selective filter can return fewer results
+                    than <code>topK</code>, or none; since pgvector 0.8,
+                    <code>hnsw.iterative_scan</code> keeps scanning until there are
+                    enough.</p>
 
                 <p>✅ <strong>Do</strong> instruct the model explicitly to answer only from the
                     provided context and to say so when the context does not contain the answer.
-                    Without this instruction, the model will blend retrieved context with its
-                    training knowledge — producing confident answers that mix real data with
-                    hallucinated data.</p>
+                    Without this instruction, the model blends retrieved context with its training knowledge, and confident answers mix real data with invented data. The instruction reduces the problem; it doesn't remove it.</p>
+
+                <p>✅ <strong>Do</strong> treat retrieved documents as untrusted and filter them by permission. A document can contain instructions aimed at the model, and the vector store doesn't know who is asking: if some documents are private, the filter must include the customer or the role, and your code has to set it, never the prompt.</p>
 
                 <p>✅ <strong>Do</strong> measure retrieval quality separately from generation
                     quality. Log which documents were retrieved for each query. If retrieval is
@@ -484,9 +501,9 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                     first.</p>
 
                 <p>❌ <strong>Don't</strong> embed entire documents without chunking when documents
-                    exceed ~500 tokens. A single embedding for a long document averages out
-                    the meaning of the whole — it retrieves the document when any part is
-                    relevant, not when the most relevant part is closest to the query.</p>
+                    exceed ~500 tokens. A single embedding for a long document averages out the meaning of the whole, so a question about one specific paragraph may
+                    not find it. Many embedding models also have an input limit and cut
+                    or reject longer text.</p>
 
                 <p>❌ <strong>Don't</strong> skip re-ingestion when source data changes. Stale
                     embeddings produce stale answers. Build ingestion into your data pipeline,
@@ -494,8 +511,7 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
 
                 <p>❌ <strong>Don't</strong> use RAG as a substitute for a proper search index.
                     RAG retrieves by semantic similarity. Exact-match requirements (order ID
-                    lookup, SKU search) are better served by a structured query. RAG and
-                    traditional search are complementary, not alternatives.</p>
+                    lookup, SKU search) are better served by a structured query. The two are complementary, and many systems combine keyword and vector results (hybrid search).</p>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -511,8 +527,7 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                         <summary>What is RAG and why is it used instead of just putting all your data in the prompt?</summary>
                         <p>RAG (Retrieval-Augmented Generation) retrieves only the relevant chunks
                     of data at query time and injects them into the prompt, rather than
-                    including everything. Context windows have token limits — you cannot fit
-                    a large product catalogue into a single prompt. RAG also reduces cost
+                    including everything. Context windows have token limits, and a large product catalogue exceeds them. RAG also reduces cost
                     (you pay per token), improves answer quality (focused context beats
                     noisy context), and keeps knowledge current because you control the
                     vector store.</p>
@@ -543,13 +558,12 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                     <details class="qa">
                         <summary>What is the difference between RAG and fine-tuning, and when is each appropriate?</summary>
                         <p>Fine-tuning modifies the model's weights by training on your data. It is
-                    expensive, requires ML expertise, and produces a static snapshot that goes
-                    stale when data changes. RAG retrieves fresh data at inference time from
-                    a vector store you control. It is cheap, keeps knowledge current, and
-                    requires no ML expertise. Fine-tuning is appropriate for teaching the
+                    costly to repeat, needs a carefully prepared dataset, and produces a static snapshot
+                    that goes stale when data changes. RAG retrieves fresh data at inference time from
+                    a vector store you control. It is cheaper and keeps knowledge current. Fine-tuning is appropriate for teaching the
                     model a communication style, a domain-specific reasoning pattern, or
                     a new task format. RAG is appropriate for factual knowledge — product
-                    catalogues, policy documents, order history. For most enterprise
+                    catalogues, policy documents, manuals. For most enterprise
                     applications, RAG is the right tool.</p>
                     </details>
 
@@ -572,9 +586,8 @@ spring.ai.vectorstore.pgvector.initialize-schema=true <span class="comment"># cr
                     pattern: an application event (or a Kafka consumer) triggers re-ingestion
                     whenever a product, document, or policy is updated. Documents should be
                     stored with a source ID in their metadata so you can delete the old
-                    embedding and add the new one atomically. For high-frequency updates, a
-                    scheduled full re-ingestion may be simpler than tracking individual
-                    changes — the vector store is rebuilt nightly, and stale data is bounded
+                    embedding and add the new one; with pgvector both can go in one database transaction. For high-frequency updates, a
+                    scheduled re-ingestion may be simpler than tracking individual changes — the vector store is rebuilt nightly, and stale data is bounded
                     to hours rather than days.</p>
                     </details>
                 </div>

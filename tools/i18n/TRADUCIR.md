@@ -169,6 +169,16 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | output escaping | escapar la salida, escapado |
 | technical debt | deuda técnica |
 | (exception) translation / cause chain | traducción (de excepciones) / cadena de causas |
+| system prompt / user prompt | prompt de sistema / prompt de usuario |
+| structured output | salida estructurada |
+| prompt injection | inyección de prompts |
+| vector store / similarity threshold | almacén vectorial / umbral de similitud |
+| chunk, chunking | fragmento, dividir en fragmentos (chunking) |
+| ingestion / re-ingestion | ingesta / reingesta |
+| tool (MCP, LLM) | herramienta |
+| golden set / pass rate | conjunto de referencia / tasa de aciertos |
+| PII | datos personales |
+| RAG, embedding, token, tool calling, fine-tuning, streaming, eval, prompt, starter | igual (en inglés) |
 | profiler, benchmark, path traversal, security hotspot, credential stuffing, fail-fast, stub | igual (en inglés) |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.

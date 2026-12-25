@@ -7,6 +7,9 @@
     <title>Calling LLMs from Java with Spring AI - JavaDev Bible</title>
     <meta name="description" content="How to call large language models from Java — ChatClient, structured output to records, streaming, and provider abstraction with Spring AI">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/ai/llm-integration.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/ai/llm-integration.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/ai/llm-integration.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/ai/llm-integration.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Calling LLMs from Java with Spring AI">
@@ -78,6 +81,7 @@
             </nav>
             <h1>Integrating LLMs from Java</h1>
             <p class="topic-subtitle">ChatClient, structured output, streaming, and why the abstraction layer matters more than the model</p>
+            <p class="reviewed-stamp">Checked against Spring AI 2.1 · Spring Boot 4.2 · Java 25 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#ai" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -129,27 +133,26 @@
  */</span>
 <span class="class-name">HttpClient</span> http = <span class="class-name">HttpClient</span>.newHttpClient();
 
-<span class="class-name">String</span> requestBody = <span class="string">"""
+<span class="class-name">String</span> requestBody = <span class="string">""</span><span class="string">"
     {
-      "model": "&lt;dated-model-snapshot&gt;",
-      "messages": [
-        {"role": "system", "content": "You are a product recommender for an e-commerce store."},
-        {"role": "user",   "content": "Suggest 3 products related to order #4821"}
-      ],
-      "temperature": 0.3
+      "</span>model<span class="string">": "</span>&lt;dated-model-snapshot&gt;<span class="string">",
+      "</span>messages<span class="string">": [
+        {"</span>role<span class="string">": "</span>system<span class="string">", "</span>content<span class="string">": "</span><span class="class-name">You</span> are a product recommender <span class="keyword">for</span> an online shop.<span class="string">"},
+        {"</span>role<span class="string">": "</span>user<span class="string">",   "</span>content<span class="string">": "</span><span class="class-name">Suggest</span> <span class="number">3</span> products <span class="keyword">for</span> a customer who bought: running shoes<span class="string">"}
+      ]
     }
-    """</span>;
+    "</span><span class="string">""</span>;
 
 <span class="class-name">HttpRequest</span> request = <span class="class-name">HttpRequest</span>.newBuilder()
-    .uri(<span class="class-name">URI</span>.create(<span class="string">"https://api.openai.com/v1/chat/completions"</span>))
+    .uri(URI.create(<span class="string">"https://api.openai.com/v1/chat/completions"</span>))
     .header(<span class="string">"Authorization"</span>, <span class="string">"Bearer "</span> + apiKey)
     .header(<span class="string">"Content-Type"</span>, <span class="string">"application/json"</span>)
     .POST(<span class="class-name">HttpRequest</span>.<span class="class-name">BodyPublishers</span>.ofString(requestBody))
     .build();
 
 <span class="class-name">HttpResponse</span>&lt;<span class="class-name">String</span>&gt; response = http.send(request, <span class="class-name">HttpResponse</span>.<span class="class-name">BodyHandlers</span>.ofString());
-<span class="comment">// Now parse the JSON, extract choices[0].message.content, handle errors,
-// handle rate limits, handle token overflow... all manually.</span></code></pre>
+<span class="comment">// Now parse the JSON, extract choices[0].message.content, handle errors,</span>
+<span class="comment">// handle rate limits, handle token overflow... all manually.</span></code></pre>
                 </figure>
 
                 <figure class="code-file is-after">
@@ -157,22 +160,25 @@
                     <pre><code><span class="comment">/*
  * Spring AI ChatClient.
  * Provider-agnostic, typed, streamable. Switching from OpenAI to Anthropic is
- * a dependency swap + one property change — zero code changes.
+ * a dependency swap and a few properties; this class doesn't change.
  */</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">ProductRecommendationService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ProductRecommendationService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">ChatClient</span> chatClient;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ChatClient</span> chatClient;
 
-    <span class="keyword">public</span> <span class="function">ProductRecommendationService</span>(<span class="class-name">ChatClient</span>.<span class="class-name">Builder</span> builder) {
+    <span class="keyword">public</span> <span class="class-name">ProductRecommendationService</span>(<span class="class-name">ChatClient</span>.<span class="class-name">Builder</span> builder) {
         <span class="keyword">this</span>.chatClient = builder
-            .defaultSystem(<span class="string">"You are a product recommender for an e-commerce store."</span>)
+            .defaultSystem(<span class="string">"You are a product recommender for an online shop."</span>)
             .build();
     }
 
-    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">recommend</span>(<span class="class-name">Order</span> order) {
+    <span class="comment">// The model knows nothing about your database: an order number means nothing</span>
+    <span class="comment">// to it. Send the data it needs to answer</span>
+    <span class="keyword">public</span> <span class="class-name">String</span> recommend(<span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; purchasedProducts) {
         <span class="keyword">return</span> chatClient.prompt()
-            .user(<span class="string">"Suggest 3 products related to order #"</span> + order.id())
+            .user(<span class="string">"Suggest 3 products for a customer who bought: "</span>
+                + <span class="class-name">String</span>.join(<span class="string">", "</span>, purchasedProducts))
             .call()
             .content();                <span class="comment">// returns the model's text response as a String</span>
     }
@@ -181,7 +187,7 @@
 
                 <div class="info-box note">
                     <div class="info-box-title">Spring AI vs LangChain4j — which one?</div>
-                    <p><strong>Spring AI</strong> (2.0 GA, June 2026) is the official Spring
+                    <p><strong>Spring AI</strong> (2.0 GA in June 2026, 2.1 since Spring Boot 4.2) is the official Spring
                         project. It follows Spring conventions — auto-configuration, starters,
                         property-driven setup — and is designed for Spring Boot 4.x. If your
                         application is already Spring Boot, this is the natural choice.</p>
@@ -208,7 +214,7 @@
         &lt;<span class="keyword">dependency</span>&gt;
             &lt;<span class="keyword">groupId</span>&gt;org.springframework.ai&lt;/<span class="keyword">groupId</span>&gt;
             &lt;<span class="keyword">artifactId</span>&gt;spring-ai-bom&lt;/<span class="keyword">artifactId</span>&gt;
-            &lt;<span class="keyword">version</span>&gt;2.1.0&lt;/<span class="keyword">version</span>&gt;
+            &lt;<span class="keyword">version</span>&gt;2.1.1&lt;/<span class="keyword">version</span>&gt;
             &lt;<span class="keyword">type</span>&gt;pom&lt;/<span class="keyword">type</span>&gt;
             &lt;<span class="keyword">scope</span>&gt;import&lt;/<span class="keyword">scope</span>&gt;
         &lt;/<span class="keyword">dependency</span>&gt;
@@ -224,9 +230,15 @@
 &lt;/<span class="keyword">dependencies</span>&gt;</code></pre>
 
                 <pre><code><span class="comment"># application.properties</span>
-spring.ai.openai.api-key=${OPENAI_API_KEY}           <span class="comment"># NEVER hardcode — use env var or secret manager</span>
-spring.ai.openai.chat.options.model=${OPENAI_CHAT_MODEL}   <span class="comment"># a dated snapshot from the provider's model list — see "Pin the model" below</span>
-spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lower = more deterministic</span></code></pre>
+<span class="comment"># NEVER hardcode the key: use an environment variable or a secret manager</span>
+spring.ai.openai.api-key=${OPENAI_API_KEY}
+<span class="comment"># A dated snapshot from the provider's model list, see "Key Model Parameters" below</span>
+spring.ai.openai.chat.model=${OPENAI_CHAT_MODEL}
+<span class="comment"># Reasoning models need this one; older models use max-tokens</span>
+spring.ai.openai.chat.max-completion-tokens=1000
+<span class="comment"># Whole request, 60 s by default</span>
+spring.ai.openai.timeout=30s
+<span class="comment"># Before Spring AI 2.0 these were spring.ai.openai.chat.options.*</span></code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">API keys must never appear in source code</div>
@@ -243,8 +255,9 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                         <code>spring-ai-starter-model-anthropic</code> (or
                         <code>-ollama</code> for local models) and change the property prefix
                         from <code>spring.ai.openai</code> to <code>spring.ai.anthropic</code>.
-                        Your <code>ChatClient</code> code stays identical — the abstraction
-                        layer is the entire point.</p>
+                        Your <code>ChatClient</code> code stays the same. What doesn't carry over is the
+                    behaviour: each model needs its own prompt adjustments and supports
+                    different parameters, so test again before you switch.</p>
                 </div>
             </section>
 
@@ -259,46 +272,48 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     or <code>WebClient</code>, the pattern is familiar.</p>
 
                 <pre><code><span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">OrderSummaryService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderSummaryService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">ChatClient</span> chatClient;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ChatClient</span> chatClient;
 
-    <span class="comment">// ChatClient.Builder is auto-configured by Spring AI — inject it,
-    // configure defaults, and build. One ChatClient instance per use case
-    // is a clean pattern (each with its own system prompt).</span>
-    <span class="keyword">public</span> <span class="function">OrderSummaryService</span>(<span class="class-name">ChatClient</span>.<span class="class-name">Builder</span> builder) {
+    <span class="comment">// ChatClient.Builder is auto-configured by Spring AI — inject it,</span>
+    <span class="comment">// configure defaults, and build. One ChatClient instance per use case</span>
+    <span class="comment">// is a clean pattern (each with its own system prompt).</span>
+    <span class="keyword">public</span> <span class="class-name">OrderSummaryService</span>(<span class="class-name">ChatClient</span>.<span class="class-name">Builder</span> builder) {
         <span class="keyword">this</span>.chatClient = builder
-            .defaultSystem(<span class="string">"""
-                You are an order assistant for an e-commerce platform.
+            .defaultSystem(<span class="string">""</span><span class="string">"
+                You are an order assistant for an online shop.
                 Summarise the order clearly and concisely for the customer.
-                Always include the order total and estimated delivery date.
-                """</span>)
+                Always include the order total and its status.
+                "</span><span class="string">""</span>)
             .build();
     }
 
-    <span class="comment">// Simple text response</span>
-    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">summarise</span>(<span class="class-name">Order</span> order) {
+    <span class="comment">// Simple text response. OrderResponse is the record your API already returns:</span>
+    <span class="comment">// its toString() lists the fields, and it carries no lazy associations</span>
+    <span class="keyword">public</span> <span class="class-name">String</span> summarise(<span class="class-name">OrderResponse</span> order) {
         <span class="keyword">return</span> chatClient.prompt()
-            .user(u -> u.text(<span class="string">"Summarise this order: {order}"</span>)
-                         .param(<span class="string">"order"</span>, order.toString()))
+            .user(u -&gt; u.text(<span class="string">"Summarise this order: {order}"</span>)
+                        .param(<span class="string">"order"</span>, order))
             .call()
             .content();
     }
 }</code></pre>
 
                 <h3>Prompt templates with parameters</h3>
-                <pre><code><span class="comment">// Parameters are injected into the prompt template at runtime.
-// This is safer and cleaner than string concatenation.</span>
-<span class="class-name">String</span> summary = chatClient.prompt()
-    .user(u -> u.text(<span class="string">"""
-        Customer {name} placed order #{orderId} on {date}.
-        Items: {items}
-        Generate a confirmation message.
-        """</span>)
-        .param(<span class="string">"name"</span>, customer.name())
-        .param(<span class="string">"orderId"</span>, order.id())
-        .param(<span class="string">"date"</span>, order.createdAt().toString())
-        .param(<span class="string">"items"</span>, order.itemsSummary()))
+                <pre><code><span class="comment">// Parameters are injected into the prompt template at runtime. Cleaner than</span>
+<span class="comment">// concatenation, but NOT a protection: the values still reach the model as text,</span>
+<span class="comment">// and a customer's text can contain instructions (see prompt injection below).</span>
+<span class="class-name">String</span> message = chatClient.prompt()
+    .user(u -&gt; u.text(<span class="string">""</span><span class="string">"
+                Customer {name} placed order #{orderId} on {date}.
+                Items: {items}
+                Generate a confirmation message.
+                "</span><span class="string">""</span>)
+                .param(<span class="string">"name"</span>, customer.getFullName())
+                .param(<span class="string">"orderId"</span>, order.getId())
+                .param(<span class="string">"date"</span>, order.getPlacedAt())
+                .param(<span class="string">"items"</span>, itemNames))
     .call()
     .content();</code></pre>
 
@@ -334,31 +349,35 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     response directly to a Java record. No manual JSON parsing.</p>
 
                 <pre><code><span class="comment">// Define the shape you want as a record</span>
-<span class="keyword">public record</span> <span class="class-name">ProductRecommendation</span>(
-    <span class="class-name">String</span> productName,
-    <span class="class-name">String</span> reason,
-    <span class="class-name">BigDecimal</span> estimatedPrice
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">ProductRecommendation</span>(
+    <span class="class-name">String</span> productType,
+    <span class="class-name">String</span> reason
 ) {}
 
 <span class="comment">// Ask the model to return that shape — .entity() handles the conversion</span>
 <span class="class-name">List</span>&lt;<span class="class-name">ProductRecommendation</span>&gt; recommendations = chatClient.prompt()
-    .user(<span class="string">"Suggest 3 products related to a customer who bought running shoes"</span>)
+    .user(<span class="string">"Suggest 3 types of product for a customer who bought running shoes"</span>)
     .call()
     .entity(<span class="keyword">new</span> <span class="class-name">ParameterizedTypeReference</span>&lt;<span class="class-name">List</span>&lt;<span class="class-name">ProductRecommendation</span>&gt;&gt;() {});
 
-<span class="comment">// Result: a typed List&lt;ProductRecommendation&gt; — no String parsing, no regex,
-// no "hope the model returned valid JSON". The records are usable immediately
-// by the rest of your service layer.</span></code></pre>
+<span class="comment">// Result: a typed List&lt;ProductRecommendation&gt;, with no JSON parsing of your own.</span>
+<span class="comment">// Don't ask for product names or prices here: the model would invent them.</span>
+<span class="comment">// It has to receive your catalogue first (see RAG &amp; Embeddings).</span></code></pre>
 
                 <pre><code><span class="comment">// Single entity — even simpler</span>
-<span class="keyword">public record</span> <span class="class-name">OrderClassification</span>(
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">OrderClassification</span>(
     <span class="class-name">String</span> category,           <span class="comment">// "return", "complaint", "question", "praise"</span>
     <span class="class-name">String</span> urgency,            <span class="comment">// "low", "medium", "high"</span>
     <span class="class-name">String</span> suggestedAction
 ) {}
 
 <span class="class-name">OrderClassification</span> classification = chatClient.prompt()
-    .user(<span class="string">"Classify this customer message: \""</span> + message + <span class="string">"\""</span>)
+    .system(<span class="string">""</span><span class="string">"
+        Classify the customer message.
+        category: return, complaint, question or praise.
+        urgency: low, medium or high.
+        "</span><span class="string">""</span>)
+    .user(message)
     .call()
     .entity(<span class="class-name">OrderClassification</span>.<span class="keyword">class</span>);</code></pre>
 
@@ -368,9 +387,13 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                         compiler. Fields can be null, enums can contain unexpected values, and
                         numeric fields can arrive as strings. Always validate the returned record
                         before passing it to business logic — the same way you validate any
-                        external input. Spring AI 2.x supports self-correcting schema validation
-                        via <code>.entity(Type.class, spec -> spec.validateSchema())</code>,
-                        which retries on schema violations automatically.</p>
+                        external input. Spring AI 2.x can check the schema for you: with
+                    <code>.entity(Type.class, spec -&gt; spec.validateSchema())</code> a
+                    response that breaks it is sent back to the model with the error, up
+                    to 3 times (each one is another paid call). If the provider supports
+                    it, <code>spec.useProviderStructuredOutput()</code> makes the
+                    provider itself enforce the schema. Both check the shape, not
+                    whether the values are true.</p>
                 </div>
             </section>
 
@@ -384,23 +407,24 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     produced, enabling real-time display in a UI and reducing perceived
                     latency.</p>
 
-                <pre><code><span class="comment">// Streaming — returns a Flux&lt;String&gt; of token chunks</span>
+                <pre><code><span class="comment">// Streaming — returns a Flux&lt;String&gt; of text chunks. It works in a Spring MVC</span>
+<span class="comment">// controller too; some providers also need spring-boot-starter-webflux to stream</span>
 <span class="annotation">@GetMapping</span>(value = <span class="string">"/api/orders/{id}/summary/stream"</span>,
             produces = <span class="class-name">MediaType</span>.TEXT_EVENT_STREAM_VALUE)
-<span class="keyword">public</span> <span class="class-name">Flux</span>&lt;<span class="class-name">String</span>&gt; <span class="function">streamSummary</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
-    <span class="class-name">Order</span> order = orderService.findById(id);
+<span class="keyword">public</span> <span class="class-name">Flux</span>&lt;<span class="class-name">String</span>&gt; streamSummary(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="class-name">OrderResponse</span> order = orderService.findById(id);
 
     <span class="keyword">return</span> chatClient.prompt()
-        .user(<span class="string">"Summarise order #"</span> + order.id() + <span class="string">" for the customer"</span>)
+        .user(u -&gt; u.text(<span class="string">"Summarise this order: {order}"</span>).param(<span class="string">"order"</span>, order))
         .stream()
-        .content();        <span class="comment">// Flux&lt;String&gt; — each element is a token chunk</span>
+        .content();        <span class="comment">// Flux&lt;String&gt; — each element is a piece of text</span>
 }</code></pre>
 
                 <div class="info-box note">
-                    <div class="info-box-title">Streaming and structured output are mutually exclusive</div>
+                    <div class="info-box-title">Streaming has no <code>.entity()</code></div>
                     <p><code>.entity()</code> requires the complete response to parse it into a
                         typed object. <code>.stream()</code> returns token chunks as they arrive.
-                        You cannot combine them — use <code>.call().entity()</code> when you need
+                        Use <code>.call().entity()</code> when you need
                         a typed result, and <code>.stream().content()</code> when you need
                         real-time text output.</p>
                 </div>
@@ -423,21 +447,25 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     </tr>
                     <tr>
                         <td><code>temperature</code></td>
-                        <td>Randomness of the output. 0 = nearly deterministic, 1 = creative</td>
+                        <td>Randomness of the output. 0 = the most repeatable, higher values = more varied</td>
                         <td>Classification/extraction: 0–0.2. Creative writing: 0.7–0.9. Start
-                            low, increase only if outputs are too repetitive</td>
+                            low, increase only if outputs are too repetitive. Many current models don't accept it:
+                    in Spring AI 2.1 the Anthropic starter ignores it, and OpenAI's
+                    reasoning models take it only with reasoning turned off</td>
                     </tr>
                     <tr>
-                        <td><code>max-tokens</code></td>
+                        <td><code>max-tokens</code> / <code>max-completion-tokens</code></td>
                         <td>Maximum length of the response (in tokens, not characters)</td>
-                        <td>Set explicitly. An unbounded response burns budget and can exceed
-                            downstream field length limits</td>
+                        <td>Set explicitly. An unbounded response burns budget and can exceed downstream field
+                    length limits. In reasoning models the limit includes the tokens
+                    spent on reasoning, so a low value can leave you with an empty
+                    answer</td>
                     </tr>
                     <tr>
                         <td><code>top-p</code></td>
                         <td>Nucleus sampling — limits the token pool to the top P probability
                             mass</td>
-                        <td>Usually leave at 1.0 and control via temperature alone. Changing
+                        <td>Usually leave the default and control via temperature alone. Changing
                             both simultaneously makes behaviour harder to predict</td>
                     </tr>
                     <tr>
@@ -449,13 +477,12 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     </tr>
                 </table>
 
-                <pre><code><span class="comment"># Override per-call via runtime options (Spring AI 2.x)</span>
+                <pre><code><span class="comment">// Override per call. In Spring AI 2.x, options() takes the builder, without build()</span>
 <span class="class-name">String</span> result = chatClient.prompt()
-    .user(<span class="string">"Classify this return request"</span>)
+    .user(<span class="string">"Classify this return request: "</span> + message)
     .options(<span class="class-name">ChatOptions</span>.builder()
-        .temperature(<span class="number">0.0</span>)           <span class="comment">// deterministic for classification</span>
-        .maxTokens(<span class="number">100</span>)             <span class="comment">// short response expected</span>
-        .build())
+        .temperature(<span class="number">0</span>.<span class="number">0</span>)           <span class="comment">// as repeatable as the model allows, never exact</span>
+        .maxTokens(<span class="number">100</span>))            <span class="comment">// short response expected</span>
     .call()
     .content();</code></pre>
             </section>
@@ -480,9 +507,8 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                         <td><strong>Cost</strong></td>
                         <td>Log token usage per call. Set <code>max-tokens</code> to prevent
                             runaway completions. Cache identical prompts where the response is
-                            not time-sensitive. Use smaller models for classification tasks — a
-                            4o-mini is cheaper and faster than 4o for "is this a return
-                            request?"</td>
+                            not time-sensitive. Use smaller models for classification tasks — a provider's small tier answers "is this a
+                    return request?" faster and for a fraction of the price</td>
                     </tr>
                     <tr>
                         <td><strong>Latency</strong></td>
@@ -494,8 +520,11 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     <tr>
                         <td><strong>Rate limits</strong></td>
                         <td>Providers enforce requests-per-minute and tokens-per-minute limits.
-                            Implement retry with exponential backoff, or use Spring AI's
-                            built-in retry support</td>
+                            Retries with backoff are already built in, so check how many you have: the OpenAI and
+                    Anthropic starters use <code>spring.ai.openai.max-retries</code> (3)
+                    and <code>spring.ai.anthropic.max-retries</code>; Mistral, Ollama
+                    and others use <code>spring.ai.retry.max-attempts</code>, which
+                    defaults to 10</td>
                     </tr>
                     <tr>
                         <td><strong>Failure</strong></td>
@@ -548,9 +577,10 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     extraction, and formatting tasks run faster and cheaper on smaller models.
                     Reserve the largest models for complex reasoning or generation.</p>
 
-                <p>❌ <strong>Don't</strong> concatenate user input directly into prompts without
-                    sanitisation. Prompt injection — where user input hijacks the system
-                    prompt — is a real attack vector. See
+                <p>❌ <strong>Don't</strong> trust a prompt that contains user input. Prompt injection, where
+                    that input overrides your instructions, is a real attack with no
+                    sanitisation that fully stops it: limit what the model can do and
+                    validate what it returns. See
                     <a href="testing-and-risks.html">Testing AI Systems &amp; Production
                     Risks</a>.</p>
             </section>
@@ -587,11 +617,12 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
 
                     <details class="qa">
                         <summary>What does the <code>temperature</code> parameter control?</summary>
-                        <p>Temperature controls the randomness of the model's output. A value of 0
-                    produces nearly deterministic results (best for classification or
+                        <p>Temperature controls the randomness of the model's output. A value of 0 gives the most
+                    repeatable results, though not always identical ones (best for classification or
                     extraction). A value closer to 1 increases creativity and variation (best
                     for content generation). For most production use cases, start with a low
-                    temperature and increase only if outputs are too repetitive.</p>
+                    temperature and increase only if outputs are too repetitive. Many recent models, the
+                    reasoning ones above all, ignore the parameter or reject it.</p>
                     </details>
                 </div>
 
@@ -608,13 +639,13 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
                     provider a configuration choice rather than a code dependency, which means
                     you can switch providers, run local models in development (via Ollama), or
                     use different models for different use cases — all without changing your
-                    service layer.</p>
+                    service layer. The prompts are the part that still needs testing on each model.</p>
                     </details>
 
                     <details class="qa">
                         <summary>How do you handle the non-deterministic nature of LLM responses in a production system?</summary>
-                        <p>Three layers: (1) pin the model version and use low temperature for
-                    determinism-sensitive tasks, (2) use structured output
+                        <p>Three layers: (1) pin the model version and, if the model accepts it, use a low temperature for tasks
+                    that need repeatable answers, (2) use structured output
                     (<code>.entity()</code>) to enforce a schema on the response rather than
                     parsing free text, (3) validate the returned record before using it in
                     business logic — treat it as untrusted external input. For critical paths,
@@ -624,11 +655,11 @@ spring.ai.openai.chat.options.temperature=0.3         <span class="comment"># lo
 
                     <details class="qa">
                         <summary>What are the cost and latency implications of calling an LLM in a request-response cycle, and how do you mitigate them?</summary>
-                        <p>An LLM call is an external HTTP request with 200ms–5s latency and per-token
-                    cost. In a synchronous request handler, it blocks a thread for the duration
+                        <p>An LLM call is an external HTTP request that costs money per token and takes from under a second to tens
+                    of seconds, the longest with reasoning models. In a synchronous request handler, it blocks a thread for the duration
                     of the call — virtual threads (Java 21+) mitigate the thread cost but not
                     the latency. Mitigations: cache responses for identical prompts, use
-                    smaller models for simple tasks, set <code>max-tokens</code> to bound cost,
+                    smaller models for simple tasks, limit the output tokens to bound cost,
                     make LLM calls asynchronous (respond to the user immediately, deliver the
                     AI result via WebSocket or polling), and always set a timeout so a slow
                     model does not cascade into a system-wide degradation.</p>

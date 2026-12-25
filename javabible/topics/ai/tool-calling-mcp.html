@@ -7,6 +7,9 @@
     <title>Tool Calling &amp; MCP Servers in Java - JavaDev Bible</title>
     <meta name="description" content="How LLMs call your Java code — function calling, the Model Context Protocol, and building MCP servers with Spring AI">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/ai/tool-calling-mcp.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/ai/tool-calling-mcp.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/ai/tool-calling-mcp.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/ai/tool-calling-mcp.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Tool Calling &amp; MCP Servers in Java">
@@ -78,6 +81,7 @@
             </nav>
             <h1>Tool Calling &amp; MCP</h1>
             <p class="topic-subtitle">How LLMs call your Java code — function calling, the Model Context Protocol, and building MCP servers with Spring AI</p>
+            <p class="reviewed-stamp">Checked against Spring AI 2.1 · MCP 2026-07-28 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#ai" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -113,7 +117,7 @@
                 <p>The model never executes anything. It decides <em>which</em> tool to call and
                     <em>what arguments</em> to pass. Your application decides whether to actually
                     execute it, validates the arguments, runs the code, and returns the result.
-                    The model is the decision-maker; your code is the executor.</p>
+                    The model proposes; your code decides and executes.</p>
 
                 <figure class="code-file is-before">
                     <figcaption><span class="code-label">Before</span> <span class="code-path">support/CustomerSupportService.java — one integration per capability</span></figcaption>
@@ -124,11 +128,11 @@
  * rewiring, and a growing if/else chain that routes user intent to Java methods.
  */</span>
 <span class="keyword">if</span> (userMessage.contains(<span class="string">"order status"</span>)) {
-    <span class="class-name">Order</span> order = orderService.findByCustomerLastOrder(customerId);
-    <span class="class-name">String</span> prompt = <span class="string">"The customer's order #"</span> + order.id()
-        + <span class="string">" is "</span> + order.status() + <span class="string">". Respond to: "</span> + userMessage;
+    <span class="class-name">Order</span> order = orderService.findLastOrder(customerId);
+    <span class="class-name">String</span> prompt = <span class="string">"The customer's order #"</span> + order.getId()
+        + <span class="string">" is "</span> + order.getStatus() + <span class="string">". Respond to: "</span> + userMessage;
     <span class="keyword">return</span> chatClient.prompt().user(prompt).call().content();
-} <span class="keyword">else if</span> (userMessage.contains(<span class="string">"return"</span>)) {
+} <span class="keyword">else</span> <span class="keyword">if</span> (userMessage.contains(<span class="string">"return"</span>)) {
     <span class="comment">// another branch, another hardcoded integration...</span>
 }</code></pre>
                 </figure>
@@ -137,27 +141,38 @@
                     <figcaption><span class="code-label">After</span> <span class="code-path">support/CustomerSupportService.java — tools the model can call</span></figcaption>
                     <pre><code><span class="comment">/*
  * Tool calling. You describe the tools; the model decides when to use them.
- * Adding a new capability means adding a new @McpTool method — no prompt rewiring,
- * no if/else routing, no glue code.
+ * Adding a new capability means adding a new @Tool method — no if/else
+ * routing, no glue code.
  */</span>
 <span class="annotation">@Component</span>
-<span class="keyword">public class</span> <span class="class-name">OrderTools</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderTools</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">OrderService</span> orderService;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">OrderService</span> orderService;
 
-    <span class="keyword">public</span> <span class="function">OrderTools</span>(<span class="class-name">OrderService</span> orderService) {
+    <span class="keyword">public</span> <span class="class-name">OrderTools</span>(<span class="class-name">OrderService</span> orderService) {
         <span class="keyword">this</span>.orderService = orderService;
     }
 
-    <span class="annotation">@McpTool</span>(description = <span class="string">"Look up the current status of a customer order by order ID"</span>)
-    <span class="keyword">public</span> <span class="class-name">OrderStatusResponse</span> <span class="function">getOrderStatus</span>(
-            <span class="annotation">@McpToolParam</span>(description = <span class="string">"The order ID to look up"</span>) <span class="class-name">Long</span> orderId) {
-        <span class="class-name">Order</span> order = orderService.findById(orderId);
-        <span class="keyword">return new</span> <span class="class-name">OrderStatusResponse</span>(order.id(), order.status(), order.estimatedDelivery());
+    <span class="annotation">@Tool</span>(description = <span class="string">"Look up the current status of one of the customer's orders by order ID"</span>)
+    <span class="keyword">public</span> <span class="class-name">OrderStatusResponse</span> getOrderStatus(
+            <span class="annotation">@ToolParam</span>(description = <span class="string">"The order ID to look up"</span>) <span class="class-name">Long</span> orderId,
+            <span class="class-name">ToolContext</span> context) {   <span class="comment">// filled in by your code; the model never sees it</span>
+        <span class="class-name">Long</span> customerId = (<span class="class-name">Long</span>) context.getContext().get(<span class="string">"customerId"</span>);
+        <span class="class-name">Order</span> order = orderService.findByIdAndCustomerId(orderId, customerId);
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">OrderStatusResponse</span>(order.getId(), order.getStatus(), order.getPlacedAt());
     }
 }
 
-<span class="keyword">public record</span> <span class="class-name">OrderStatusResponse</span>(<span class="class-name">Long</span> orderId, <span class="class-name">String</span> status, <span class="class-name">LocalDate</span> estimatedDelivery) {}</code></pre>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">OrderStatusResponse</span>(<span class="class-name">Long</span> orderId, <span class="class-name">OrderStatus</span> status, <span class="class-name">Instant</span> placedAt) {}
+
+<span class="comment">// In the service. The customer comes from the login, never from the conversation:</span>
+<span class="comment">// otherwise anyone could ask for someone else's order</span>
+<span class="keyword">return</span> chatClient.prompt()
+    .user(userMessage)
+    .tools(orderTools)
+    .toolContext(<span class="class-name">Map</span>.of(<span class="string">"customerId"</span>, customerId))
+    .call()
+    .content();</code></pre>
                 </figure>
 
                 <div class="info-box note">
@@ -165,12 +180,8 @@
                     <p><strong>Tool calling</strong> is the capability: the model requests a
                         function invocation, your code executes it. Every major LLM provider
                         supports it via their API.</p>
-                    <p><strong>MCP (Model Context Protocol)</strong> is a standard that wraps
-                        tool calling into a protocol — with discovery, schema negotiation,
-                        transport options, and a client/server architecture. It solves the
-                        problem of every provider and every tool having a different integration
-                        format. MCP is to tool calling what JDBC is to database access: a
-                        standard interface that decouples the consumer from the provider.</p>
+                    <p><strong>MCP (Model Context Protocol)</strong> is a standard for offering tools to applications you didn't write, with discovery, transport options, and a client/server architecture. A tool published through MCP works in any compatible client, without a separate integration for each one.</p>
+                    <p>In Spring AI: <code>@Tool</code> for tools that only your own application uses, <code>@McpTool</code> to publish them through an MCP server. If the tools and the <code>ChatClient</code> are in the same application, you don't need MCP.</p>
                 </div>
             </section>
 
@@ -194,11 +205,11 @@
  *     executes the Java method, and sends the result back to the model.
  *
  *  4. The model incorporates the tool result into its response and replies
- *     to the user: "Your order #4821 is currently being shipped and should
- *     arrive by Friday."
+ *     to the user: "Your order #4821 has been shipped."
  *
- *  5. The model may chain multiple tool calls in a single turn — e.g. look up
- *     the order, then check the return policy, then compose a response.
+ *  5. The model may ask for several calls, together or one after another — e.g.
+ *     look up the order, then check the return policy, then compose a response.
+ *     Every round is another request to the model, with the whole history in it.
  *
  *  USER ──▶ APP ──▶ MODEL
  *                     │
@@ -210,6 +221,8 @@
  *                     │
  *                     ▼ (final response)
  *  USER ◀── APP ◀── MODEL
+ *
+ *  Spring AI's ChatClient runs steps 2 to 5 for you inside .call()
  */</span></code></pre>
 
                 <div class="info-box important">
@@ -218,8 +231,8 @@
                         JSON object saying "call <code>getOrderStatus</code> with
                         <code>orderId=4821</code>." Your application decides whether to honour
                         that request. You can validate arguments, enforce permissions, rate-limit,
-                        log, or refuse the call entirely. The model is a decision engine, not an
-                        executor — your code retains full control.</p>
+                        log, or refuse the call entirely. Spring AI runs the requested call automatically, so those checks go inside the tool
+                    method, or in a confirmation step for sensitive actions.</p>
                 </div>
             </section>
 
@@ -228,8 +241,8 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>MCP — The Model Context Protocol</h2>
-                <p>MCP is an open standard (created by Anthropic, now part of the Linux
-                    Foundation) that defines how AI applications discover and interact with
+                <p>MCP is an open standard (created by Anthropic in 2024 and, since December 2025, under
+                    the Linux Foundation) that defines how AI applications discover and interact with
                     external tools, data sources, and prompts. It replaces the ad-hoc integration
                     pattern where every tool has a different schema and every provider has a
                     different calling convention.</p>
@@ -274,7 +287,7 @@
                     <tr>
                         <td><strong>Resources</strong></td>
                         <td>Read-only data the model can access — files, database rows, API responses</td>
-                        <td><code>orders://{orderId}</code> returns the order as JSON</td>
+                        <td><code>products://{sku}</code> returns the product as JSON</td>
                     </tr>
                     <tr>
                         <td><strong>Prompts</strong></td>
@@ -297,12 +310,23 @@
                     </tr>
                     <tr>
                         <td><strong>Streamable HTTP</strong></td>
-                        <td>Remote deployment — the server is a regular HTTP endpoint. Supports
-                            stateless operation, load balancing, and standard web security.
-                            This is the default since Spring AI 2.0 and the MCP specification's
-                            recommended transport for production</td>
+                        <td>Remote deployment — the server is a regular HTTP endpoint (<code>/mcp</code> by
+                    default), behind the same load balancer and security as any other.
+                    It replaces the older HTTP+SSE transport, which is deprecated</td>
                     </tr>
                 </table>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Two generations of the protocol live together, and they don't understand each other</div>
+                    <p>The <strong>2026-07-28</strong> revision of MCP removed the initial
+                        handshake and the session: every request stands alone, so any
+                        instance behind a load balancer can answer it. The 2025-11-25
+                        revision and earlier ones keep a session. A client of one
+                        generation can't call a server of the other, so choose the one your
+                        clients speak. Spring AI 2.1 supports both with the same annotations:
+                        <code>protocol=MODERN</code> on the server, and
+                        <code>protocol: MODERN</code> on each client connection.</p>
+                </div>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -311,52 +335,63 @@
             <section class="content-section">
                 <h2>Building an MCP Server with Spring AI</h2>
 
-                <pre><code><span class="comment">&lt;!-- pom.xml — MCP server starter --&gt;</span>
-&lt;<span class="keyword">dependency</span>&gt;
+                <pre><code>&lt;<span class="keyword">dependency</span>&gt;
     &lt;<span class="keyword">groupId</span>&gt;org.springframework.ai&lt;/<span class="keyword">groupId</span>&gt;
-    &lt;<span class="keyword">artifactId</span>&gt;spring-ai-starter-mcp-server&lt;/<span class="keyword">artifactId</span>&gt;
+    <span class="comment">&lt;!-- HTTP server. For STDIO only: spring-ai-starter-mcp-server --&gt;</span>
+    &lt;<span class="keyword">artifactId</span>&gt;spring-ai-starter-mcp-server-webmvc&lt;/<span class="keyword">artifactId</span>&gt;
 &lt;/<span class="keyword">dependency</span>&gt;</code></pre>
 
                 <pre><code><span class="comment"># application.properties</span>
-spring.ai.mcp.server.name=ecommerce-tools
-spring.ai.mcp.server.version=1.0.0</code></pre>
+spring.ai.mcp.server.name=shop-tools
+spring.ai.mcp.server.version=1.0.0
+<span class="comment"># Set it explicitly: without this line the server uses the deprecated SSE transport.</span>
+<span class="comment"># STREAMABLE speaks the 2025-11-25 revision and earlier; MODERN, the 2026-07-28 one</span>
+spring.ai.mcp.server.protocol=STREAMABLE</code></pre>
 
-                <pre><code><span class="comment">// Tools are plain Spring beans annotated with @McpTool.
-// Spring AI auto-discovers them, generates the JSON schema from the method
-// signature, and registers them with the MCP server at startup.</span>
+                <pre><code><span class="comment">// Tools are plain Spring beans with @McpTool methods.</span>
+<span class="comment">// Spring AI auto-discovers them, generates the JSON schema from the method</span>
+<span class="comment">// signature, and registers them with the MCP server at startup.</span>
 
 <span class="annotation">@Component</span>
-<span class="keyword">public class</span> <span class="class-name">ProductTools</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ProductTools</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">ProductRepository</span> productRepository;
+    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">int</span> MAX_RESULTS = <span class="number">20</span>;
 
-    <span class="keyword">public</span> <span class="function">ProductTools</span>(<span class="class-name">ProductRepository</span> productRepository) {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ProductRepository</span> productRepository;
+
+    <span class="keyword">public</span> <span class="class-name">ProductTools</span>(<span class="class-name">ProductRepository</span> productRepository) {
         <span class="keyword">this</span>.productRepository = productRepository;
     }
 
     <span class="annotation">@McpTool</span>(description = <span class="string">"Search products by name or category. Returns matching products with prices."</span>)
-    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">ProductSummary</span>&gt; <span class="function">searchProducts</span>(
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">ProductSummary</span>&gt; searchProducts(
             <span class="annotation">@McpToolParam</span>(description = <span class="string">"Search query — product name, category, or keyword"</span>)
             <span class="class-name">String</span> query,
-            <span class="annotation">@McpToolParam</span>(description = <span class="string">"Maximum number of results"</span>, required = <span class="keyword">false</span>)
+            <span class="annotation">@McpToolParam</span>(description = <span class="string">"Maximum number of results, 10 by default, 20 at most"</span>, required = <span class="keyword">false</span>)
             <span class="class-name">Integer</span> maxResults) {
 
-        <span class="keyword">int</span> limit = (maxResults != <span class="keyword">null</span>) ? maxResults : <span class="number">10</span>;
-        <span class="keyword">return</span> productRepository.searchByNameOrCategory(query).stream()
-            .limit(limit)
-            .map(p -> <span class="keyword">new</span> <span class="class-name">ProductSummary</span>(p.id(), p.name(), p.price(), p.category()))
+        <span class="comment">// The model can send any number: the limit is enforced here and in the SQL</span>
+        <span class="keyword">int</span> limit = <span class="class-name">Math</span>.clamp(maxResults != <span class="keyword">null</span> ? maxResults : <span class="number">10</span>, <span class="number">1</span>, MAX_RESULTS);
+        <span class="keyword">return</span> productRepository.searchByNameOrCategory(query, <span class="class-name">PageRequest</span>.of(<span class="number">0</span>, limit)).stream()
+            .map(<span class="class-name">ProductSummary</span>::from)
             .toList();
     }
 
-    <span class="annotation">@McpTool</span>(description = <span class="string">"Get full details of a specific product by its ID"</span>)
-    <span class="keyword">public</span> <span class="class-name">Product</span> <span class="function">getProductById</span>(
-            <span class="annotation">@McpToolParam</span>(description = <span class="string">"The product ID"</span>) <span class="class-name">Long</span> productId) {
-        <span class="keyword">return</span> productRepository.findById(productId)
-            .orElseThrow(() -> <span class="keyword">new</span> <span class="class-name">IllegalArgumentException</span>(<span class="string">"Product not found: "</span> + productId));
+    <span class="annotation">@McpTool</span>(description = <span class="string">"Get one product by its SKU, for example KB-104"</span>)
+    <span class="keyword">public</span> <span class="class-name">ProductSummary</span> getProductBySku(
+            <span class="annotation">@McpToolParam</span>(description = <span class="string">"The product SKU"</span>) <span class="class-name">String</span> sku) {
+        <span class="keyword">return</span> productRepository.findBySku(sku)
+            .map(<span class="class-name">ProductSummary</span>::from)
+            <span class="comment">// The message goes back to the model, which can then correct the call</span>
+            .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">IllegalArgumentException</span>(<span class="string">"Product not found: "</span> + sku));
     }
 }
 
-<span class="keyword">public record</span> <span class="class-name">ProductSummary</span>(<span class="class-name">Long</span> id, <span class="class-name">String</span> name, <span class="class-name">BigDecimal</span> price, <span class="class-name">String</span> category) {}</code></pre>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">ProductSummary</span>(<span class="class-name">String</span> sku, <span class="class-name">String</span> name, <span class="class-name">BigDecimal</span> price, <span class="class-name">String</span> category) {
+    <span class="keyword">static</span> <span class="class-name">ProductSummary</span> from(<span class="class-name">Product</span> p) {
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">ProductSummary</span>(p.getSku(), p.getName(), p.getPrice(), p.getCategory());
+    }
+}</code></pre>
 
                 <div class="info-box tip">
                     <div class="info-box-title">Tool descriptions are prompts — write them carefully</div>
@@ -371,18 +406,26 @@ spring.ai.mcp.server.version=1.0.0</code></pre>
 
                 <h3>Exposing resources</h3>
                 <pre><code><span class="annotation">@Component</span>
-<span class="keyword">public class</span> <span class="class-name">OrderResources</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ProductResources</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">OrderService</span> orderService;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ProductRepository</span> productRepository;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JsonMapper</span> jsonMapper;
 
-    <span class="keyword">public</span> <span class="function">OrderResources</span>(<span class="class-name">OrderService</span> orderService) {
-        <span class="keyword">this</span>.orderService = orderService;
+    <span class="keyword">public</span> <span class="class-name">ProductResources</span>(<span class="class-name">ProductRepository</span> productRepository, <span class="class-name">JsonMapper</span> jsonMapper) {
+        <span class="keyword">this</span>.productRepository = productRepository;
+        <span class="keyword">this</span>.jsonMapper = jsonMapper;
     }
 
-    <span class="annotation">@McpResource</span>(uri = <span class="string">"orders://{orderId}"</span>,
-                 description = <span class="string">"Full order details including items, totals, and shipping address"</span>)
-    <span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">getOrder</span>(<span class="class-name">Long</span> orderId) {
-        <span class="keyword">return</span> orderService.findById(orderId);
+    <span class="comment">// Unlike a tool, a resource method can't return a record: it returns text</span>
+    <span class="comment">// (or the MCP types), so convert it to JSON yourself and declare the type</span>
+    <span class="annotation">@McpResource</span>(uri = <span class="string">"products://{sku}"</span>, name = <span class="string">"Product"</span>,
+                 description = <span class="string">"Product details: name, category and price"</span>,
+                 mimeType = <span class="string">"application/json"</span>)
+    <span class="keyword">public</span> <span class="class-name">String</span> getProduct(<span class="class-name">String</span> sku) {
+        <span class="keyword">return</span> productRepository.findBySku(sku)
+            .map(<span class="class-name">ProductSummary</span>::from)
+            .map(jsonMapper::writeValueAsString)
+            .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">IllegalArgumentException</span>(<span class="string">"Product not found: "</span> + sku));
     }
 }</code></pre>
             </section>
@@ -392,53 +435,59 @@ spring.ai.mcp.server.version=1.0.0</code></pre>
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Client Side — Consuming MCP Tools</h2>
-                <p>An MCP client connects to one or more MCP servers, discovers their tools,
-                    and makes them available to the <code>ChatClient</code>. Spring AI
-                    auto-configures this.</p>
+                <p>An MCP client connects to one or more MCP servers and discovers their tools. With the
+                    <code>spring-ai-starter-mcp-client</code> dependency, Spring AI
+                    creates the clients from your properties and gathers their tools in
+                    one bean, which you pass to the <code>ChatClient</code>.</p>
 
-                <pre><code><span class="comment"># application.properties — connect to a remote MCP server</span>
-spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:8080</code></pre>
+                <pre><code><span class="comment"># application.properties — connect to a remote MCP server (the path /mcp is added)</span>
+spring.ai.mcp.client.streamable-http.connections.shop.url=http://localhost:8080</code></pre>
 
-                <pre><code><span class="comment">// The ChatClient automatically sees tools from connected MCP servers.
-// No manual wiring needed — Spring AI resolves them at startup.</span>
+                <pre><code><span class="comment">// The tools of all the connected servers arrive in one provider bean.</span>
+<span class="comment">// The ChatClient doesn't pick them up by itself: pass the provider.</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">CustomerSupportService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CustomerSupportService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">ChatClient</span> chatClient;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ChatClient</span> chatClient;
 
-    <span class="keyword">public</span> <span class="function">CustomerSupportService</span>(<span class="class-name">ChatClient</span>.<span class="class-name">Builder</span> builder) {
+    <span class="keyword">public</span> <span class="class-name">CustomerSupportService</span>(<span class="class-name">ChatClient</span>.<span class="class-name">Builder</span> builder,
+                                  <span class="class-name">SyncMcpToolCallbackProvider</span> mcpTools) {
         <span class="keyword">this</span>.chatClient = builder
-            .defaultSystem(<span class="string">"""
-                You are a customer support agent for an e-commerce platform.
-                Use the available tools to look up order status, search products,
-                and retrieve order details. Always verify information before
-                responding to the customer.
-                """</span>)
+            .defaultSystem(<span class="string">""</span><span class="string">"
+                You are a customer support agent for an online shop.
+                Use the available tools to search products and check their details.
+                Always verify information before responding to the customer.
+                "</span><span class="string">""</span>)
+            .defaultTools(mcpTools)
             .build();
     }
 
-    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">handleCustomerQuery</span>(<span class="class-name">String</span> customerMessage) {
+    <span class="keyword">public</span> <span class="class-name">String</span> handleCustomerQuery(<span class="class-name">String</span> customerMessage) {
         <span class="keyword">return</span> chatClient.prompt()
             .user(customerMessage)
             .call()
             .content();
-        <span class="comment">// If the model decides it needs to check an order status or search
-        // products, it will call the MCP tools automatically — the loop
-        // described in Section 1 happens inside .call().</span>
+        <span class="comment">// If the model decides it needs to search products, the MCP tools are</span>
+        <span class="comment">// called automatically — the loop described in Section 1 happens</span>
+        <span class="comment">// inside .call().</span>
     }
 }</code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">STDIO for local development</div>
                     <p>For local development — including connecting your MCP server to Claude
-                        Desktop or Claude Code — the STDIO transport is simpler. The host
-                        launches your JAR as a subprocess:</p>
-                    <pre><code><span class="comment">// claude_desktop_config.json</span>
-{
+                        Desktop or Claude Code — the STDIO transport is simpler. The server uses
+                    <code>spring-ai-starter-mcp-server</code> with
+                    <code>spring.ai.mcp.server.stdio=true</code> and
+                    <code>spring.main.web-application-type=none</code>, and it must
+                    never print to standard output, banner and logs included, because
+                    that is the protocol channel. The host launches your JAR as a
+                    subprocess; this is <code>claude_desktop_config.json</code>:</p>
+                    <pre><code>{
   <span class="string">"mcpServers"</span>: {
-    <span class="string">"ecommerce"</span>: {
+    <span class="string">"shop"</span>: {
       <span class="string">"command"</span>: <span class="string">"java"</span>,
-      <span class="string">"args"</span>: [<span class="string">"-jar"</span>, <span class="string">"path/to/ecommerce-tools.jar"</span>]
+      <span class="string">"args"</span>: [<span class="string">"-jar"</span>, <span class="string">"/absolute/path/to/shop-tools.jar"</span>]
     }
   }
 }</code></pre>
@@ -450,9 +499,9 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Security — Tools Are an Attack Surface</h2>
-                <p>Every <code>@McpTool</code> method is code that an LLM can trigger. The model
+                <p>Every <code>@Tool</code> or <code>@McpTool</code> method is code that an LLM can trigger. The model
                     decides <em>when</em> to call it and <em>what arguments</em> to pass — and
-                    those arguments come from user input interpreted by the model. This makes
+                    those arguments come from user input, or from any document or tool result the model has read. This makes
                     tool inputs fundamentally untrusted.</p>
 
                 <table>
@@ -468,16 +517,19 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                     </tr>
                     <tr>
                         <td><strong>Privilege escalation</strong></td>
-                        <td>Tools should execute with the minimum permissions needed. A tool
-                            that looks up orders should not have write access to payment
-                            records. Apply the same principle of least privilege as any API
-                            endpoint</td>
+                        <td>Check in every tool that the logged-in user may see that record, and take the user from
+                    the session or the token, never from an argument. Give each tool the
+                    minimum access: one that looks up orders has no write access to
+                    payments</td>
                     </tr>
                     <tr>
                         <td><strong>Data leakage</strong></td>
                         <td>Tool responses are sent to the model and may appear in the output.
-                            Never return sensitive data (passwords, payment details, PII)
-                            in a tool response unless the output channel is secured</td>
+                            They also travel to the model provider. Return only the fields the answer needs, never passwords, payment details or personal data that isn't required</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Open HTTP endpoint</strong></td>
+                        <td>Spring AI's MCP server applies no authentication: whoever reaches <code>/mcp</code> can list and call every tool. Protect it with Spring Security (OAuth 2.0 or API keys), even on localhost, which a web page open in the browser can reach</td>
                     </tr>
                     <tr>
                         <td><strong>Denial of service</strong></td>
@@ -495,9 +547,8 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                 <h2>Best Practices</h2>
 
                 <p>✅ <strong>Do</strong> write precise, unambiguous descriptions on
-                    <code>@McpTool</code> and <code>@McpToolParam</code>. The description is
-                    the only thing the model reads to decide whether to call the tool — a vague
-                    description leads to wrong tool selection.</p>
+                    <code>@McpTool</code> and <code>@McpToolParam</code>. The model chooses by the name, the description and the parameters; it never sees your
+                    code, so a vague description leads to wrong tool selection.</p>
 
                 <p>✅ <strong>Do</strong> return records from tools. Spring AI serialises them to
                     JSON via Jackson automatically, and the model can interpret the structured
@@ -511,21 +562,20 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                     mode parameter and does five different things.</p>
 
                 <p>✅ <strong>Do</strong> use STDIO for local development and Streamable HTTP for
-                    production deployment. STDIO requires no network, no port, and no auth —
-                    the host launches your JAR directly.</p>
+                    production deployment, with authentication in front of it.</p>
 
                 <p>❌ <strong>Don't</strong> expose write operations (delete, update, payment)
                     as tools without human-in-the-loop confirmation. The model can decide to
-                    call a tool that modifies state — make destructive actions require explicit
-                    user approval.</p>
+                    call a tool that modifies state. Since Spring AI 2.1, <code>@Tool(requiresConfirmation =
+                    true)</code> pauses the loop and gives the pending call back to your
+                    application, so a person can approve or deny it.</p>
 
                 <p>❌ <strong>Don't</strong> return sensitive data in tool responses. Everything
                     returned from a tool is visible to the model and may appear in the output
                     to the user.</p>
 
                 <p>❌ <strong>Don't</strong> build one large tool with many optional parameters.
-                    The model selects better from several small, well-described tools than from
-                    one Swiss-army-knife tool with a complex parameter schema.</p>
+                    The model selects better from several small, well-described tools than from one tool that does everything and has a complex parameter schema.</p>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -550,8 +600,7 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                         <summary>What is MCP and how does it relate to tool calling?</summary>
                         <p>MCP (Model Context Protocol) is an open standard that defines how AI
                     applications discover and interact with external tools, data sources, and
-                    prompts. It wraps tool calling into a protocol with discovery, schema
-                    negotiation, and standardised transport. Without MCP, every tool integration
+                    prompts. It puts tool calling behind a protocol with discovery and standardised transport. Without MCP, every tool integration
                     is custom. With MCP, tools are described once and work with any MCP-compatible
                     client.</p>
                     </details>
@@ -575,8 +624,7 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                     malicious or unexpected values — SQL fragments, negative quantities,
                     IDs belonging to other users. Tool arguments should be validated with the
                     same rigour as <code>@RequestBody</code> parameters on a public API
-                    endpoint: null checks, range validation, authorisation checks, and input
-                    sanitisation.</p>
+                    endpoint: null checks, range validation and, above all, authorisation checks against the logged-in user.</p>
                     </details>
 
                     <details class="qa">
@@ -585,9 +633,12 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                     and communicates via stdin/stdout. No network, no port, no TLS, no auth.
                     It is ideal for local development and CLI integration (e.g. Claude Desktop,
                     Claude Code). Streamable HTTP exposes the MCP server as a regular HTTP
-                    endpoint, supporting stateless operation, load balancing, caching, and
-                    standard web security (OAuth, API keys). It is the recommended transport
-                    for production deployment and the default since Spring AI 2.0.</p>
+                    endpoint, with load balancing and standard web security (OAuth 2.0, API keys), which you
+                    have to add yourself. It is the transport for production. In Spring
+                    AI you select it with
+                    <code>spring.ai.mcp.server.protocol=STREAMABLE</code> (or
+                    <code>MODERN</code>); if you leave the property out, you get the
+                    deprecated SSE transport.</p>
                     </details>
 
                     <details class="qa">
@@ -595,8 +646,9 @@ spring.ai.mcp.client.streamable-http.connections.ecommerce.url=http://localhost:
                         <p>Four layers: (1) validate all arguments — reject out-of-range values,
                     enforce authorisation per tool call, (2) rate-limit tool invocations to
                     prevent the model from calling a tool in a tight loop, (3) make destructive
-                    operations require human confirmation — the tool returns a confirmation
-                    token that a separate endpoint must approve before execution, (4) log every
+                    operations require human confirmation, given outside the conversation: a
+                    <code>@Tool</code> with <code>requiresConfirmation = true</code>, or
+                    a pending request that the user approves in your interface, (4) log every
                     tool call with arguments and results for audit, and monitor for anomalous
                     patterns.</p>
                     </details>
