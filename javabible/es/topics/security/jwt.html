@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JWT en Java: estructura, firmas y caducidad - JavaDev Bible</title>
+    <meta name="description" content="Un claim firmado y autocontenido, no cifrado, y las vulnerabilidades y decisiones de almacenamiento concretas que se derivan directamente de ese hecho">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/jwt.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/security/jwt.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/jwt.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/security/jwt.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="JWT en Java: estructura, firmas y caducidad">
+    <meta property="og:description" content="Un claim firmado y autocontenido, no cifrado, y las vulnerabilidades y decisiones de almacenamiento concretas que se derivan directamente de ese hecho">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/security/jwt.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "JWT — JSON Web Tokens",
+              "name": "JWT en Java: estructura, firmas y caducidad",
+              "description": "Un claim firmado y autocontenido, no cifrado, y las vulnerabilidades y decisiones de almacenamiento concretas que se derivan directamente de ese hecho",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/security/jwt.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Seguridad y autenticación",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Seguridad y autenticación",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#security"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "JWT — JSON Web Tokens",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/security/jwt.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#security">Seguridad y autenticación</a> / JWT (JSON Web Tokens)
+            </nav>
+            <h1>JWT — JSON Web Tokens</h1>
+            <p class="topic-subtitle">Un claim firmado y autocontenido, no cifrado, y las vulnerabilidades y decisiones de almacenamiento concretas que se derivan directamente de ese hecho</p>
+            <p class="reviewed-stamp">Comprobado con JJWT 0.13 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#security" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es un JWT y por qué existe?</h2>
+                <p>Un <strong>JWT (JSON Web Token)</strong> es una declaración firmada y autocontenida sobre una identidad: el propio token lleva información suficiente (quién es el sujeto, qué roles tiene, cuándo caduca) para que un servidor pueda verificar que es auténtico y actuar en consecuencia <em>sin consultar nada</em>. Es la respuesta directa al problema de escalado descrito en la página anterior: una sesión obliga a todas las instancias a consultar un almacén compartido en cada petición; un JWT solo exige verificar una firma criptográfica, lo que no necesita almacén compartido ni una llamada de red por petición, solo descargar de vez en cuando la clave pública del emisor. Por eso los JWT son la opción por defecto para autenticar llamadas entre microservicios: un servicio de inventario que recibe una petición de un servicio de pedidos puede verificar los claims de quien llama usando solo una clave pública que ya tiene, sin ningún acoplamiento con el sistema que emitió el token.</p>
+
+                <p>La contrapartida, que se explica al completo al final de esta página, es la que ya se adelantó en la página de gestión de sesiones: sin almacén compartido no hay revocación instantánea en el servidor. Todo lo demás sobre cómo se construyen, firman y guardan los JWT se deriva de un único hecho que conviene dejar claro desde el principio: <strong>un JWT va firmado, no cifrado</strong> (existe una variante cifrada, JWE, pero no es lo que la gente suele entender por JWT). Su payload va codificado en base64url, así que lo puede leer sin esfuerzo cualquiera que lo intercepte, y la firma solo demuestra que nadie manipuló los claims después de emitirlos, no que sean secretos.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order-service — consulta de la sesión en cada petición</span></figcaption>
+                    <pre><code><span class="comment">// Every request pays for a network round-trip to a shared session store
+// just to answer "who is this and what are they allowed to do?"</span>
+<span class="class-name">SessionData</span> session = redisTemplate.<span class="function">opsForValue</span>().<span class="function">get</span>(<span class="string">"session:"</span> + sessionId);
+<span class="keyword">if</span> (session == <span class="keyword">null</span> || session.<span class="function">isExpired</span>()) {
+    <span class="keyword">throw new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Invalid or expired session"</span>);
+}
+<span class="comment">// Every service in the chain (order-service, inventory-service, shipping-service)
+// needs network access to the SAME Redis instance to answer this question.</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order-service — verificación local del token</span></figcaption>
+                    <pre><code><span class="comment">// Verification is a local, offline cryptographic operation</span>
+<span class="class-name">Claims</span> claims = <span class="class-name">Jwts</span>.<span class="function">parser</span>()
+    .<span class="function">verifyWith</span>(publicKey)          <span class="comment">// only needs the ISSUER's public key — never a shared secret store</span>
+    .<span class="function">build</span>()
+    .<span class="function">parseSignedClaims</span>(token)
+    .<span class="function">getPayload</span>();
+<span class="comment">// No network call. No shared store. Any service holding the public key can
+// verify this independently — that's the entire point.</span></code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — ANATOMY OF A JWT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Anatomía de un JWT: tres segmentos en base64url, no cifrado</h2>
+                <pre><code><span class="comment">/*
+ * A JWT is three base64url-encoded segments joined by dots:
+ *
+ *   eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MjIiLCJyb2xlIjoiQ1VTVE9NRVIi....dBjftJeZ4CVP-mB92K...
+ *   └──────────── header ────────────┘ └──────────── payload ────────────┘ └── signature ──┘
+ *
+ * HEADER (decoded):     {"alg": "RS256", "typ": "JWT"}
+ * PAYLOAD (decoded):    {"sub": "422", "role": "CUSTOMER", "iat": 1751000000, "exp": 1751003600}
+ * SIGNATURE:            RSA-SHA256(base64url(header) + "." + base64url(payload), privateKey)
+ *
+ * base64url is an ENCODING, not encryption. Anyone can decode the header and
+ * payload with zero cryptographic knowledge — paste any JWT into a decoder and
+ * read every claim in plaintext. The signature's only job is proving the
+ * header+payload weren't modified after the issuer signed them.
+ */</span></code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Nunca pongas en el payload de un JWT nada que no pondrías en un parámetro de una URL</div>
+                    <p>Como el payload se decodifica sin esfuerzo, un JWT nunca debe llevar una contraseña, un número de tarjeta, una dirección completa ni ningún otro valor que requiera confidencialidad. Los claims estándar (<code>sub</code>, <code>iat</code>, <code>exp</code>, <code>iss</code>) más un rol o un pequeño conjunto de identificadores relevantes para la autorización son lo que corresponde poner en un token.</p>
+                </div>
+
+                <h3>Claims estándar</h3>
+                <table>
+                    <thead>
+                        <tr><th>Claim</th><th>Significado</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><code>sub</code></td><td>Subject: el principal al que se refiere el token (normalmente, un ID de usuario o de cuenta)</td></tr>
+                        <tr><td><code>iss</code></td><td>Issuer: qué servidor de autorización o servicio emitió el token</td></tr>
+                        <tr><td><code>aud</code></td><td>Audience: a qué servicio o servicios va destinado el token; un servidor de recursos debería rechazar los tokens que no sean para él</td></tr>
+                        <tr><td><code>iat</code></td><td>Marca de tiempo de emisión</td></tr>
+                        <tr><td><code>exp</code></td><td>Marca de tiempo de caducidad: quien verifica debe rechazar cualquier token pasado ese instante</td></tr>
+                        <tr><td><code>jti</code></td><td>JWT ID: un identificador único de este token concreto, útil para seguirlo o para listas de revocación de un solo uso</td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — SIGNING: HMAC vs RSA/EC
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Algoritmos de firma: simétricos (HMAC) frente a asimétricos (RSA/EC)</h2>
+                <table>
+                    <thead>
+                        <tr><th>Familia</th><th>Algoritmos de ejemplo</th><th>Modelo de claves</th><th>Dónde encaja</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>HMAC</strong></td>
+                            <td>HS256, HS384, HS512</td>
+                            <td>Un secreto compartido que sirve para firmar y para verificar (al menos 256 bits aleatorios para HS256)</td>
+                            <td>Un único servicio que emite y verifica sus propios tokens</td>
+                        </tr>
+                        <tr>
+                            <td><strong>RSA / EC</strong></td>
+                            <td>RS256, RS384, ES256</td>
+                            <td>La clave privada firma y la pública verifica: nunca es la misma clave</td>
+                            <td>Microservicios: cualquier número de servicios verifica los tokens usando solo una clave pública distribuida, y solo el servidor de autorización tiene la clave privada</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <pre><code><span class="annotation">@Service</span>
+<span class="keyword">public class</span> <span class="class-name">JwtService</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">PrivateKey</span> signingKey;      <span class="comment">// held ONLY by the issuing service</span>
+    <span class="keyword">private final</span> <span class="class-name">PublicKey</span> verificationKey;
+
+    <span class="keyword">public</span> <span class="function">JwtService</span>(<span class="class-name">PrivateKey</span> signingKey, <span class="class-name">PublicKey</span> verificationKey) {
+        <span class="keyword">this</span>.signingKey = signingKey;
+        <span class="keyword">this</span>.verificationKey = verificationKey;
+    }
+
+    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">generateToken</span>(<span class="class-name">Authentication</span> auth) {
+        <span class="class-name">Instant</span> now = <span class="class-name">Instant</span>.<span class="function">now</span>();
+        <span class="keyword">return</span> <span class="class-name">Jwts</span>.<span class="function">builder</span>()
+            .<span class="function">subject</span>(auth.<span class="function">getName</span>())
+            .<span class="function">claim</span>(<span class="string">"role"</span>, <span class="function">extractRole</span>(auth))
+            .<span class="function">issuer</span>(<span class="string">"https://auth.shop.example.com"</span>)
+            .<span class="function">audience</span>().<span class="function">add</span>(<span class="string">"order-service"</span>).<span class="function">and</span>()
+            .<span class="function">issuedAt</span>(<span class="class-name">Date</span>.<span class="function">from</span>(now))
+            .<span class="function">expiration</span>(<span class="class-name">Date</span>.<span class="function">from</span>(now.<span class="function">plus</span>(<span class="class-name">Duration</span>.<span class="function">ofMinutes</span>(<span class="number">15</span>))))   <span class="comment">// short-lived access token</span>
+            .<span class="function">signWith</span>(signingKey, <span class="class-name">Jwts.SIG</span>.RS256)
+            .<span class="function">compact</span>();
+    }
+
+    <span class="keyword">public</span> <span class="class-name">Claims</span> <span class="function">parseAndValidate</span>(<span class="class-name">String</span> token) {
+        <span class="keyword">return</span> <span class="class-name">Jwts</span>.<span class="function">parser</span>()
+            .<span class="function">verifyWith</span>(verificationKey)
+            .<span class="function">requireIssuer</span>(<span class="string">"https://auth.shop.example.com"</span>)
+            .<span class="function">requireAudience</span>(<span class="string">"order-service"</span>)
+            .<span class="function">build</span>()
+            .<span class="function">parseSignedClaims</span>(token)
+            .<span class="function">getPayload</span>();   <span class="comment">// throws ExpiredJwtException / SignatureException on any failure — never swallow these</span>
+    }
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Si los tokens vienen de un servidor de autorización, no escribas tú el verificador</div>
+                    <p>Con <code>spring-boot-starter-security-oauth2-resource-server</code> y <code>http.oauth2ResourceServer(...)</code>, Spring Security descarga las claves públicas del emisor, elige la correcta según la cabecera <code>kid</code> del token (así se pueden rotar las claves sin volver a desplegar) y comprueba la firma y la caducidad. Configura <code>spring.security.oauth2.resourceserver.jwt.issuer-uri</code> y también <code>...jwt.audiences</code>: si omites la segunda, <code>aud</code> no se comprueba.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — CLASSIC JWT VULNERABILITIES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Dos vulnerabilidades que vienen directamente de cómo se estructuran los JWT</h2>
+
+                <h3>1. La trampa de <code>"alg": "none"</code></h3>
+                <pre><code><span class="comment">/*
+ * The JWT spec permits a "none" algorithm for genuinely unsecured use cases.
+ * Some early JWT libraries honored whatever "alg" the ATTACKER put in the
+ * header — including "none" — and skipped signature verification entirely.
+ *
+ * Attack: take a legitimate token, change the header to {"alg":"none"},
+ * change any claim (e.g. "role":"CUSTOMER" → "role":"ADMIN"), drop the
+ * signature segment entirely. A vulnerable verifier accepts it as valid.
+ */</span>
+
+<span class="comment">// THE FIX: never let the token's own header dictate which algorithm verifies
+// it — pin the expected algorithm explicitly at verification time</span>
+<span class="class-name">Claims</span> claims = <span class="class-name">Jwts</span>.<span class="function">parser</span>()
+    .<span class="function">verifyWith</span>(verificationKey)
+    <span class="comment">// The key fixes the algorithm. In JJWT an RSA PublicKey only verifies RSA</span>
+    <span class="comment">// signatures (RS256, PS256 and their longer variants): "none" and HS256 are</span>
+    <span class="comment">// rejected outright rather than silently trusted from the header.</span>
+    .<span class="function">build</span>()
+    .<span class="function">parseSignedClaims</span>(token)
+    .<span class="function">getPayload</span>();</code></pre>
+
+                <h3>2. Confusión de algoritmos: de RS256 a HS256</h3>
+                <pre><code><span class="comment">/*
+ * If a verifier is written to accept "whatever alg the token header claims"
+ * rather than a fixed expected algorithm, a second attack becomes possible:
+ *
+ * 1. The legitimate system signs with RS256 (private key signs, public key
+ *    verifies) and publishes its RSA PUBLIC key openly, as intended.
+ * 2. An attacker crafts a forged token with header {"alg":"HS256"} and signs
+ *    it using an HMAC secret equal to... the RSA public key's bytes.
+ * 3. A verifier that naively does "look at alg in the header, then verify
+ *    using whatever key I have configured, treating it as that algorithm's
+ *    key type" ends up computing HMAC-SHA256(header.payload, publicKeyBytes)
+ *    — and since the public key is, by definition, public, the attacker CAN
+ *    compute that exact same HMAC and produce a signature that validates.
+ */</span>
+
+<span class="comment">// THE FIX is the same discipline as above: the verifier must hardcode which
+// algorithm family it expects for a given key, never derive it from the
+// token's own header. This is precisely why modern JWT libraries tie key
+// TYPE to algorithm — an RSA PublicKey object simply cannot be handed to an
+// HMAC verification path in a well-designed API.</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — WHERE TO STORE THE TOKEN CLIENT-SIDE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Almacenamiento en el cliente: <code>localStorage</code> frente a una cookie HttpOnly</h2>
+                <p>Esta decisión se debate constantemente, y la respuesta honesta es que ambas opciones cambian un riesgo por otro distinto: no hay una elección sin riesgo, solo una elección explícita.</p>
+
+                <table>
+                    <thead>
+                        <tr><th>Almacenamiento</th><th>Vulnerable a</th><th>No vulnerable a</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>localStorage</code> / <code>sessionStorage</code></td>
+                            <td>XSS: cualquier script inyectado puede leer <code>localStorage</code> directamente y llevarse el token completo</td>
+                            <td>CSRF: el token hay que adjuntarlo a mano con JavaScript, así que una petición falsificada desde otro sitio no tiene forma de incluirlo automáticamente</td>
+                        </tr>
+                        <tr>
+                            <td>Cookie <code>HttpOnly</code> + <code>Secure</code> + <code>SameSite=Strict</code></td>
+                            <td>CSRF, si <code>SameSite</code> está mal configurado o no está. Además, un script inyectado puede enviar peticiones como si fuera el usuario mientras la página esté abierta</td>
+                            <td>Robo del token mediante XSS: JavaScript no puede leer de ninguna forma el valor de una cookie <code>HttpOnly</code>, ni siquiera con una inyección de script que funcione</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <pre><code><span class="comment">// Issue the JWT as an HttpOnly, Secure, SameSite=Strict cookie rather than a
+// JSON field the client is expected to store itself</span>
+<span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">login</span>(<span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
+    <span class="class-name">Authentication</span> auth = authManager.<span class="function">authenticate</span>(
+        <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.email(), request.password())
+    );
+    <span class="class-name">String</span> token = jwtService.<span class="function">generateToken</span>(auth);
+
+    <span class="class-name">ResponseCookie</span> cookie = <span class="class-name">ResponseCookie</span>.<span class="function">from</span>(<span class="string">"access_token"</span>, token)
+        .<span class="function">httpOnly</span>(<span class="keyword">true</span>)          <span class="comment">// unreachable from JavaScript, even via a successful XSS payload</span>
+        .<span class="function">secure</span>(<span class="keyword">true</span>)            <span class="comment">// never sent over a plain HTTP connection</span>
+        .<span class="function">sameSite</span>(<span class="string">"Strict"</span>)     <span class="comment">// not attached to cross-site requests — this is what mitigates CSRF here</span>
+        .<span class="function">path</span>(<span class="string">"/"</span>)
+        .<span class="function">maxAge</span>(<span class="class-name">Duration</span>.<span class="function">ofMinutes</span>(<span class="number">15</span>))
+        .<span class="function">build</span>();
+
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.<span class="function">ok</span>().<span class="function">header</span>(<span class="class-name">HttpHeaders</span>.SET_COOKIE, cookie.<span class="function">toString</span>()).<span class="function">build</span>();
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Siendo honestos con la contrapartida: aquí <code>SameSite=Strict</code> hace trabajo de verdad</div>
+                    <p><code>HttpOnly</code> cierra por completo la vía de robo del token mediante XSS: es la protección más fuerte y decisiva de las dos, porque las vulnerabilidades XSS son comunes y un token robado funciona desde la máquina del atacante. No hace inofensivo el XSS: un script puede seguir actuando como el usuario mientras la página esté abierta. <code>SameSite=Strict</code> es lo que evita que esta elección reabra la puerta al CSRF: sin él, el navegador seguiría adjuntando la cookie automáticamente a una petición falsificada desde otro sitio y, a diferencia de lo que ocurre con <code>localStorage</code>, el atacante ni siquiera necesitaría leer el valor del token para aprovecharlo: le bastaría con provocar la petición. El modo Strict implica que la cookie tampoco se envía en una navegación principal que llegue desde un sitio externo (un usuario que pulsa un enlace de un correo aparece sin sesión y tiene que volver a entrar). <code>Lax</code> es la solución intermedia habitual cuando ese coste de UX concreto no es aceptable, a cambio de permitir la cookie en las navegaciones GET principales desde otros sitios. En ambos casos, <code>SameSite</code> funciona por sitio, no por origen: un subdominio comprometido cuenta como el mismo sitio. Mantén activa la protección CSRF de Spring Security cuando el token viaje en una cookie.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — ACCESS + REFRESH TOKENS AND REVOCATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Access token y refresh token: vivir sin revocación instantánea</h2>
+                <p>Un token sin estado no se puede revocar individualmente antes de que caduque sin reintroducir algún tipo de estado compartido, que es justo la dependencia que los JWT pretenden evitar. La mitigación práctica es que el <strong>access token</strong> dure poco (minutos, como se ve arriba) y acompañarlo de un <strong>refresh token</strong> de mayor duración que sí se registra y se puede revocar, porque se comprueba en un almacén en cada uso en lugar de confiar solo en su firma.</p>
+
+                <pre><code><span class="annotation">@PostMapping</span>(<span class="string">"/refresh"</span>)
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; refresh(<span class="annotation">@CookieValue</span>(<span class="string">"refresh_token"</span>) <span class="class-name">String</span> refreshToken) {
+    <span class="comment">// Refresh tokens ARE looked up against a store — this is the deliberate</span>
+    <span class="comment">// point where revocability re-enters the design, in exchange for one</span>
+    <span class="comment">// lookup per refresh instead of one lookup per request. The store only</span>
+    <span class="comment">// keeps a hash: a leaked table must not contain usable tokens.</span>
+    <span class="class-name">RefreshTokenRecord</span> stored = refreshTokenRepository.findByTokenHash(sha256(refreshToken))
+        .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Invalid refresh token"</span>));
+
+    <span class="comment">// An already rotated token has come back: either the customer or a thief is</span>
+    <span class="comment">// using an old copy, and you can't tell which. Revoke every token descended</span>
+    <span class="comment">// from that login. Do it in its own transaction, or the exception undoes it.</span>
+    <span class="keyword">if</span> (stored.isRevoked()) {
+        refreshTokenService.revokeFamily(stored.getFamilyId());
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Refresh token reuse detected"</span>);
+    }
+    <span class="keyword">if</span> (stored.getExpiresAt().isBefore(<span class="class-name">Instant</span>.now())) {
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Expired refresh token"</span>);
+    }
+
+    <span class="comment">// Rotate on every use: revoke the old refresh token, issue a new one in the</span>
+    <span class="comment">// same family. A stolen token stops working as soon as either side refreshes.</span>
+    stored.revoke();
+    refreshTokenRepository.save(stored);
+    <span class="class-name">String</span> newAccessToken = jwtService.generateToken(stored.toAuthentication());
+    <span class="class-name">String</span> newRefreshToken = refreshTokenService.issue(stored.getUsername(), stored.getFamilyId());
+
+    <span class="comment">// ... set both as HttpOnly/Secure/SameSite cookies, same as login</span>
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok().build();
+}</code></pre>
+
+                <table>
+                    <thead>
+                        <tr><th>Token</th><th>Duración</th><th>¿Revocable antes de caducar?</th><th>Quién lo verifica</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><strong>Access token</strong></td><td>Minutos</td><td>No: verificación sin estado, solo por la firma</td><td>Cualquier servidor de recursos que tenga la clave pública</td></tr>
+                        <tr><td><strong>Refresh token</strong></td><td>De días a semanas</td><td>Sí: se consulta en un almacén en cada uso</td><td>Solo el servidor de autorización que lo emitió</td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Trata el payload de un JWT como visible, no como secreto: nunca pongas en un claim una contraseña, un número de tarjeta u otro valor confidencial</li>
+                        <li>Usa RS256/ES256 (asimétricos) para los tokens que verifica más de un servicio; reserva HS256 para un único servicio que emite y verifica sus propios tokens</li>
+                        <li>Fija el algoritmo de firma esperado al verificar: nunca lo deduzcas de la cabecera del propio token</li>
+                        <li>Valida siempre <code>exp</code>, <code>iss</code> y <code>aud</code> en cada verificación, no solo la firma</li>
+                        <li>Guarda el token en una cookie <code>HttpOnly</code>, <code>Secure</code> y <code>SameSite</code> en lugar de en <code>localStorage</code> cuando el cliente sea un navegador</li>
+                        <li>Haz que los access tokens duren poco y acompáñalos de un refresh token rotatorio y respaldado por un almacén, para tener la revocación que un JWT puro no puede dar</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No guardes un JWT en <code>localStorage</code> "por sencillez": cualquier XSS que funcione en la página lo lee directamente y se lleva el acceso completo a la cuenta</li>
+                        <li>No aceptes <code>"alg":"none"</code> ni dejes que la cabecera del token dicte el algoritmo de verificación</li>
+                        <li>No emitas access tokens de larga duración "para evitar llamadas de refresh": eso es renunciar directamente a la única mitigación disponible para la falta de revocación instantánea</li>
+                        <li>No omitas la validación de <code>aud</code> en una arquitectura de microservicios: un token emitido legítimamente para un servicio no debería aceptarlo otro que nunca debió confiar en él</li>
+                        <li>No confundas "la firma es válida" con "hay que confiar en este token": la caducidad, el emisor y la audiencia siguen necesitando comprobaciones explícitas</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Un JWT va cifrado?</summary>
+                        <p>No. La cabecera y el payload de un JWT van <em>codificados</em> en base64url, que es una representación de texto reversible, no un cifrado: cualquiera que tenga el token puede decodificarlo y leer todos los claims. La firma solo demuestra que el contenido no se alteró después de que el emisor lo firmara; aporta integridad, no confidencialidad.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuáles son las tres partes de un JWT?</summary>
+                        <p>La cabecera (algoritmo y tipo de token), el payload (los claims: sujeto, caducidad, datos propios) y la firma (calculada sobre la cabecera y el payload con la clave de firma del emisor), unidas por puntos y codificadas cada una en base64url.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre HS256 y RS256?</summary>
+                        <p>HS256 es simétrico: el mismo secreto firma y verifica el token, así que a todo el que necesite verificar hay que confiarle también el secreto con el que se podría falsificar uno. RS256 es asimétrico: una clave privada firma y una clave pública verifica; la pública se puede distribuir libremente a cualquier número de servicios sin exponer nunca la capacidad de falsificar un token.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Explica el ataque de confusión de algoritmos de RS256 a HS256 y por qué la culpa es de quien verifica, no del algoritmo.</summary>
+                        <p>Si un servicio firma los tokens con RS256 y publica su clave pública RSA (como debe ser, para que otros servicios puedan verificar), se puede engañar a un verificador mal escrito que se fíe del campo "alg" de la cabecera del propio token en lugar de fijar el algoritmo esperado: un atacante construye un token con la cabecera <code>{"alg":"HS256"}</code> y calcula una firma HMAC-SHA256 usando los bytes de la clave pública RSA como secreto HMAC. Como la clave pública es, por definición, pública, el atacante puede calcular esa firma exacta, y el verificador ingenuo, configurado solo con "aquí tienes una clave, verifica con el algoritmo que diga la cabecera", la acepta como válida. La solución es de arquitectura: el verificador debe vincular un algoritmo esperado concreto a un tipo de clave concreto al configurarse, y nunca deducir el algoritmo de una entrada que controla el atacante.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un equipo decide guardar los JWT en localStorage porque es más sencillo que gestionar cookies, y mitiga el riesgo saneando de forma agresiva toda la entrada del usuario para evitar XSS. ¿Es una contrapartida aceptable?</summary>
+                        <p>Es una apuesta a que un único control no falle nunca, en una aplicación lo bastante grande como para que "sanear de forma agresiva toda la entrada del usuario" sea algo que hay que mantener continuamente, no un logro de una sola vez: cada funcionalidad nueva, cada librería de terceros, cada renderizador de markdown o editor de texto enriquecido que se añada después es una nueva oportunidad de reintroducir un hueco de XSS. Una cookie <code>HttpOnly</code> deja el token totalmente fuera del alcance de JavaScript, así que un único bug de XSS no entrega un token que funcione en cualquier sitio, aunque la capa de saneado acabe fallando en alguna parte. A cambio asumes la exposición a CSRF, que <code>SameSite=Strict</code> (o <code>Lax</code>, con el coste de UX señalado) resuelve directamente. En la mayoría de las aplicaciones reales, defenderse de una categoría de bug que reaparece inevitablemente (XSS, en un código que crece) vale más que defenderse de otra que el framework cierra en un único sitio (CSRF, con <code>SameSite</code> más el token CSRF de Spring Security).</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Tus servidores de recursos verifican los JWT totalmente sin conexión, con una clave pública en caché y sin llamar al servidor de autorización. La cuenta de un cliente se ve comprometida y tienes que cortar su acceso de inmediato. ¿Qué puedes hacer realmente y qué no?</summary>
+                        <p>No puedes invalidar los access tokens ya emitidos antes de que caduquen: esa capacidad es justo a la que se renunció a cambio de poder verificar sin conexión. Lo que sí puedes hacer: revocar de inmediato los refresh tokens del cliente en el almacén que los registra, lo que impide que se emita cualquier access token nuevo a partir de entonces; apoyarte en que los access tokens duran poco (minutos) para limitar cuánto tiempo sigue siendo útil el acceso comprometido; y, si el modelo de amenazas exige de verdad una revocación instantánea y tajante incluso a mitad de vida, volver a añadir una comprobación que el modelo sin conexión pretendía evitar: una lista ligera de valores <code>jti</code> revocados que consulten los servidores de recursos, aceptando la dependencia del estado compartido para ese caso concreto y poco frecuente, y no para todas las peticiones.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="auth-vs-authz.html" class="related-link"><span class="related-icon">🪪</span>Autenticación frente a autorización</a> <a href="https-ssl.html" class="related-link"><span class="related-icon">🛡️</span>HTTPS y SSL/TLS</a> <a href="password-hashing.html" class="related-link"><span class="related-icon">🔒</span>Hashing de contraseñas</a> <a href="session-mgmt.html" class="related-link"><span class="related-icon">🍪</span>Gestión de sesiones</a> <a href="oauth.html" class="related-link"><span class="related-icon">🔗</span>OAuth 2.0</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

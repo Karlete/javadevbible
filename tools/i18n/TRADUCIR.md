@@ -104,6 +104,20 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | keyset pagination | paginación por clave |
 | rollback, snapshot isolation, write skew, gap lock, CTE, fsync | igual (en inglés) |
 | raw JDBC | JDBC a pelo |
+| authentication / authorization | autenticación / autorización |
+| password hashing | hashing de contraseñas |
+| work factor | factor de trabajo |
+| timing attack | ataque de temporización |
+| brute force | fuerza bruta |
+| session fixation / hijacking | fijación / secuestro de sesión |
+| idle / absolute timeout | timeout de inactividad / absoluto |
+| sticky session | sesión fija (sticky) |
+| revocation | revocación |
+| self-signed certificate | certificado autofirmado |
+| chain of trust | cadena de confianza |
+| resource server / authorization server | servidor de recursos / servidor de autorización |
+| claim, scope, grant, payload, salt, pepper, passkey, handshake, bearer token, access token, refresh token, ID token | igual (en inglés) |
+| plain HTTP | HTTP sin cifrar |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 

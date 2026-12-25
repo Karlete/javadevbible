@@ -6,6 +6,9 @@
     <title>HTTPS &amp; TLS for Java Developers - JavaDev Bible</title>
     <meta name="description" content="The transport encryption every login silently depends on — the TLS handshake, the certificate chain, and where TLS termination leaves data unprotected.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/security/https-ssl.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/security/https-ssl.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/https-ssl.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/security/https-ssl.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="HTTPS &amp; TLS for Java Developers">
@@ -76,6 +79,7 @@
             </nav>
             <h1>HTTPS &amp; SSL/TLS</h1>
             <p class="topic-subtitle">The transport-layer encryption every authentication mechanism in this section silently depends on — the handshake, the certificate chain, and where TLS termination actually leaves your data unprotected</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#security" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -101,9 +105,10 @@
             <section class="content-section">
                 <h2>What is HTTPS/TLS — and Why Does Every Other Security Mechanism Depend On It?</h2>
                 <p><strong>HTTPS</strong> is HTTP running over <strong>TLS (Transport Layer
-                    Security)</strong> — the same request/response protocol, but every byte
-                    on the wire is encrypted, integrity-checked, and tied to a verified
-                    server identity before a single header is exchanged. "SSL" is the name
+                    Security)</strong> — the same request/response protocol, but the server's
+                    identity is verified before the first request, and every HTTP byte, headers
+                    included, is encrypted and integrity-checked. What stays visible is the
+                    server's IP address and, usually, its host name. "SSL" is the name
                     everyone still uses out of habit; the actual protocol has been TLS since
                     1999, and every version of SSL itself (2.0, 3.0) is now considered
                     broken and disabled by every modern browser and server.</p>
@@ -141,8 +146,9 @@
             .<span class="function">includeSubDomains</span>(<span class="keyword">true</span>)
             .<span class="function">maxAgeInSeconds</span>(<span class="number">31536000</span>)))
         .<span class="function">build</span>();
-    <span class="comment">// Now the same checkout endpoint rejects plain HTTP outright, and every
-    // subsequent visit is told by HSTS to never even attempt HTTP again.</span>
+    <span class="comment">// A plain HTTP request now gets a redirect to https://, and HSTS tells the browser</span>
+    <span class="comment">// to go straight to HTTPS from then on. The redirect cannot protect what was already</span>
+    <span class="comment">// sent: that first request did travel in plaintext.</span>
 }</code></pre>
                 </figure>
             </section>
@@ -156,8 +162,9 @@
                     have never spoken before and share no secret, yet they need to agree on
                     a symmetric encryption key strong enough to protect an entire session —
                     without an eavesdropper who sees every message being able to derive that
-                    same key. Asymmetric cryptography (the server's certificate key pair)
-                    solves the bootstrap; a symmetric cipher does the actual bulk encryption,
+                    same key. Asymmetric cryptography solves the bootstrap: an ephemeral
+                    Diffie-Hellman exchange agrees the key, and the certificate's key pair signs
+                    the handshake to prove who the server is. A symmetric cipher does the actual bulk encryption,
                     because asymmetric operations are far too slow to encrypt every request
                     and response.</p>
 
@@ -176,8 +183,8 @@
  * legacy cipher suites (RC4, static RSA key exchange with no forward secrecy)
  * that TLS 1.3 removed outright. This is why "downgrade attacks" — tricking
  * a client into negotiating TLS 1.0/1.1 or a weak cipher — were a real class
- * of vulnerability against 1.2 deployments and are largely closed by 1.3
- * refusing to offer the weak options at all.
+ * of vulnerability against 1.2 deployments and are largely closed by 1.3, which
+ * drops the weak options and signs the whole negotiation.
  */</span></code></pre>
 
                 <div class="info-box note">
@@ -190,8 +197,8 @@
                         because the actual session keys were never derived from — or
                         recoverable from — that long-term key. This is why the older, static
                         RSA key-exchange cipher suites (where the session key <em>was</em>
-                        derivable from the certificate's private key) are disabled by
-                        default in every current server and browser.</p>
+                        derivable from the certificate's private key) do not exist in TLS 1.3,
+                        and the JDK disables them by default since version 24.</p>
                 </div>
             </section>
 
@@ -202,7 +209,7 @@
                 <h2>Certificates and the Chain of Trust</h2>
                 <p>A TLS certificate (X.509 format) binds a public key to a domain name and
                     is itself signed by a Certificate Authority (CA). The browser doesn't
-                    trust your certificate directly — it trusts a short list of root CAs
+                    trust your certificate directly — it trusts a list of root CAs
                     baked into the OS or browser, and verifies a signature chain from your
                     certificate up to one of those roots.</p>
 
@@ -220,9 +227,9 @@
  * A server must send the leaf AND the intermediate certificate(s) — the root
  * is never sent, since the client already has it. Forgetting to include the
  * intermediate is one of the most common TLS misconfigurations: it works
- * fine in browsers that cache the intermediate from a previous visit to any
- * site using the same CA, and fails mysteriously for API clients, mobile
- * apps, and curl, which don't have that cache.
+ * fine in browsers that already have the intermediate or download it on their
+ * own, and fails mysteriously for API clients, mobile apps, and curl, which
+ * do neither.
  */</span></code></pre>
 
                 <table>
@@ -255,9 +262,10 @@
                         the chain of trust: nobody vouches that the public key actually
                         belongs to <code>shop.example.com</code> rather than to whoever is
                         currently sitting in the middle of the connection. Self-signed
-                        certificates are fine for local development and internal
-                        service-to-service traffic on a network you control (see mTLS
-                        below); they are never appropriate for a public-facing endpoint,
+                        certificates are fine for local development. For internal
+                        service-to-service traffic, a private CA of your own is easier to
+                        manage than loose self-signed certificates (see mTLS below). Neither is
+                        appropriate for a public-facing endpoint,
                         because the browser's "not trusted" warning trains users to click
                         through security warnings — which is precisely the habit that makes
                         real phishing attacks against them succeed later.</p>
@@ -273,23 +281,39 @@
                     most production TLS confusion.</p>
 
                 <h3>Topology A — Spring Boot terminates TLS directly</h3>
-                <pre><code><span class="comment"># application.yml — the embedded Tomcat/Netty server holds the certificate</span>
+                <pre><code><span class="comment"># application.yml — the embedded server holds the certificate</span>
 server:
-  port: <span class="number">8443</span>
+  port: 8443
   ssl:
-    enabled: <span class="keyword">true</span>
+    enabled: true
     key-store: classpath:keystore.p12
-    key-store-password: <span class="string">${KEYSTORE_PASSWORD}</span>   <span class="comment"># never hardcode — inject via environment/secrets manager</span>
+    key-store-password: ${KEYSTORE_PASSWORD}   <span class="comment"># never hardcode — inject via environment/secrets manager</span>
     key-store-type: PKCS12
     key-alias: shop-example-com
     protocol: TLS
-    enabled-protocols: TLSv1.3,TLSv1.2   <span class="comment"># explicitly exclude TLS 1.0/1.1</span></code></pre>
+    enabled-protocols: TLSv1.3,TLSv1.2   <span class="comment"># the JDK already disables 1.0 and 1.1; this makes it explicit</span>
+
+<span class="comment"># Alternative since Spring Boot 3.1: an SSL bundle with the PEM files your ACME</span>
+<span class="comment"># client writes. With reload-on-update, a renewed certificate needs no restart.</span>
+spring:
+  ssl:
+    bundle:
+      pem:
+        shop:
+          reload-on-update: true
+          keystore:
+            certificate: file:/etc/certs/fullchain.pem   <span class="comment"># leaf + intermediate</span>
+            private-key: file:/etc/certs/privkey.pem
+server:
+  port: 8443
+  ssl:
+    bundle: shop</code></pre>
 
                 <h3>Topology B — TLS terminates upstream (load balancer / reverse proxy)</h3>
                 <pre><code><span class="comment">## nginx / ALB / Cloudflare terminates HTTPS; the app receives plain HTTP
 ## on a private network segment the public internet cannot reach directly.
 ## This is the far more common production setup — certificate rotation,
-## OCSP stapling, and cipher policy are centralized at the edge instead of
+## protocol versions, and cipher policy are centralized at the edge instead of
 ## being redeployed with every service.</span>
 
 <span class="comment"># application.yml — tell Spring the original request was HTTPS even though
@@ -317,11 +341,15 @@ server:
                         Spring will trust an <code>X-Forwarded-Proto</code> header from
                         <em>whatever sent the request</em> — if that setting is enabled on a
                         server reachable directly from the public internet (bypassing the
-                        load balancer), a client can forge <code>X-Forwarded-Proto:
-                        https</code> and trick the app into treating an actually-insecure
-                        connection as secure, silently defeating <code>redirectToHttps()</code>
-                        and Secure-flagged cookies. Only enable it on servers that are
-                        network-unreachable except through the trusted proxy.</p>
+                        load balancer), a client can forge them all:
+                        <code>X-Forwarded-Proto: https</code> skips
+                        <code>redirectToHttps()</code>, a false <code>X-Forwarded-For</code>
+                        gets around rate limits and IP allowlists, and a false
+                        <code>X-Forwarded-Host</code> ends up in the links your app generates,
+                        such as the one in a password-reset e-mail. Only enable it on servers that are
+                        network-unreachable except through the trusted proxy. On Tomcat,
+                        <code>web-server</code> is stricter than <code>framework</code>: it only
+                        honours these headers when the request comes from a private address.</p>
                 </div>
 
                 <h3>Enforcing HTTPS and HSTS at the application layer</h3>
@@ -338,15 +366,16 @@ server:
             // Spring Security 6.5.</span>
             .<span class="function">redirectToHttps</span>(<span class="class-name">Customizer</span>.withDefaults())
 
-            <span class="comment">// HSTS tells the browser to never attempt plain HTTP for this domain
-            // again, for the given max-age — this closes the window where a
-            // user typing "example.com" gets an initial plaintext request
-            // that a network attacker could intercept before any redirect.</span>
+            <span class="comment">// HSTS tells the browser to never attempt plain HTTP for this domain</span>
+            <span class="comment">// again, for the given max-age. Spring Security already sends it on</span>
+            <span class="comment">// HTTPS responses (one year, subdomains included); here it is explicit.</span>
+            <span class="comment">// preload only takes effect once you submit the domain to the browsers'</span>
+            <span class="comment">// list (hstspreload.org), and getting off that list takes months.</span>
             .<span class="function">headers</span>(headers -> headers
                 .<span class="function">httpStrictTransportSecurity</span>(hsts -> hsts
                     .<span class="function">includeSubDomains</span>(<span class="keyword">true</span>)
                     .<span class="function">preload</span>(<span class="keyword">true</span>)
-                    .<span class="function">maxAgeInSeconds</span>(<span class="number">31536000</span>)   <span class="comment">// 1 year — the realistic minimum for HSTS preload list eligibility</span>
+                    .<span class="function">maxAgeInSeconds</span>(<span class="number">31536000</span>)   <span class="comment">// 1 year — the minimum the preload list accepts</span>
                 )
             )
             .<span class="function">build</span>();
@@ -367,9 +396,10 @@ server:
                     before accepting the connection. This is the right tool for
                     service-to-service traffic where both parties are known in advance —
                     the classic e-commerce example is your order service calling an
-                    internal payment or inventory service, or a payment provider's webhook
-                    endpoint verifying that a callback genuinely originated from the
-                    provider's infrastructure and not from a forged request.</p>
+                    internal payment or inventory service. Some payment providers also
+                    support it for their webhooks, although most sign the payload instead.
+                    Issue the client certificates from a private CA: public ones are leaving
+                    that use, and Let's Encrypt stopped supporting it in 2026.</p>
 
                 <pre><code><span class="comment"># application.yml — require and verify a client certificate</span>
 server:
@@ -413,17 +443,22 @@ server:
                         </tr>
                         <tr>
                             <td><strong>Mixed content</strong></td>
-                            <td>Page loads over HTTPS but an image/script/stylesheet is fetched via a hardcoded <code>http://</code> URL — the browser blocks or warns</td>
-                            <td>Use protocol-relative or explicit <code>https://</code> URLs for every asset, never hardcode <code>http://</code></td>
+                            <td>Page loads over HTTPS but an image/script/stylesheet is fetched via a hardcoded <code>http://</code> URL — the browser blocks scripts and styles, and upgrades images to HTTPS or drops them</td>
+                            <td>Use relative or explicit <code>https://</code> URLs for every asset, never hardcode
+                    <code>http://</code></td>
                         </tr>
                         <tr>
                             <td><strong>Expired certificate</strong></td>
                             <td>Full-page browser interstitial warning, all traffic effectively stops</td>
-                            <td>Automate renewal (Let's Encrypt/certbot with a cron/systemd timer) and monitor expiry with alerting well before the 90-day window closes</td>
+                            <td>Automate renewal with an ACME client (certbot, for example) and alert on expiry.
+                    Public certificates can last at most 200 days since March 2026, 100
+                    from March 2027 and 47 from March 2029; Let's Encrypt goes from 90
+                    days to 64 in February 2027</td>
                         </tr>
                         <tr>
                             <td><strong>Trusting <code>X-Forwarded-Proto</code> from an untrusted network</strong></td>
-                            <td><code>redirectToHttps()</code> and Secure cookies silently pass even over a real plaintext connection</td>
+                            <td><code>redirectToHttps()</code> lets plaintext requests through, and the client IP
+                    and host the app sees can be forged</td>
                             <td>Only enable <code>server.request.header.forwarded.strategy</code> on servers unreachable except via the trusted proxy</td>
                         </tr>
                         <tr>
@@ -454,8 +489,8 @@ server:
 
                     <h3>❌ Don't</h3>
                     <ul>
-                        <li>Don't hardcode <code>http://</code> in any asset URL on an HTTPS page — mixed content gets blocked and is a code smell that active-content injection was possible</li>
-                        <li>Don't trust <code>X-Forwarded-Proto</code> from a server reachable directly from the public internet — it lets a client spoof "this connection was secure" over a plaintext request</li>
+                        <li>Don't hardcode <code>http://</code> in any asset URL on an HTTPS page — mixed content gets blocked, and a script loaded that way could be replaced in transit</li>
+                        <li>Don't trust <code>X-Forwarded-Proto</code> from a server reachable directly from the public internet — it lets a client spoof "this connection was secure", its own IP address and the host name</li>
                         <li>Don't treat "TLS terminates at the load balancer" as "the data is protected end-to-end" — the internal hop is a separate connection with its own trust requirements</li>
                         <li>Don't use a self-signed certificate on a public-facing endpoint — it trains users to click through trust warnings</li>
                         <li>Don't assume mTLS replaces application-level authorization — a valid client certificate answers "who," never "what they're allowed to do"</li>
@@ -489,9 +524,8 @@ server:
                     browser already trusts. The server must send the leaf and the
                     intermediate certificate(s) — the root is never sent, since the client
                     already has it pre-installed. Omitting the intermediate is a common
-                    misconfiguration that happens to work in browsers that cached it from a
-                    prior visit elsewhere, but fails for API clients that have no such
-                    cache.</p>
+                    misconfiguration that happens to work in browsers that already have it
+                            or download it on their own, but fails for API clients that do neither.</p>
                     </details>
 
                     <details class="qa">
@@ -499,9 +533,10 @@ server:
                         <p>HTTP Strict Transport Security is a response header that tells the
                     browser to never attempt a plain HTTP connection to this domain again
                     for a specified duration. It protects against SSL-stripping attacks,
-                    where a network attacker intercepts a user's very first plaintext
-                    request (before any redirect to HTTPS can happen) and proxies the rest
-                    of the session over HTTP while presenting HTTPS to the user.</p>
+                    where a network attacker intercepts a plaintext request before it is
+                            redirected and keeps the victim on HTTP while talking HTTPS to the real
+                            server. The very first visit is still exposed, because the browser has not
+                            seen the header yet, unless the domain is in the browsers' preload list.</p>
                     </details>
                 </div>
 
@@ -533,19 +568,20 @@ server:
                     backward compatibility. An attacker positioned on the network path could
                     manipulate the negotiation to force both sides down to the weakest
                     mutually supported option. TLS 1.3 closes this by removing the weak
-                    options from the protocol entirely rather than just discouraging their
-                    use.</p>
+                    options from the protocol entirely and by signing the whole negotiation,
+                            so any change to it is detected.</p>
                     </details>
 
                     <details class="qa">
                         <summary>A Spring Boot service sets <code>server.request.header.forwarded.strategy=framework</code> so it can trust <code>X-Forwarded-Proto</code> from its load balancer. What goes wrong if that same service is also reachable directly, bypassing the load balancer?</summary>
-                        <p>Any client that reaches the service directly can forge an
-                    <code>X-Forwarded-Proto: https</code> header on a genuinely plaintext
-                    HTTP request. The framework will treat the connection as secure — Spring
-                    Security's <code>redirectToHttps()</code> check passes, cookies marked
-                    <code>Secure</code> get set and sent over that "internally trusted"
-                    plaintext connection, and the entire channel-security guarantee is
-                    silently defeated. The fix isn't in application code at all: the
+                        <p>Any client that reaches the service directly can forge every
+                            <code>X-Forwarded-*</code> header. With <code>X-Forwarded-Proto: https</code>
+                            on a plaintext request, the framework treats the connection as secure and
+                            <code>redirectToHttps()</code> does nothing. The more useful forgeries for an
+                            attacker are the other ones: <code>X-Forwarded-For</code> hides their address
+                            from rate limits, IP allowlists and audit logs, and
+                            <code>X-Forwarded-Host</code> puts their domain in the absolute links the app
+                            generates. The fix isn't in application code at all: the
                     application server must be network-unreachable except through the
                     trusted proxy — a security group, firewall rule, or private subnet that
                     makes the direct path physically impossible, not just discouraged.</p>

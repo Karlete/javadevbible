@@ -6,6 +6,9 @@
     <title>OAuth 2.0 &amp; OpenID Connect Explained - JavaDev Bible</title>
     <meta name="description" content="OAuth 2.0 is delegated authorisation, not login: the four roles, the one flow you should use, and the identity layer OpenID Connect adds on top.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/security/oauth.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/security/oauth.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/oauth.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/security/oauth.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="OAuth 2.0 &amp; OpenID Connect Explained">
@@ -76,6 +79,7 @@
             </nav>
             <h1>OAuth 2.0</h1>
             <p class="topic-subtitle">A delegated authorization protocol, not a login mechanism — the four roles, the one flow you should actually use, and where OpenID Connect adds the identity layer OAuth2 deliberately leaves out</p>
+            <p class="reviewed-stamp">Checked against Spring Security 7.2 · RFC 9700 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#security" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -134,7 +138,8 @@
 <span class="keyword">public class</span> <span class="class-name">ShippingSyncService</span> {
     <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">buildAuthorizationUrl</span>(<span class="class-name">String</span> state, <span class="class-name">String</span> codeChallenge) {
         <span class="keyword">return</span> <span class="class-name">UriComponentsBuilder</span>.<span class="function">fromUriString</span>(<span class="string">"https://carrier.example.com/oauth2/authorize"</span>)
-            .<span class="function">queryParam</span>(<span class="string">"client_id"</span>, <span class="string">"shop-example-com"</span>)
+            .queryParam(<span class="string">"client_id"</span>, <span class="string">"shop-example-com"</span>)
+            .queryParam(<span class="string">"redirect_uri"</span>, <span class="string">"https://shop.example.com/carrier/callback"</span>)
             .<span class="function">queryParam</span>(<span class="string">"scope"</span>, <span class="string">"shipments:read"</span>)   <span class="comment">// exactly this, nothing more</span>
             .<span class="function">queryParam</span>(<span class="string">"response_type"</span>, <span class="string">"code"</span>)
             .<span class="function">queryParam</span>(<span class="string">"state"</span>, state)
@@ -197,10 +202,11 @@
                     remains the current recommendation for anything a human logs into — a
                     browser SPA, a mobile app, or a traditional server-rendered web app:
                     <strong>Authorization Code with PKCE</strong> (Proof Key for Code
-                    Exchange, RFC 7636). Current best practice (RFC 9700) recommends PKCE
-                    for every client type, not just the traditionally "public" ones without
-                    a client secret — it closes an authorization-code-interception window
-                    that a client secret alone doesn't fully protect against.</p>
+                    Exchange, RFC 7636). Current best practice (RFC 9700) requires PKCE for
+                    public clients, the ones without a client secret, and recommends it for
+                    the rest: it stops a stolen authorization code from being used, even
+                    through a client that does have a secret. Devices without a browser,
+                    such as a TV, have a grant of their own (RFC 8628).</p>
 
                 <pre><code><span class="comment">/*
  * 1. Client generates a random "code_verifier", derives a "code_challenge"
@@ -214,8 +220,8 @@
  *    short-lived, single-use "authorization code."
  *
  * 4. Client exchanges the code for tokens by calling the authorization
- *    server's token endpoint DIRECTLY (server-to-server, not via the
- *    browser) — presenting the ORIGINAL code_verifier alongside the code.
+ *    server's token endpoint DIRECTLY (its own HTTPS request, not a
+ *    redirect) — presenting the ORIGINAL code_verifier alongside the code.
  *
  * 5. Authorization server re-derives the challenge from the presented
  *    verifier and checks it matches what it received in step 1. If an
@@ -224,8 +230,10 @@
  *    redeem it — they never had the original code_verifier, only the code.
  */</span>
 
+<span class="comment">// What happens underneath. In a Spring application you don't write this:</span>
+<span class="comment">// since version 7, Spring Security's OAuth2 client uses PKCE by default.</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">PkceService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">PkceService</span> {
 
     <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">generateCodeVerifier</span>() {
         <span class="keyword">byte</span>[] bytes = <span class="keyword">new byte</span>[<span class="number">32</span>];
@@ -246,13 +254,13 @@
                         directly in the browser's URL fragment, with no code-exchange step
                         at all — it exposed the token to browser history, referrer headers,
                         and any script on the page, and current OAuth2 security guidance
-                        deprecates it outright in favor of Authorization Code with PKCE, even
-                        for pure single-page applications. The <strong>Resource Owner
+                        (RFC 9700) advises against it in favor of Authorization Code with PKCE,
+                        even for pure single-page applications. The <strong>Resource Owner
                         Password Credentials</strong> grant has the client collect the
                         user's actual username and password directly and exchange them for a
                         token — which defeats the entire premise of OAuth2 (the client never
-                        sees the password) and should only ever appear, if at all, in a
-                        first-party migration path being actively phased out.</p>
+                        sees the password), and RFC 9700 forbids it outright. OAuth 2.1, still
+                        a draft in December 2026, removes both grants.</p>
                 </div>
             </section>
 
@@ -284,32 +292,44 @@ spring:
           supplier:
             token-uri: https://api.supplier.example.com/oauth2/token
 
+<span class="annotation">@Configuration</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ServiceClientConfig</span> {
+
+    <span class="comment">// The default manager reads the current HTTP request, so in a scheduled job it fails</span>
+    <span class="comment">// with "servletRequest cannot be null". This one works outside a request and</span>
+    <span class="comment">// supports client_credentials with no further configuration.</span>
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">OAuth2AuthorizedClientManager</span> serviceClientManager(
+            <span class="class-name">ClientRegistrationRepository</span> registrations, <span class="class-name">OAuth2AuthorizedClientService</span> clients) {
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">AuthorizedClientServiceOAuth2AuthorizedClientManager</span>(registrations, clients);
+    }
+}
+
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">SupplierInventorySync</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">SupplierInventorySync</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">OAuth2AuthorizedClientManager</span> clientManager;
-    <span class="keyword">private final</span> <span class="class-name">RestClient</span> restClient;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">OAuth2AuthorizedClientManager</span> clientManager;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">RestClient</span> restClient;
 
-    <span class="keyword">public</span> <span class="function">SupplierInventorySync</span>(<span class="class-name">OAuth2AuthorizedClientManager</span> clientManager, <span class="class-name">RestClient.Builder</span> builder) {
+    <span class="keyword">public</span> <span class="class-name">SupplierInventorySync</span>(<span class="class-name">OAuth2AuthorizedClientManager</span> clientManager, <span class="class-name">RestClient</span>.<span class="class-name">Builder</span> builder) {
         <span class="keyword">this</span>.clientManager = clientManager;
-        <span class="keyword">this</span>.restClient = builder.<span class="function">build</span>();
+        <span class="keyword">this</span>.restClient = builder.build();
     }
 
-    <span class="keyword">public void</span> <span class="function">syncInventory</span>() {
+    <span class="keyword">public</span> <span class="class-name">InventorySnapshot</span> fetchInventory() {
         <span class="class-name">OAuth2AuthorizeRequest</span> request = <span class="class-name">OAuth2AuthorizeRequest</span>
-            .<span class="function">withClientRegistrationId</span>(<span class="string">"supplier-api"</span>)
-            .<span class="function">principal</span>(<span class="string">"inventory-sync-job"</span>)
-            .<span class="function">build</span>();
+            .withClientRegistrationId(<span class="string">"supplier-api"</span>)
+            .principal(<span class="string">"inventory-sync-job"</span>)
+            .build();
 
-        <span class="class-name">OAuth2AuthorizedClient</span> client = clientManager.<span class="function">authorize</span>(request);
-        <span class="class-name">String</span> accessToken = client.<span class="function">getAccessToken</span>().<span class="function">getTokenValue</span>();
-        <span class="comment">// Spring's manager transparently handles requesting and caching this token
-        // for its lifetime — application code never manually re-implements the
-        // token request/refresh cycle.</span>
+        <span class="class-name">OAuth2AuthorizedClient</span> client = clientManager.authorize(request);
+        <span class="class-name">String</span> accessToken = client.getAccessToken().getTokenValue();
+        <span class="comment">// Spring's manager requests the token, caches it and asks for a new one when it</span>
+        <span class="comment">// expires — application code never re-implements that cycle.</span>
 
-        restClient.<span class="function">get</span>().<span class="function">uri</span>(<span class="string">"https://api.supplier.example.com/inventory"</span>)
-            .<span class="function">header</span>(<span class="class-name">HttpHeaders</span>.AUTHORIZATION, <span class="string">"Bearer "</span> + accessToken)
-            .<span class="function">retrieve</span>().<span class="function">body</span>(<span class="class-name">InventorySnapshot</span>.<span class="keyword">class</span>);
+        <span class="keyword">return</span> restClient.get().uri(<span class="string">"https://api.supplier.example.com/inventory"</span>)
+            .header(<span class="class-name">HttpHeaders</span>.AUTHORIZATION, <span class="string">"Bearer "</span> + accessToken)
+            .retrieve().body(<span class="class-name">InventorySnapshot</span>.<span class="keyword">class</span>);
     }
 }</code></pre>
             </section>
@@ -345,12 +365,13 @@ spring:
 <span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
 
     <span class="annotation">@Bean</span>
-    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> filterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
         <span class="keyword">return</span> http
-            .<span class="function">oauth2Login</span>(oauth2 -> oauth2
-                .<span class="function">userInfoEndpoint</span>(userInfo -> userInfo.<span class="function">oidcUserService</span>(<span class="function">customOidcUserService</span>()))
-            )
-            .<span class="function">build</span>();
+            <span class="comment">// Without a rule that requires a login, oauth2Login() protects nothing</span>
+            .authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated())
+            <span class="comment">// Validates the ID token and exposes the user as an OidcUser</span>
+            .oauth2Login(<span class="class-name">Customizer</span>.withDefaults())
+            .build();
     }
 }</code></pre>
 
@@ -360,8 +381,8 @@ spring:
                     </thead>
                     <tbody>
                         <tr><td><strong>Access token</strong></td><td>OAuth2</td><td>Opaque or JWT — format not mandated by the spec</td><td>Presented to a resource server to authorize a specific API call</td></tr>
-                        <tr><td><strong>ID token</strong></td><td>OpenID Connect</td><td>Always a JWT</td><td>Tells the <em>client</em> who the authenticated user is — never sent to a resource server</td></tr>
-                        <tr><td><strong>Refresh token</strong></td><td>OAuth2</td><td>Opaque, store-verified</td><td>Exchanged for a new access token without re-prompting the user</td></tr>
+                        <tr><td><strong>ID token</strong></td><td>OpenID Connect</td><td>Always a JWT</td><td>Tells the <em>client</em> who the authenticated user is — not meant for a resource server</td></tr>
+                        <tr><td><strong>Refresh token</strong></td><td>OAuth2</td><td>Usually opaque, checked against a store</td><td>Exchanged for a new access token without re-prompting the user</td></tr>
                     </tbody>
                 </table>
 
@@ -369,8 +390,9 @@ spring:
                     <div class="info-box-title">Never use an access token to identify the user in your own application</div>
                     <p>An access token's job is authorizing calls to whatever resource
                         server issued it scope for — it may be entirely opaque, and even when
-                        it happens to be a JWT, its claims are not standardized to describe
-                        identity and the resource server it targets may not even be your own
+                        it happens to be a JWT, you can't count on which claims it carries
+                        (RFC 9068 defines a standard profile, but not every server follows
+                        it), and the resource server it targets may not even be your own
                         application. Use the ID token's claims — validated the same way any
                         JWT is validated, per the previous page — to establish who the user
                         is inside your own system. Conflating the two is the root cause of a
@@ -386,8 +408,7 @@ spring:
                 <h2>Scopes and Common Misconfigurations</h2>
                 <p>A <strong>scope</strong> is the unit of consent — request the narrowest
                     scope that accomplishes the task, since every scope granted is
-                    permanent standing access until the user or the authorization server
-                    revokes it. Requesting broad scopes "in case we need them later" is the
+                    standing access that lasts until the grant expires or somebody revokes it. Requesting broad scopes "in case we need them later" is the
                     OAuth2 equivalent of the over-privileged database credentials it was
                     specifically designed to help avoid.</p>
 
@@ -483,17 +504,17 @@ spring:
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
                         <summary>Why does current best practice recommend PKCE even for confidential clients that already have a client secret?</summary>
-                        <p>A client secret protects the token exchange step — proving to the
-                    authorization server that the entity redeeming the authorization code is
-                    the legitimate registered client. It does nothing to protect the
-                    authorization code itself in transit between steps, which can still be
-                    intercepted (a misconfigured redirect, a logged referrer, a compromised
-                    network) regardless of whether the client is confidential or public.
-                    PKCE adds a second, independent proof — possession of the original
+                        <p>A client secret proves that the application redeeming the code is the
+                            registered client. It doesn't prove that the code belongs to the browser
+                            session that started the flow. An attacker who gets hold of a victim's
+                            code (a misconfigured redirect, a leaked log) can't redeem it without the
+                            secret, but can feed it to the legitimate client in their own session: the
+                            client redeems it with its secret, and the attacker ends up inside the
+                            victim's account. PKCE adds a second, independent proof — possession of the original
                     <code>code_verifier</code>, generated fresh per authorization attempt and
-                    never transmitted until the final exchange — that closes this gap
-                    regardless of client type. RFC 9700 formalizes this: PKCE is now
-                    recommended universally, not as a public-client-only workaround.</p>
+                    never transmitted until the final exchange — that ties the code to the
+                            session that requested it. RFC 9700 formalizes this: PKCE is mandatory for
+                            public clients and recommended for confidential ones.</p>
                     </details>
 
                     <details class="qa">
@@ -513,20 +534,19 @@ spring:
                         <summary>An API endpoint validates an incoming Bearer token by checking its JWT signature and treats the "sub" claim as the authenticated user's identity. The token was originally an OAuth2 access token issued for a completely different resource server. What's the vulnerability, and how do you close it?</summary>
                         <p>The access token was never intended to prove identity to this
                     application at all — its claims and its intended audience belong to
-                    whatever resource server originally requested it, and OAuth2 access
-                    tokens have no standardized identity semantics or audience guarantee
-                    unless the API explicitly enforces one. If this API accepts any
+                    the resource server it was issued for, and nothing guarantees the
+                            audience unless the API explicitly checks it. If this API accepts any
                     validly-signed token regardless of its intended audience, a token
                     legitimately issued for an entirely unrelated service — one the
                     attacker separately has legitimate access to — can be replayed here and
                     accepted as proof of identity for a user who never authorized this
-                    application at all. The fix is twofold: this application should be
-                    using the OpenID Connect ID token — which does carry standardized
-                    identity claims and is meant for exactly this — for establishing
-                    identity, and any access token accepted for authorization purposes must
-                    have its <code>aud</code> claim validated against this specific resource
-                    server's expected identifier, rejecting anything issued for a different
-                    audience.</p>
+                    application at all. The fix is to validate the <code>aud</code> claim
+                            against this resource server's own identifier, along with the issuer and
+                            the expiry, and reject anything issued for a different audience. Switching
+                            the API to ID tokens is not the solution: an ID token is meant for the
+                            client that started the login, and its audience is that client. The
+                            client uses the ID token to know who signed in; the API accepts access
+                            tokens issued for the API.</p>
                     </details>
                 </div>
             </section>

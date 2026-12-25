@@ -6,6 +6,9 @@
     <title>Session Management Security in Java - JavaDev Bible</title>
     <meta name="description" content="Session fixation, hijacking, invalidation, and the stateful/stateless trade-off that motivates everything covered on the next page, JWT">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/security/session-mgmt.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/security/session-mgmt.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/session-mgmt.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/security/session-mgmt.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Session Management Security in Java">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Session Management</h1>
             <p class="topic-subtitle">Session fixation, hijacking, invalidation, and the stateful/stateless trade-off that motivates everything covered on the next page, JWT</p>
+            <p class="reviewed-stamp">Checked against Spring Security 7.2 · Spring Session 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#security" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -189,7 +193,9 @@
  * 1. Attacker visits the login page, receives session ID "ABC123" (unauthenticated).
  * 2. Attacker tricks the victim into using a link that carries that same ID
  *    (e.g. https://shop.example.com/login;jsessionid=ABC123 on a container
- *    that accepts session IDs via URL rewriting).
+ *    that accepts session IDs via URL rewriting), or plants the cookie from a
+ *    compromised subdomain. Spring Security rejects URLs with ";" by default,
+ *    which closes the first route but not the second.
  * 3. Victim logs in. If the application reuses "ABC123" as-is, it is now an
  *    AUTHENTICATED session under that identifier.
  * 4. Attacker, who already has "ABC123", is now logged in as the victim —
@@ -203,11 +209,11 @@
     <span class="keyword">return</span> http
         .<span class="function">sessionManagement</span>(session -> session
             .<span class="function">sessionFixation</span>(fixation -> fixation.<span class="function">changeSessionId</span>())
-            <span class="comment">// changeSessionId() is Spring Security's DEFAULT since 4.x — this is shown
-            // explicitly for clarity, not because it needs to be added by hand.
-            // migrateSession() and newSession() are the older, JEE-container-level
-            // alternatives; changeSessionId() is preferred because it preserves
-            // session attributes instead of discarding them.</span>
+            <span class="comment">// changeSessionId() is Spring Security's DEFAULT since 4.x — this is shown</span>
+            <span class="comment">// explicitly for clarity, not because it needs to be added by hand.</span>
+            <span class="comment">// It keeps the session and its attributes and only changes the ID.</span>
+            <span class="comment">// migrateSession() creates a new session and copies the attributes;</span>
+            <span class="comment">// newSession() creates it empty, so an anonymous cart would be lost.</span>
         )
         .<span class="function">build</span>();
 }</code></pre>
@@ -231,40 +237,46 @@
     <span class="keyword">return</span> http
         .<span class="function">logout</span>(logout -> logout
             .<span class="function">logoutUrl</span>(<span class="string">"/api/auth/logout"</span>)
-            .<span class="function">invalidateHttpSession</span>(<span class="keyword">true</span>)     <span class="comment">// destroys the server-side session entry</span>
-            .<span class="function">clearAuthentication</span>(<span class="keyword">true</span>)      <span class="comment">// clears the SecurityContext for this request</span>
-            .<span class="function">deleteCookies</span>(<span class="string">"JSESSIONID"</span>)   <span class="comment">// tells the browser to stop sending it too</span>
+            .invalidateHttpSession(<span class="keyword">true</span>)     <span class="comment">// destroys the server-side session entry (the default)</span>
+            .clearAuthentication(<span class="keyword">true</span>)      <span class="comment">// clears the SecurityContext for this request (the default)</span>
+            .deleteCookies(<span class="string">"JSESSIONID"</span>)   <span class="comment">// tells the browser to stop sending it too; with Spring Session it is "SESSION"</span>
         )
         .<span class="function">build</span>();
 }
 
-<span class="comment">// Password change is a security-sensitive event that should kill EVERY OTHER
-// session for that user, not just the current one — otherwise a session an
-// attacker already hijacked survives the victim's own password change.</span>
+<span class="comment">// Password change is a security-sensitive event that should kill EVERY OTHER</span>
+<span class="comment">// session for that user, not just the current one — otherwise a session an</span>
+<span class="comment">// attacker already hijacked survives the victim's own password change.</span>
+<span class="comment">//</span>
+<span class="comment">// The registry is only filled if the filter chain uses maximumSessions(...); use -1</span>
+<span class="comment">// for "no limit, but keep track". Declare SessionRegistryImpl as a bean, or</span>
+<span class="comment">// SpringSessionBackedSessionRegistry if there is more than one instance.</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">PasswordChangeService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">PasswordChangeService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">SessionRegistry</span> sessionRegistry;
-    <span class="keyword">private final</span> <span class="class-name">CustomerRepository</span> customerRepository;
-    <span class="keyword">private final</span> <span class="class-name">PasswordEncoder</span> passwordEncoder;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">SessionRegistry</span> sessionRegistry;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">CustomerRepository</span> customerRepository;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">PasswordEncoder</span> passwordEncoder;
 
-    <span class="keyword">public</span> <span class="function">PasswordChangeService</span>(<span class="class-name">SessionRegistry</span> sessionRegistry,
-                                <span class="class-name">CustomerRepository</span> customerRepository,
-                                <span class="class-name">PasswordEncoder</span> passwordEncoder) {
+    <span class="keyword">public</span> <span class="class-name">PasswordChangeService</span>(<span class="class-name">SessionRegistry</span> sessionRegistry,
+                                 <span class="class-name">CustomerRepository</span> customerRepository,
+                                 <span class="class-name">PasswordEncoder</span> passwordEncoder) {
         <span class="keyword">this</span>.sessionRegistry = sessionRegistry;
         <span class="keyword">this</span>.customerRepository = customerRepository;
         <span class="keyword">this</span>.passwordEncoder = passwordEncoder;
     }
 
-    <span class="keyword">public void</span> <span class="function">changePassword</span>(<span class="class-name">String</span> username, <span class="class-name">String</span> newRawPassword) {
-        <span class="class-name">Customer</span> customer = customerRepository.<span class="function">findByUsername</span>(username).<span class="function">orElseThrow</span>();
-        customer.<span class="function">setPasswordHash</span>(passwordEncoder.<span class="function">encode</span>(newRawPassword));
-        customerRepository.<span class="function">save</span>(customer);
+    <span class="keyword">public</span> <span class="keyword">void</span> changePassword(<span class="class-name">Authentication</span> authentication, <span class="class-name">String</span> currentSessionId, <span class="class-name">String</span> newRawPassword) {
+        <span class="class-name">Customer</span> customer = customerRepository.findByEmail(authentication.getName()).orElseThrow();
+        customer.setPasswordHash(passwordEncoder.encode(newRawPassword));
+        customerRepository.save(customer);
 
-        <span class="comment">// Expire every registered session for this principal — including any
-        // session an attacker may currently hold without the user's knowledge</span>
-        sessionRegistry.<span class="function">getAllSessions</span>(username, <span class="keyword">false</span>)
-            .<span class="function">forEach</span>(<span class="class-name">SessionInformation</span>::expireNow);
+        <span class="comment">// Look the sessions up with the principal object, not with its name:</span>
+        <span class="comment">// SessionRegistryImpl is a map whose key is the principal, so a String</span>
+        <span class="comment">// finds nothing and no session is closed, without any error.</span>
+        sessionRegistry.getAllSessions(authentication.getPrincipal(), <span class="keyword">false</span>).stream()
+            .filter(session -&gt; !session.getSessionId().equals(currentSessionId))
+            .forEach(<span class="class-name">SessionInformation</span>::expireNow);   <span class="comment">// rejected on its next request</span>
     }
 }</code></pre>
             </section>
@@ -281,7 +293,7 @@
         .<span class="function">sessionManagement</span>(session -> session
             .<span class="function">sessionFixation</span>(fixation -> fixation.<span class="function">changeSessionId</span>())
             .<span class="function">maximumSessions</span>(<span class="number">1</span>)                      <span class="comment">// one active session per account at a time</span>
-                .<span class="function">maxSessionsPreventsLogin</span>(<span class="keyword">false</span>)  <span class="comment">// false = new login WINS, kicks out the old session</span>
+            .maxSessionsPreventsLogin(<span class="keyword">false</span>)   <span class="comment">// false = new login WINS, kicks out the old session; true needs an HttpSessionEventPublisher bean</span>
                 .<span class="function">expiredUrl</span>(<span class="string">"/login?expired"</span>)      <span class="comment">// where the kicked-out session gets redirected</span>
         )
         .<span class="function">build</span>();
@@ -295,7 +307,8 @@
                         <tr>
                             <td><strong>Idle timeout</strong></td>
                             <td>Session expires after N minutes of no activity</td>
-                            <td><code>server.servlet.session.timeout=30m</code> for a typical customer-facing app</td>
+                            <td><code>server.servlet.session.timeout=30m</code> for a typical customer-facing app
+                    (30 minutes is also Spring Boot's default)</td>
                         </tr>
                         <tr>
                             <td><strong>Absolute timeout</strong></td>
@@ -339,27 +352,29 @@
 // that every application instance reads from and writes to identically —
 // no stickiness required, and a rolling deploy doesn't log anyone out.</span>
 
-<span class="comment">// build.gradle / pom.xml: spring-boot-starter-data-redis + spring-session-data-redis</span>
+<span class="comment"># pom.xml: spring-boot-starter-session-data-redis (Spring Boot 4; it brings in the Redis client)</span>
 
 <span class="comment"># application.yml</span>
 spring:
   session:
     <span class="comment"># no store-type (removed in Boot 3.0): the store is detected from the classpath</span>
+    timeout: 30m
     data:
       redis:
         namespace: shop:sessions   <span class="comment"># was spring.session.redis.namespace before Boot 3.0</span>
+        repository-type: indexed   <span class="comment"># lets you find a customer's sessions; needed by the session registry</span>
   data:
     redis:
-      host: <span class="string">${REDIS_HOST}</span>
-      port: <span class="number">6379</span>
+      host: ${REDIS_HOST}
+      port: 6379
 
-<span class="annotation">@Configuration</span>
-<span class="annotation">@EnableRedisHttpSession</span>(maxInactiveIntervalInSeconds = <span class="number">1800</span>)
-<span class="keyword">public class</span> <span class="class-name">SessionConfig</span> {}
-<span class="comment">// From this point, HttpSession is transparently backed by Redis — application
-// code that calls request.getSession() doesn't change at all. Instance count
-// can now scale horizontally, and any instance can serve any request for any
-// authenticated user.</span></code></pre>
+<span class="comment"># Do not add @EnableRedisHttpSession: it switches off Boot's auto-configuration, and</span>
+<span class="comment"># the timeout and the namespace above are ignored without any warning.</span>
+<span class="comment">#</span>
+<span class="comment"># From this point, HttpSession is transparently backed by Redis — application</span>
+<span class="comment"># code that calls request.getSession() doesn't change at all. Instance count</span>
+<span class="comment"># can now scale horizontally, and any instance can serve any request for any</span>
+<span class="comment"># authenticated user.</span></code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">The stateful/stateless trade-off — and why the next page exists</div>
@@ -367,8 +382,7 @@ spring:
                         capability a bearer token fundamentally cannot on its own: instant,
                         server-side revocation. Delete the entry from the store — or call
                         <code>SessionInformation.expireNow()</code> as shown above — and that
-                        session is dead everywhere, immediately, no matter how many requests
-                        are already in flight with that identifier. The cost is coordination:
+                        session is dead everywhere from its next request on. The cost is coordination:
                         every instance needs access to the same store, and that store is now
                         a dependency your login flow can't function without.
                         <a href="jwt.html">JWT</a> inverts this trade-off entirely — no
@@ -403,7 +417,8 @@ spring:
                         <li>Don't embed identity, roles, or any authoritative state inside the session identifier itself — it's a lookup key, not a payload</li>
                         <li>Don't rely on sticky load-balancer routing as a substitute for a shared session store — it doesn't survive instance restarts or scale-down events</li>
                         <li>Don't assume "the cookie was cleared" means "the session is dead" — verify server-side invalidation independently</li>
-                        <li>Don't leave a session store's inactive-session TTL unset — an unbounded store grows forever and never truly logs anyone out</li>
+                        <li>Don't disable the inactivity timeout of the session store — an unbounded store grows
+                    forever and never truly logs anyone out</li>
                     </ul>
                 </div>
             </section>
@@ -455,8 +470,8 @@ spring:
                     every request. The fix is to treat password change as a
                     security-sensitive event that explicitly expires every other active
                     session for that principal, using something like Spring Security's
-                    <code>SessionRegistry.getAllSessions(username, false)</code> and calling
-                    <code>expireNow()</code> on each. This requires the application to be
+                    <code>SessionRegistry.getAllSessions(principal, false)</code> and calling
+                            <code>expireNow()</code> on each one except the current session. This requires the application to be
                     tracking sessions per-principal in the first place, which is one of the
                     capabilities you lose entirely if you migrate to a stateless
                     bearer-token model without building an equivalent revocation mechanism.</p>

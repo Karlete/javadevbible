@@ -6,6 +6,9 @@
     <title>Authentication vs Authorization in Java - JavaDev Bible</title>
     <meta name="description" content="Authentication asks who you are; authorisation asks what you may do. Why conflating the two questions causes most access-control bugs in Java apps.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/security/auth-vs-authz.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/security/auth-vs-authz.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/auth-vs-authz.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/security/auth-vs-authz.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Authentication vs Authorization in Java">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Authentication vs Authorization</h1>
             <p class="topic-subtitle">Two different questions the security layer must answer — who is this, and what are they allowed to do — and why conflating them is the source of most access-control bugs</p>
+            <p class="reviewed-stamp">Checked against Spring Security 7.2 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#security" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -183,7 +187,7 @@
                         <tr><td><strong>Verifies</strong></td><td>Identity</td><td>Permissions</td></tr>
                         <tr><td><strong>Failure code</strong></td><td>401 Unauthorized</td><td>403 Forbidden</td></tr>
                         <tr><td><strong>Mechanisms</strong></td><td>Password, TOTP, WebAuthn/biometrics</td><td>Roles, permissions, ACLs, attribute policies</td></tr>
-                        <tr><td><strong>Occurs</strong></td><td>First, once per session/token</td><td>After authentication, once per protected action</td></tr>
+                        <tr><td><strong>Occurs</strong></td><td>First: credentials once per login, the session or token on every request</td><td>After authentication, once per protected action</td></tr>
                     </tbody>
                 </table>
             </section>
@@ -201,116 +205,137 @@
                     knowledge-based and both are stolen the same way (phishing).</p>
 
                 <h3>1. Knowledge-Based (Something You Know) — Password Authentication</h3>
-                <pre><code><span class="comment">// DTOs as records — no setters, no mutable state to leak a password reference around</span>
-<span class="keyword">public record</span> <span class="class-name">LoginRequest</span>(<span class="class-name">String</span> username, <span class="class-name">String</span> password) {}
-<span class="keyword">public record</span> <span class="class-name">AuthResponse</span>(<span class="class-name">String</span> token) {}
+                <pre><code><span class="comment">// DTOs as records. Careful: a record's generated toString() prints every</span>
+<span class="comment">// component, the password included, so never log a LoginRequest.</span>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">LoginRequest</span>(<span class="class-name">String</span> email, <span class="class-name">String</span> password, <span class="class-name">Integer</span> totpCode) {}   <span class="comment">// totpCode is null until asked for</span>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">AuthResponse</span>(<span class="class-name">String</span> token) {}
 
 <span class="annotation">@RestController</span>
 <span class="annotation">@RequestMapping</span>(<span class="string">"/api/auth"</span>)
-<span class="keyword">public class</span> <span class="class-name">AuthController</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">AuthController</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">AuthenticationManager</span> authManager;
-    <span class="keyword">private final</span> <span class="class-name">JwtService</span> jwtService;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">AuthenticationManager</span> authManager;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JwtService</span> jwtService;
 
     <span class="comment">// Constructor injection — single constructor, no @Autowired needed (Spring 4.3+)</span>
-    <span class="keyword">public</span> <span class="function">AuthController</span>(<span class="class-name">AuthenticationManager</span> authManager, <span class="class-name">JwtService</span> jwtService) {
+    <span class="keyword">public</span> <span class="class-name">AuthController</span>(<span class="class-name">AuthenticationManager</span> authManager, <span class="class-name">JwtService</span> jwtService) {
         <span class="keyword">this</span>.authManager = authManager;
         <span class="keyword">this</span>.jwtService = jwtService;
     }
 
     <span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
-    <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">AuthResponse</span>&gt; <span class="function">login</span>(<span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
-        <span class="class-name">Authentication</span> auth = authManager.<span class="function">authenticate</span>(
-            <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.username(), request.password())
+    <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">AuthResponse</span>&gt; login(<span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
+        <span class="class-name">Authentication</span> auth = authManager.authenticate(
+            <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.email(), request.password())
         );
-        <span class="comment">// AuthenticationManager delegates to the PasswordEncoder — never compare
-        // raw strings yourself, and never log the password, even on failure.</span>
-        <span class="class-name">String</span> token = jwtService.<span class="function">generateToken</span>(auth);
-        <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.<span class="function">ok</span>(<span class="keyword">new</span> <span class="class-name">AuthResponse</span>(token));
+        <span class="comment">// AuthenticationManager delegates to the PasswordEncoder — never compare</span>
+        <span class="comment">// raw strings yourself, and never log the password, even on failure.</span>
+        <span class="class-name">String</span> token = jwtService.generateToken(auth);
+        <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok(<span class="keyword">new</span> <span class="class-name">AuthResponse</span>(token));
     }
+}
+
+<span class="comment">// Your own principal class: Spring's User only knows a username, and the</span>
+<span class="comment">// ownership checks further down need the customer's id.</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CustomerPrincipal</span> <span class="keyword">extends</span> <span class="class-name">User</span> {   <span class="comment">// org.springframework.security.core.userdetails.User</span>
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">Long</span> id;
+
+    <span class="keyword">public</span> <span class="class-name">CustomerPrincipal</span>(<span class="class-name">Customer</span> customer, <span class="class-name">Collection</span>&lt;? <span class="keyword">extends</span> <span class="class-name">GrantedAuthority</span>&gt; authorities) {
+        <span class="keyword">super</span>(customer.getEmail(),
+              customer.getPasswordHash(),     <span class="comment">// already hashed — never store or compare raw</span>
+              customer.isEnabled(),
+              <span class="keyword">true</span>, <span class="keyword">true</span>, <span class="keyword">true</span>,               <span class="comment">// accountNonExpired, credentialsNonExpired, accountNonLocked</span>
+              authorities);
+        <span class="keyword">this</span>.id = customer.getId();
+    }
+
+    <span class="keyword">public</span> <span class="class-name">Long</span> getId() { <span class="keyword">return</span> id; }
 }
 
 <span class="comment">// Custom UserDetailsService — the bridge between your Customer entity and Spring Security</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">CustomUserDetailsService</span> <span class="keyword">implements</span> <span class="class-name">UserDetailsService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CustomUserDetailsService</span> <span class="keyword">implements</span> <span class="class-name">UserDetailsService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">CustomerRepository</span> customerRepository;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">CustomerRepository</span> customerRepository;
 
-    <span class="keyword">public</span> <span class="function">CustomUserDetailsService</span>(<span class="class-name">CustomerRepository</span> customerRepository) {
+    <span class="keyword">public</span> <span class="class-name">CustomUserDetailsService</span>(<span class="class-name">CustomerRepository</span> customerRepository) {
         <span class="keyword">this</span>.customerRepository = customerRepository;
     }
 
     <span class="annotation">@Override</span>
-    <span class="keyword">public</span> <span class="class-name">UserDetails</span> <span class="function">loadUserByUsername</span>(<span class="class-name">String</span> username) {
-        <span class="class-name">Customer</span> customer = customerRepository.<span class="function">findByUsername</span>(username)
-            .<span class="function">orElseThrow</span>(() -> <span class="keyword">new</span> <span class="class-name">UsernameNotFoundException</span>(<span class="string">"Customer not found: "</span> + username));
+    <span class="keyword">public</span> <span class="class-name">UserDetails</span> loadUserByUsername(<span class="class-name">String</span> username) {
+        <span class="comment">// Customers sign in with their e-mail. The query uses JOIN FETCH for roles and permissions.</span>
+        <span class="class-name">Customer</span> customer = customerRepository.findByEmailWithRoles(username)
+            .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">UsernameNotFoundException</span>(<span class="string">"Customer not found: "</span> + username));
 
-        <span class="keyword">return new</span> <span class="class-name">org.springframework.security.core.userdetails.User</span>(
-            customer.<span class="function">getUsername</span>(),
-            customer.<span class="function">getPassword</span>(),        <span class="comment">// already hashed — never store or compare raw</span>
-            customer.<span class="function">isEnabled</span>(),
-            <span class="keyword">true</span>, <span class="keyword">true</span>, <span class="keyword">true</span>,      <span class="comment">// accountNonExpired, credentialsNonExpired, accountNonLocked</span>
-            <span class="function">toAuthorities</span>(customer.<span class="function">getRoles</span>())
-        );
+        <span class="comment">// One authority per role ("ROLE_ADMIN") and one per permission ("INVOICE_READ")</span>
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">CustomerPrincipal</span>(customer, toAuthorities(customer.getRoles()));
     }
 }</code></pre>
 
                 <h3>2. Possession-Based (Something You Have) — TOTP Second Factor</h3>
-                <pre><code><span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">TwoFactorAuthService</span> {
+                <pre><code><span class="comment">// Library: com.warrenstrange:googleauth. Spring Security has no TOTP support of its own.</span>
+<span class="annotation">@Service</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">TwoFactorAuthService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">GoogleAuthenticator</span> gAuth = <span class="keyword">new</span> <span class="class-name">GoogleAuthenticator</span>();
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">GoogleAuthenticator</span> gAuth = <span class="keyword">new</span> <span class="class-name">GoogleAuthenticator</span>();
 
     <span class="comment">// Generate a per-customer secret, shown to the customer as a QR code once</span>
-    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">generateSecret</span>() {
-        <span class="keyword">return</span> gAuth.<span class="function">createCredentials</span>().<span class="function">getKey</span>();   <span class="comment">// store encrypted, never in plaintext logs</span>
+    <span class="keyword">public</span> <span class="class-name">String</span> generateSecret() {
+        <span class="keyword">return</span> gAuth.createCredentials().getKey();   <span class="comment">// store it encrypted, and never log it</span>
     }
 
     <span class="comment">// Verify the 6-digit code from the customer's authenticator app</span>
-    <span class="keyword">public boolean</span> <span class="function">verifyCode</span>(<span class="class-name">String</span> secret, <span class="keyword">int</span> code) {
-        <span class="keyword">return</span> gAuth.<span class="function">authorize</span>(secret, code);
+    <span class="keyword">public</span> <span class="keyword">boolean</span> verifyCode(<span class="class-name">String</span> secret, <span class="keyword">int</span> code) {
+        <span class="keyword">return</span> gAuth.authorize(secret, code);
     }
 }
 
 <span class="comment">// The login flow branches once the password step succeeds</span>
 <span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
-<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;?&gt; <span class="function">login</span>(<span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
-    <span class="class-name">Authentication</span> auth = authManager.<span class="function">authenticate</span>(
-        <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.username(), request.password())
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;?&gt; login(<span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
+    <span class="class-name">Authentication</span> auth = authManager.authenticate(
+        <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.email(), request.password())
     );
 
-    <span class="class-name">Customer</span> customer = customerService.<span class="function">findByUsername</span>(request.username());
+    <span class="class-name">Customer</span> customer = customerService.findByEmail(request.email());
 
-    <span class="keyword">if</span> (customer.<span class="function">isTwoFactorEnabled</span>()) {
+    <span class="keyword">if</span> (customer.isTwoFactorEnabled()) {
         <span class="keyword">if</span> (request.totpCode() == <span class="keyword">null</span>) {
-            <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.<span class="function">ok</span>(<span class="keyword">new</span> <span class="class-name">TwoFactorRequiredResponse</span>());
+            <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok(<span class="keyword">new</span> <span class="class-name">TwoFactorRequiredResponse</span>());   <span class="comment">// no token yet</span>
         }
-        <span class="keyword">if</span> (!twoFactorService.<span class="function">verifyCode</span>(customer.<span class="function">getTotpSecret</span>(), request.totpCode())) {
-            <span class="keyword">throw new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Invalid 2FA code"</span>);
+        <span class="comment">// Limit the attempts: six digits are only a million combinations.</span>
+        <span class="comment">// Reject a code that was already used: it stays valid until its time window ends.</span>
+        <span class="keyword">if</span> (!twoFactorService.verifyCode(customer.getTotpSecret(), request.totpCode())) {
+            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Invalid 2FA code"</span>);
         }
     }
 
-    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.<span class="function">ok</span>(<span class="keyword">new</span> <span class="class-name">AuthResponse</span>(jwtService.<span class="function">generateToken</span>(auth)));
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok(<span class="keyword">new</span> <span class="class-name">AuthResponse</span>(jwtService.generateToken(auth)));
 }</code></pre>
 
                 <h3>3. Inherence-Based (Something You Are) — WebAuthn / Biometrics</h3>
-                <pre><code><span class="comment">// Biometrics never leave the device. The server verifies a cryptographic
-// signature produced locally by the authenticator (fingerprint sensor, Face ID),
-// it never receives a fingerprint image or template.</span>
-<span class="annotation">@PostMapping</span>(<span class="string">"/biometric-auth"</span>)
-<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">AuthResponse</span>&gt; <span class="function">biometricAuth</span>(<span class="annotation">@RequestBody</span> <span class="class-name">BiometricAuthRequest</span> request) {
-    <span class="keyword">boolean</span> valid = webAuthnService.<span class="function">verifyAssertion</span>(
-        request.customerId(), request.authenticatorData(),
-        request.signature(), request.clientDataJson()
-    );
+                <pre><code><span class="comment">// Biometrics never leave the device. The authenticator (fingerprint sensor, Face ID)</span>
+<span class="comment">// unlocks a private key and signs a random challenge sent by the server; the server</span>
+<span class="comment">// only stores the public key and never receives a fingerprint image or template.</span>
+<span class="comment">//</span>
+<span class="comment">// Do not verify that signature by hand: the challenge, the origin and the signature</span>
+<span class="comment">// counter must be checked too. Spring Security does it since 6.4 with the</span>
+<span class="comment">// spring-security-webauthn module.</span>
+<span class="annotation">@Bean</span>
+<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> filterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    <span class="keyword">return</span> http
+        .authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated())
+        .formLogin(<span class="class-name">Customizer</span>.withDefaults())      <span class="comment">// to sign in and register the first passkey</span>
+        .webAuthn(webAuthn -&gt; webAuthn
+            .rpId(<span class="string">"shop.example.com"</span>)              <span class="comment">// a passkey only works for this domain</span>
+            .allowedOrigins(<span class="string">"https://shop.example.com"</span>))
+        .build();
+}
 
-    <span class="keyword">if</span> (!valid) {
-        <span class="keyword">throw new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Biometric verification failed"</span>);
-    }
-
-    <span class="class-name">Customer</span> customer = customerService.<span class="function">findById</span>(request.customerId());
-    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.<span class="function">ok</span>(<span class="keyword">new</span> <span class="class-name">AuthResponse</span>(jwtService.<span class="function">generateToken</span>(customer)));
-}</code></pre>
+<span class="comment">// Passkeys are kept in memory by default and lost on restart: declare</span>
+<span class="comment">// JdbcPublicKeyCredentialUserEntityRepository and JdbcUserCredentialRepository beans.</span></code></pre>
 
                 <table>
                     <thead>
@@ -327,13 +352,16 @@
                             <td><strong>Possession</strong></td>
                             <td>Phone (SMS/TOTP), hardware key, smart card</td>
                             <td>Hard to steal remotely without physical access</td>
-                            <td>Can be lost; SMS is vulnerable to SIM-swapping attacks</td>
+                            <td>Can be lost; SMS is vulnerable to SIM swapping, and a TOTP code can be phished in
+                    real time</td>
                         </tr>
                         <tr>
                             <td><strong>Inherence</strong></td>
                             <td>Fingerprint, Face ID, WebAuthn platform authenticator</td>
-                            <td>Can't be forgotten, nothing to phish (signature stays on device)</td>
-                            <td>Cannot be rotated if the underlying biometric database were ever compromised</td>
+                            <td>Can't be forgotten; with WebAuthn the private key never leaves the device and only
+                    signs for the real domain, so there is nothing to phish</td>
+                            <td>A fingerprint cannot be changed, and a lost device needs a second passkey or a
+                    recovery path</td>
                         </tr>
                     </tbody>
                 </table>
@@ -345,6 +373,15 @@
                         salting, and work factors — and why comparing hashes with
                         <code>String.equals()</code> is a timing-attack vulnerability — are
                         covered on the dedicated Password Hashing page.</p>
+                </div>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Spring Security 7 can require two factors for you</div>
+                    <p><code>@EnableMultiFactorAuthentication</code> adds the factors you
+                        list to every authorization rule, and Spring Security sends the
+                        user to the login step that is still missing. It works with the
+                        mechanisms it implements itself: password, one-time token by
+                        e-mail and passkey. A TOTP code, as above, is still your own code.</p>
                 </div>
             </section>
 
@@ -383,7 +420,7 @@
     <span class="annotation">@Id</span> <span class="annotation">@GeneratedValue</span>(strategy = <span class="class-name">GenerationType</span>.IDENTITY)
     <span class="keyword">private</span> <span class="class-name">Long</span> id;
 
-    <span class="keyword">private</span> <span class="class-name">String</span> name;   <span class="comment">// ROLE_ADMIN, ROLE_MANAGER, ROLE_USER</span>
+    <span class="keyword">private</span> <span class="class-name">String</span> name;   <span class="comment">// ADMIN, MANAGER, USER — the ROLE_ prefix is added when building the authorities</span>
 
     <span class="annotation">@ManyToMany</span>(fetch = <span class="class-name">FetchType</span>.LAZY)
     <span class="annotation">@JoinTable</span>(
@@ -407,22 +444,24 @@
 
     <span class="annotation">@PreAuthorize</span>(<span class="string">"hasRole('ADMIN')"</span>)
     <span class="annotation">@GetMapping</span>
-    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">getAllCustomers</span>() {
-        <span class="keyword">return</span> customerService.<span class="function">findAll</span>();
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">CustomerResponse</span>&gt; getAllCustomers() {   <span class="comment">// a DTO: the entity would expose the password hash</span>
+        <span class="keyword">return</span> customerService.findAll();
     }
 
     <span class="annotation">@PreAuthorize</span>(<span class="string">"hasAnyRole('ADMIN', 'MANAGER')"</span>)
     <span class="annotation">@GetMapping</span>(<span class="string">"/{id}"</span>)
-    <span class="keyword">public</span> <span class="class-name">Customer</span> <span class="function">getCustomer</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
-        <span class="keyword">return</span> customerService.<span class="function">findById</span>(id);
+    <span class="keyword">public</span> <span class="class-name">CustomerResponse</span> getCustomer(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+        <span class="keyword">return</span> customerService.findById(id);
     }
 }</code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Blanket <code>FetchType.EAGER</code> on role/permission collections reintroduces N+1</div>
                     <p>Loading a <code>Set&lt;Role&gt;</code> eagerly on every
-                        <code>Customer</code> means every query that touches a user — not just
-                        login — joins two extra tables it may never need. This is the exact
+                        <code>Customer</code> means every load of a customer, not just the one at login, also
+                        loads their roles and permissions: with joins in
+                        <code>findById()</code>, and with extra queries for each customer in
+                        <code>findAll()</code>. This is the exact
                         anti-pattern described in
                         <a href="../databases/relationships.html">Entity Relationships</a>:
                         EAGER doesn't prevent N+1, it just makes it unconditional. Keep the
@@ -446,39 +485,51 @@
 
     <span class="annotation">@PreAuthorize</span>(<span class="string">"hasAuthority('INVOICE_READ')"</span>)
     <span class="annotation">@GetMapping</span>
-    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Invoice</span>&gt; <span class="function">getInvoices</span>() {
-        <span class="keyword">return</span> invoiceService.<span class="function">findAll</span>();
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">InvoiceResponse</span>&gt; getInvoices() {
+        <span class="keyword">return</span> invoiceService.findAll();
     }
 
-    <span class="comment">// Combine a coarse authority check with an ownership check via SpEL</span>
-    <span class="annotation">@PreAuthorize</span>(<span class="string">"hasAuthority('INVOICE_DELETE') and #invoice.owner == authentication.name"</span>)
+    <span class="comment">// Combine a coarse authority check with an ownership check. Pass the id, never an</span>
+    <span class="comment">// Invoice bound from the request: the caller would write its "owner" field too.</span>
+    <span class="annotation">@PreAuthorize</span>(<span class="string">"hasAuthority('INVOICE_DELETE') and hasPermission(#id, 'Invoice', 'DELETE')"</span>)
     <span class="annotation">@DeleteMapping</span>(<span class="string">"/{id}"</span>)
-    <span class="keyword">public void</span> <span class="function">deleteInvoice</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id, <span class="class-name">Invoice</span> invoice) {
-        invoiceService.<span class="function">delete</span>(id);
+    <span class="keyword">public</span> <span class="keyword">void</span> deleteInvoice(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+        invoiceService.delete(id);
     }
 }
 
-<span class="comment">// Custom permission evaluator for logic too complex for a single SpEL expression</span>
+<span class="comment">// The logic behind hasPermission(...). @EnableMethodSecurity finds this bean by its type.</span>
 <span class="annotation">@Component</span>
-<span class="keyword">public class</span> <span class="class-name">InvoicePermissionEvaluator</span> <span class="keyword">implements</span> <span class="class-name">PermissionEvaluator</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">InvoicePermissionEvaluator</span> <span class="keyword">implements</span> <span class="class-name">PermissionEvaluator</span> {
 
-    <span class="annotation">@Override</span>
-    <span class="keyword">public boolean</span> <span class="function">hasPermission</span>(<span class="class-name">Authentication</span> auth, <span class="class-name">Object</span> target, <span class="class-name">Object</span> permission) {
-        <span class="keyword">if</span> (!(target <span class="keyword">instanceof</span> <span class="class-name">Invoice</span> invoice)) <span class="keyword">return false</span>;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">InvoiceRepository</span> invoiceRepository;
 
-        <span class="class-name">String</span> username = auth.<span class="function">getName</span>();
-        <span class="keyword">return switch</span> ((<span class="class-name">String</span>) permission) {
-            <span class="keyword">case</span> <span class="string">"READ"</span>   -> invoice.<span class="function">getOwner</span>().<span class="function">equals</span>(username)
-                              || invoice.<span class="function">getSharedWith</span>().<span class="function">contains</span>(username);
-            <span class="keyword">case</span> <span class="string">"WRITE"</span>, <span class="string">"DELETE"</span> -> invoice.<span class="function">getOwner</span>().<span class="function">equals</span>(username);
-            <span class="keyword">default</span> -> <span class="keyword">false</span>;
-        };
+    <span class="keyword">public</span> <span class="class-name">InvoicePermissionEvaluator</span>(<span class="class-name">InvoiceRepository</span> invoiceRepository) {
+        <span class="keyword">this</span>.invoiceRepository = invoiceRepository;
     }
 
+    <span class="comment">// hasPermission(#id, 'Invoice', 'DELETE'): load the real invoice, then decide</span>
     <span class="annotation">@Override</span>
-    <span class="keyword">public boolean</span> <span class="function">hasPermission</span>(<span class="class-name">Authentication</span> auth, <span class="class-name">Serializable</span> targetId,
+    <span class="keyword">public</span> <span class="keyword">boolean</span> hasPermission(<span class="class-name">Authentication</span> auth, <span class="class-name">Serializable</span> targetId,
                                  <span class="class-name">String</span> targetType, <span class="class-name">Object</span> permission) {
-        <span class="keyword">return false</span>;   <span class="comment">// load-by-id variant, implement only if you need it</span>
+        <span class="keyword">if</span> (!<span class="string">"Invoice"</span>.equals(targetType)) <span class="keyword">return</span> <span class="keyword">false</span>;
+        <span class="keyword">return</span> invoiceRepository.findById((<span class="class-name">Long</span>) targetId)
+            .map(invoice -&gt; hasPermission(auth, invoice, permission))
+            .orElse(<span class="keyword">false</span>);
+    }
+
+    <span class="comment">// hasPermission(returnObject, 'READ'): the object is already loaded</span>
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">boolean</span> hasPermission(<span class="class-name">Authentication</span> auth, <span class="class-name">Object</span> target, <span class="class-name">Object</span> permission) {
+        <span class="keyword">if</span> (!(target <span class="keyword">instanceof</span> <span class="class-name">Invoice</span> invoice)) <span class="keyword">return</span> <span class="keyword">false</span>;
+
+        <span class="class-name">String</span> username = auth.getName();
+        <span class="keyword">return</span> <span class="keyword">switch</span> ((<span class="class-name">String</span>) permission) {
+            <span class="keyword">case</span> <span class="string">"READ"</span>  -&gt; invoice.getOwner().equals(username)
+                         || invoice.getSharedWith().contains(username);
+            <span class="keyword">case</span> <span class="string">"WRITE"</span>, <span class="string">"DELETE"</span> -&gt; invoice.getOwner().equals(username);
+            <span class="keyword">default</span> -&gt; <span class="keyword">false</span>;
+        };
     }
 }</code></pre>
 
@@ -541,7 +592,7 @@
 <span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
 
     <span class="keyword">private final</span> <span class="class-name">JwtAuthenticationFilter</span> jwtFilter;
-    <span class="keyword">private final</span> <span class="class-name">ObjectMapper</span> objectMapper;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ObjectMapper</span> objectMapper;   <span class="comment">// tools.jackson.databind: Jackson 3, the Spring Boot 4 default</span>
 
     <span class="comment">// Constructor injection — single constructor, no @Autowired needed (Spring 4.3+)</span>
     <span class="keyword">public</span> <span class="function">SecurityConfig</span>(<span class="class-name">JwtAuthenticationFilter</span> jwtFilter, <span class="class-name">ObjectMapper</span> objectMapper) {
@@ -552,7 +603,7 @@
     <span class="annotation">@Bean</span>
     <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
         <span class="keyword">return</span> http
-            .<span class="function">csrf</span>(csrf -> csrf.<span class="function">disable</span>())   <span class="comment">// safe for a stateless, token-based API — see CSRF notes on the CORS page</span>
+            .csrf(csrf -&gt; csrf.disable())   <span class="comment">// safe ONLY because the token travels in the Authorization header; keep it on if it travels in a cookie</span>
             .<span class="function">sessionManagement</span>(session -> session
                 .<span class="function">sessionCreationPolicy</span>(<span class="class-name">SessionCreationPolicy</span>.STATELESS))
 
@@ -566,22 +617,24 @@
 
             .<span class="function">addFilterBefore</span>(jwtFilter, <span class="class-name">UsernamePasswordAuthenticationFilter</span>.<span class="keyword">class</span>)
 
-            <span class="comment">// ProblemDetail (RFC 9457) instead of a hand-rolled body — consistent with every
-            // other error response in the application, see the REST error-handling topic.</span>
+            <span class="comment">// ProblemDetail (RFC 9457) instead of a hand-rolled body — consistent with every</span>
+            <span class="comment">// other error response in the application. Without an entry point or a login</span>
+            <span class="comment">// mechanism, Spring Security answers 403, not 401, to anonymous requests.</span>
             .<span class="function">exceptionHandling</span>(ex -> ex
                 .<span class="function">authenticationEntryPoint</span>((req, res, e) -> {
                     <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.<span class="function">forStatusAndDetail</span>(
                         <span class="class-name">HttpStatus</span>.UNAUTHORIZED, <span class="string">"Authentication is required to access this resource"</span>);
                     res.<span class="function">setContentType</span>(<span class="class-name">MediaType</span>.APPLICATION_PROBLEM_JSON_VALUE);
-                    res.<span class="function">setStatus</span>(<span class="class-name">HttpServletResponse</span>.SC_UNAUTHORIZED);
-                    objectMapper.<span class="function">writeValue</span>(res.<span class="function">getWriter</span>(), problem);
+                    res.setStatus(<span class="class-name">HttpServletResponse</span>.SC_UNAUTHORIZED);
+                    res.setHeader(<span class="class-name">HttpHeaders</span>.WWW_AUTHENTICATE, <span class="string">"Bearer"</span>);   <span class="comment">// HTTP requires it with a 401</span>
+                    objectMapper.writeValue(res.getOutputStream(), problem);
                 })
                 .<span class="function">accessDeniedHandler</span>((req, res, e) -> {
                     <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.<span class="function">forStatusAndDetail</span>(
                         <span class="class-name">HttpStatus</span>.FORBIDDEN, <span class="string">"You do not have permission to perform this action"</span>);
                     res.<span class="function">setContentType</span>(<span class="class-name">MediaType</span>.APPLICATION_PROBLEM_JSON_VALUE);
                     res.<span class="function">setStatus</span>(<span class="class-name">HttpServletResponse</span>.SC_FORBIDDEN);
-                    objectMapper.<span class="function">writeValue</span>(res.<span class="function">getWriter</span>(), problem);
+                    objectMapper.writeValue(res.getOutputStream(), problem);
                 })
             )
             .<span class="function">build</span>();
@@ -607,7 +660,7 @@
 
                 <h3>Role Hierarchy</h3>
                 <pre><code><span class="annotation">@Bean</span>
-<span class="keyword">public</span> <span class="class-name">RoleHierarchy</span> <span class="function">roleHierarchy</span>() {
+<span class="keyword">public</span> <span class="keyword">static</span> <span class="class-name">RoleHierarchy</span> roleHierarchy() {   <span class="comment">// static: method security needs it before this class is created</span>
     <span class="keyword">return</span> <span class="class-name">RoleHierarchyImpl</span>.<span class="function">withDefaultRolePrefix</span>()
         .<span class="function">role</span>(<span class="string">"ADMIN"</span>).<span class="function">implies</span>(<span class="string">"MANAGER"</span>)
         .<span class="function">role</span>(<span class="string">"MANAGER"</span>).<span class="function">implies</span>(<span class="string">"USER"</span>)
@@ -617,37 +670,34 @@
 // without every @PreAuthorize expression having to spell out hasAnyRole(...)</span></code></pre>
 
                 <h3>Resource Ownership — Verify at the Layer Where the Data Lives</h3>
-                <pre><code><span class="comment">// Option A: express ownership directly in the @PreAuthorize expression</span>
+                <pre><code><span class="comment">// Option A: express ownership directly in the @PreAuthorize expression.</span>
+<span class="comment">// principal.id exists because the principal is the CustomerPrincipal from above.</span>
 <span class="annotation">@GetMapping</span>(<span class="string">"/api/customers/{customerId}/orders"</span>)
 <span class="annotation">@PreAuthorize</span>(<span class="string">"#customerId == authentication.principal.id or hasRole('ADMIN')"</span>)
-<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">getCustomerOrders</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> customerId) {
-    <span class="keyword">return</span> orderService.<span class="function">findByCustomerId</span>(customerId);
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderSummary</span>&gt; getCustomerOrders(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> customerId) {
+    <span class="keyword">return</span> orderService.findByCustomerId(customerId);
 }
 
-<span class="comment">// Option B: verify ownership in the service layer — necessary when the check
-// depends on data that must be loaded first, or when the service is also called
-// from non-HTTP entry points (batch jobs, message listeners) that never go through
-// a controller and therefore never go through @PreAuthorize.</span>
+<span class="comment">// Option B: enforce ownership in the service, inside the query. Every controller that</span>
+<span class="comment">// calls the method is covered, and somebody else's order is simply "not found": the</span>
+<span class="comment">// answer doesn't even confirm that it exists.</span>
 <span class="annotation">@Service</span>
-<span class="keyword">public class</span> <span class="class-name">OrderService</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderService</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">OrderRepository</span> orderRepository;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">OrderRepository</span> orderRepository;
 
-    <span class="keyword">public</span> <span class="function">OrderService</span>(<span class="class-name">OrderRepository</span> orderRepository) {
+    <span class="keyword">public</span> <span class="class-name">OrderService</span>(<span class="class-name">OrderRepository</span> orderRepository) {
         <span class="keyword">this</span>.orderRepository = orderRepository;
     }
 
-    <span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">getOrder</span>(<span class="class-name">Long</span> orderId) {
-        <span class="class-name">Order</span> order = orderRepository.<span class="function">findById</span>(orderId)
-            .<span class="function">orElseThrow</span>(() -> <span class="keyword">new</span> <span class="class-name">OrderNotFoundException</span>(orderId));
-
-        <span class="class-name">String</span> currentCustomer = <span class="class-name">SecurityContextHolder</span>.<span class="function">getContext</span>().<span class="function">getAuthentication</span>().<span class="function">getName</span>();
-        <span class="keyword">if</span> (!order.<span class="function">getOwner</span>().<span class="function">equals</span>(currentCustomer)) {
-            <span class="keyword">throw new</span> <span class="class-name">AccessDeniedException</span>(<span class="string">"Not your order"</span>);
-        }
-        <span class="keyword">return</span> order;
+    <span class="keyword">public</span> <span class="class-name">Order</span> getOwnOrder(<span class="class-name">Long</span> orderId, <span class="class-name">String</span> customerEmail) {
+        <span class="keyword">return</span> orderRepository.findByIdAndCustomerEmail(orderId, customerEmail)
+            .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">OrderNotFoundException</span>(orderId));
     }
-}</code></pre>
+}
+<span class="comment">// Batch jobs and message listeners have no logged-in user: there,</span>
+<span class="comment">// SecurityContextHolder.getContext().getAuthentication() returns null. That is why the</span>
+<span class="comment">// service receives the customer as a parameter instead of reading it from the context.</span></code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">The self-invocation trap applies to <code>@PreAuthorize</code> too</div>
@@ -657,9 +707,9 @@
                         same bean bypasses the proxy, and the authorization check is silently
                         skipped — no exception, no warning, the method just runs
                         unauthorized. The fix is identical to the one covered for
-                        transactions: inject the bean into itself and call through that
-                        reference, or extract the method into a separate Spring-managed
-                        bean. See <a href="../jakarta-ee/transactions.html">Transactions —
+                        transactions: extract the method into a separate Spring-managed bean,
+                        or inject the bean into itself with <code>@Lazy</code> and call
+                        through that reference. See <a href="../jakarta-ee/transactions.html">Transactions —
                         the proxy bypass trap</a> for the full mechanism.</p>
                 </div>
             </section>
@@ -741,18 +791,21 @@
                     so the interceptor that evaluates the SpEL expression never runs. The
                     method executes as if unprotected. This is the same class of bug as
                     a <code>@Transactional</code> method silently not starting a new
-                    transaction on self-invocation. Fix: inject the bean into itself and
-                    call through that reference, or move the method to a separate
-                    Spring-managed bean so the call crosses a real proxy boundary.</p>
+                    transaction on self-invocation. Fix: move the method to a separate
+                            Spring-managed bean so the call crosses a real proxy boundary, or
+                            inject the bean into itself with <code>@Lazy</code>. If the check
+                            never runs from anywhere, look for a missing
+                            <code>@EnableMethodSecurity</code>: without it, the annotation is
+                            ignored without any warning.</p>
                     </details>
 
                     <details class="qa">
                         <summary>Why is loading a <code>Customer</code>'s roles with <code>FetchType.EAGER</code> a scaling risk, even though the role list is small?</summary>
-                        <p>The risk isn't the size of the role set — it's that EAGER forces the
-                    join on every single query that touches <code>Customer</code>, including
-                    ones that have nothing to do with authorization: profile lookups,
-                    admin listings, batch exports. Every one of those queries now pays for
-                    two extra joins it doesn't need, and because EAGER is unconditional,
+                        <p>The risk isn't the size of the role set — it's that EAGER loads it
+                            every time a <code>Customer</code> is loaded, including for work that
+                            has nothing to do with authorization: profile lookups, admin listings,
+                            batch exports. A <code>findById()</code> pays for extra joins, and a
+                            listing runs extra queries for each customer. Because EAGER is unconditional,
                     there's no query-specific way to opt out short of switching back to
                     LAZY. The correct pattern is LAZY by default, with the roles fetched
                     explicitly (via <code>JOIN FETCH</code> or an <code>@EntityGraph</code>)
@@ -762,17 +815,17 @@
 
                     <details class="qa">
                         <summary>You need to enforce that a user can only cancel their own orders. Would you put that check in <code>@PreAuthorize</code> on the controller, in the service layer, or both — and why?</summary>
-                        <p>Both, for different reasons. <code>@PreAuthorize</code> on the
-                    controller gives you a fast, declarative rejection at the HTTP boundary
-                    and keeps the authorization rule visible next to the endpoint
-                    definition. But if <code>OrderService.cancel()</code> is also called
-                    from a scheduled job, an admin tool, or a message listener that never
-                    goes through that controller, the SpEL check is never evaluated for
-                    those callers, and the ownership rule is silently unenforced there. The
-                    service-layer check using <code>SecurityContextHolder</code> is the one
-                    that actually guarantees the invariant regardless of entry point;
-                    the controller-level <code>@PreAuthorize</code> is a defense-in-depth
-                    optimization on top of it, not a substitute for it.</p>
+                        <p>The service layer is the one that matters. A check on the controller
+                            only protects that endpoint: a second controller or an admin tool that
+                            calls <code>OrderService.cancel()</code> skips it. In the service you can
+                            use <code>@PreAuthorize</code> too, since it works on any Spring bean, or
+                            put the owner in the query (<code>findByIdAndCustomerEmail</code>), which
+                            also avoids revealing that somebody else's order exists. A check on the
+                            controller is still useful as a coarse, visible first filter, such as
+                            requiring a role. Callers with no logged-in user, such as a scheduled job
+                            or a message listener, need their own method: their
+                            <code>SecurityContext</code> is empty, so an ownership check that reads it
+                            fails or, worse, gets removed for everybody.</p>
                     </details>
                 </div>
             </section>

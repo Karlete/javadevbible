@@ -6,6 +6,9 @@
     <title>JWT in Java: Structure, Signatures &amp; Expiry - JavaDev Bible</title>
     <meta name="description" content="A signed, self-contained claim — not an encrypted one — and the specific vulnerabilities and storage decisions that follow directly from that fact">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/security/jwt.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/security/jwt.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/security/jwt.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/security/jwt.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="JWT in Java: Structure, Signatures &amp; Expiry">
@@ -76,6 +79,7 @@
             </nav>
             <h1>JWT — JSON Web Tokens</h1>
             <p class="topic-subtitle">A signed, self-contained claim — not an encrypted one — and the specific vulnerabilities and storage decisions that follow directly from that fact</p>
+            <p class="reviewed-stamp">Checked against JJWT 0.13 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#security" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -107,8 +111,8 @@
                     anything up</em>. This is the direct answer to the scaling problem
                     described on the previous page: a session requires every instance to
                     query a shared store on every request; a JWT only requires verifying a
-                    cryptographic signature, which needs no network call and no shared
-                    infrastructure at all. That's exactly why JWTs are the default choice
+                    cryptographic signature, which needs no shared store and no network call
+                    per request, only an occasional download of the issuer's public key. That's exactly why JWTs are the default choice
                     for authenticating calls between microservices — an inventory service
                     receiving a request from an order service can verify the caller's claims
                     using only a public key it already has, with zero coupling to whatever
@@ -118,7 +122,8 @@
                     already previewed on the Session Management page: no shared store means
                     no instant server-side revocation. Everything else about how JWTs are
                     built, signed, and stored follows from a single fact worth stating
-                    plainly up front: <strong>a JWT is signed, not encrypted</strong>. Its
+                    plainly up front: <strong>a JWT is signed, not encrypted</strong> (an encrypted variant, JWE, exists, but
+                    it isn't what people normally mean by JWT). Its
                     payload is base64url-encoded — trivially readable by anyone who
                     intercepts it — and the signature only proves the claims weren't
                     tampered with after issuance, not that they're secret.</p>
@@ -156,7 +161,7 @@
                 <pre><code><span class="comment">/*
  * A JWT is three base64url-encoded segments joined by dots:
  *
- *   eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MjIiLCJyb2xlIjoiQ1VTVE9NRVIi...}.dBjftJeZ4CVP-mB92K...
+ *   eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MjIiLCJyb2xlIjoiQ1VTVE9NRVIi....dBjftJeZ4CVP-mB92K...
  *   └──────────── header ────────────┘ └──────────── payload ────────────┘ └── signature ──┘
  *
  * HEADER (decoded):     {"alg": "RS256", "typ": "JWT"}
@@ -208,7 +213,7 @@
                         <tr>
                             <td><strong>HMAC</strong></td>
                             <td>HS256, HS384, HS512</td>
-                            <td>One shared secret used for both signing and verifying</td>
+                            <td>One shared secret used for both signing and verifying (at least 256 random bits for HS256)</td>
                             <td>A single service that issues and verifies its own tokens</td>
                         </tr>
                         <tr>
@@ -254,6 +259,18 @@
             .<span class="function">getPayload</span>();   <span class="comment">// throws ExpiredJwtException / SignatureException on any failure — never swallow these</span>
     }
 }</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">If the tokens come from an authorization server, don't write the verifier</div>
+                    <p>With <code>spring-boot-starter-security-oauth2-resource-server</code>
+                        and <code>http.oauth2ResourceServer(...)</code>, Spring Security
+                        downloads the issuer's public keys, picks the right one by the
+                        token's <code>kid</code> header (so keys can be rotated without
+                        redeploying) and checks the signature and the expiry. Set
+                        <code>spring.security.oauth2.resourceserver.jwt.issuer-uri</code>
+                        and also <code>...jwt.audiences</code>: if you leave the second one
+                        out, <code>aud</code> is not checked.</p>
+                </div>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -264,7 +281,7 @@
 
                 <h3>1. The <code>"alg": "none"</code> Trap</h3>
                 <pre><code><span class="comment">/*
- * The JWT spec permits an "none" algorithm for genuinely unsecured use cases.
+ * The JWT spec permits a "none" algorithm for genuinely unsecured use cases.
  * Some early JWT libraries honored whatever "alg" the ATTACKER put in the
  * header — including "none" — and skipped signature verification entirely.
  *
@@ -277,10 +294,9 @@
 // it — pin the expected algorithm explicitly at verification time</span>
 <span class="class-name">Claims</span> claims = <span class="class-name">Jwts</span>.<span class="function">parser</span>()
     .<span class="function">verifyWith</span>(verificationKey)
-    <span class="comment">// Modern JJWT (and most current libraries) require you to configure the
-    // accepted algorithm(s) up front via the key type — an RSA PublicKey here
-    // means ONLY RS256/RS384/RS512 signatures are ever accepted, "none" and
-    // HS256 are rejected outright rather than silently trusted from the header.</span>
+    <span class="comment">// The key fixes the algorithm. In JJWT an RSA PublicKey only verifies RSA</span>
+    <span class="comment">// signatures (RS256, PS256 and their longer variants): "none" and HS256 are</span>
+    <span class="comment">// rejected outright rather than silently trusted from the header.</span>
     .<span class="function">build</span>()
     .<span class="function">parseSignedClaims</span>(token)
     .<span class="function">getPayload</span>();</code></pre>
@@ -329,8 +345,10 @@
                         </tr>
                         <tr>
                             <td><code>HttpOnly</code> + <code>Secure</code> + <code>SameSite=Strict</code> cookie</td>
-                            <td>CSRF, if <code>SameSite</code> is misconfigured or absent</td>
-                            <td>XSS — JavaScript cannot read an <code>HttpOnly</code> cookie's value at all, even with a successful script injection</td>
+                            <td>CSRF, if <code>SameSite</code> is misconfigured or absent. An injected script can
+                    also send requests as the user while the page is open</td>
+                            <td>Token theft through XSS — JavaScript cannot read an <code>HttpOnly</code> cookie's
+                    value at all, even with a successful script injection</td>
                         </tr>
                     </tbody>
                 </table>
@@ -340,7 +358,7 @@
 <span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
 <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">login</span>(<span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
     <span class="class-name">Authentication</span> auth = authManager.<span class="function">authenticate</span>(
-        <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.username(), request.password())
+        <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(request.email(), request.password())
     );
     <span class="class-name">String</span> token = jwtService.<span class="function">generateToken</span>(auth);
 
@@ -359,8 +377,9 @@
                     <div class="info-box-title">Being honest about the trade-off: <code>SameSite=Strict</code> is doing real work here</div>
                     <p><code>HttpOnly</code> closes the XSS exfiltration path completely —
                         this is the stronger, more decisive protection of the two, since XSS
-                        vulnerabilities are common and a full token theft is a total account
-                        compromise. <code>SameSite=Strict</code> is what keeps this choice
+                        vulnerabilities are common and a stolen token works from the attacker's
+                        own machine. It doesn't make XSS harmless: a script can still act as the
+                        user while the page is open. <code>SameSite=Strict</code> is what keeps this choice
                         from reopening CSRF as a consequence: without it, the browser would
                         still attach the cookie automatically to a forged cross-site request,
                         and unlike the <code>localStorage</code> approach, the attacker
@@ -370,7 +389,10 @@
                         user clicking a link from an email lands logged out and has to sign
                         in again) — <code>Lax</code> is the common compromise when that
                         specific UX cost isn't acceptable, at the cost of allowing the cookie
-                        on top-level GET navigations from other origins.</p>
+                        on top-level GET navigations from other sites. Either way,
+                        <code>SameSite</code> works per site, not per origin: a compromised
+                        subdomain counts as the same site. Keep Spring Security's CSRF protection
+                        enabled when the token travels in a cookie.</p>
                 </div>
             </section>
 
@@ -388,24 +410,34 @@
                     rather than trusted purely on its signature.</p>
 
                 <pre><code><span class="annotation">@PostMapping</span>(<span class="string">"/refresh"</span>)
-<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">refresh</span>(<span class="annotation">@CookieValue</span>(<span class="string">"refresh_token"</span>) <span class="class-name">String</span> refreshToken) {
-    <span class="comment">// Refresh tokens ARE looked up against a store — this is the deliberate
-    // point where revocability re-enters the design, in exchange for one
-    // lookup per refresh instead of one lookup per request.</span>
-    <span class="class-name">RefreshTokenRecord</span> record = refreshTokenRepository.<span class="function">findByToken</span>(refreshToken)
-        .<span class="function">filter</span>(r -> !r.<span class="function">isRevoked</span>() && r.<span class="function">getExpiresAt</span>().<span class="function">isAfter</span>(<span class="class-name">Instant</span>.<span class="function">now</span>()))
-        .<span class="function">orElseThrow</span>(() -> <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Invalid or expired refresh token"</span>));
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; refresh(<span class="annotation">@CookieValue</span>(<span class="string">"refresh_token"</span>) <span class="class-name">String</span> refreshToken) {
+    <span class="comment">// Refresh tokens ARE looked up against a store — this is the deliberate</span>
+    <span class="comment">// point where revocability re-enters the design, in exchange for one</span>
+    <span class="comment">// lookup per refresh instead of one lookup per request. The store only</span>
+    <span class="comment">// keeps a hash: a leaked table must not contain usable tokens.</span>
+    <span class="class-name">RefreshTokenRecord</span> stored = refreshTokenRepository.findByTokenHash(sha256(refreshToken))
+        .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Invalid refresh token"</span>));
 
-    <span class="comment">// Rotate on every use: revoke the old refresh token, issue a new one.
-    // This limits the damage of a stolen refresh token to a single use window
-    // and makes reuse of an already-rotated token a detectable signal of theft.</span>
-    record.<span class="function">revoke</span>();
-    refreshTokenRepository.<span class="function">save</span>(record);
-    <span class="class-name">String</span> newAccessToken = jwtService.<span class="function">generateToken</span>(record.<span class="function">toAuthentication</span>());
-    <span class="class-name">String</span> newRefreshToken = refreshTokenService.<span class="function">issue</span>(record.<span class="function">getUsername</span>());
+    <span class="comment">// An already rotated token has come back: either the customer or a thief is</span>
+    <span class="comment">// using an old copy, and you can't tell which. Revoke every token descended</span>
+    <span class="comment">// from that login. Do it in its own transaction, or the exception undoes it.</span>
+    <span class="keyword">if</span> (stored.isRevoked()) {
+        refreshTokenService.revokeFamily(stored.getFamilyId());
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Refresh token reuse detected"</span>);
+    }
+    <span class="keyword">if</span> (stored.getExpiresAt().isBefore(<span class="class-name">Instant</span>.now())) {
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">BadCredentialsException</span>(<span class="string">"Expired refresh token"</span>);
+    }
+
+    <span class="comment">// Rotate on every use: revoke the old refresh token, issue a new one in the</span>
+    <span class="comment">// same family. A stolen token stops working as soon as either side refreshes.</span>
+    stored.revoke();
+    refreshTokenRepository.save(stored);
+    <span class="class-name">String</span> newAccessToken = jwtService.generateToken(stored.toAuthentication());
+    <span class="class-name">String</span> newRefreshToken = refreshTokenService.issue(stored.getUsername(), stored.getFamilyId());
 
     <span class="comment">// ... set both as HttpOnly/Secure/SameSite cookies, same as login</span>
-    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.<span class="function">ok</span>().<span class="function">build</span>();
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok().build();
 }</code></pre>
 
                 <table>
@@ -509,14 +541,14 @@
                     every third-party library, every markdown renderer or rich-text editor
                     added later is a fresh opportunity to reintroduce an XSS gap. An
                     <code>HttpOnly</code> cookie removes the token from JavaScript's reach
-                    entirely, so a single XSS bug doesn't equal full account takeover even if
-                    the sanitization layer eventually fails somewhere. The trade you take on
+                    entirely, so a single XSS bug doesn't hand over a token that works
+                            anywhere, even if the sanitization layer eventually fails somewhere. The trade you take on
                     instead is CSRF exposure, which <code>SameSite=Strict</code>
                     (or <code>Lax</code>, with the UX trade-off noted) addresses directly. In
                     most real applications, defense against a category of bug that
                     inevitably recurs (XSS, across a growing codebase) is worth more than
-                    defense against one that's fully closed by a single, static
-                    configuration flag (CSRF, via SameSite).</p>
+                    defense against one that the framework closes in a single place (CSRF,
+                            with <code>SameSite</code> plus Spring Security's CSRF token).</p>
                     </details>
 
                     <details class="qa">
