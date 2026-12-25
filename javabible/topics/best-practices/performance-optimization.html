@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Java Performance Optimization: Measure First - JavaDev Bible</title>
-    <meta name="description" content="Measure before you optimise: Virtual Threads for I/O-bound work, why HikariCP's default pool is often too big, and when object pooling fights the GC.">
+    <meta name="description" content="Measure before you optimise: Virtual Threads for I/O-bound work, why a bigger connection pool is rarely faster, and when object pooling fights the GC.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/performance-optimization.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Performance Optimization: Measure First">
-    <meta property="og:description" content="Measure before you optimise: Virtual Threads for I/O-bound work, why HikariCP's default pool is often too big, and when object pooling fights the GC.">
+    <meta property="og:description" content="Measure before you optimise: Virtual Threads for I/O-bound work, why a bigger connection pool is rarely faster, and when object pooling fights the GC.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Performance Optimization",
               "name": "Java Performance Optimization: Measure First",
-              "description": "Measure before you optimise: Virtual Threads for I/O-bound work, why HikariCP's default pool is often too big, and when object pooling fights the GC.",
+              "description": "Measure before you optimise: Virtual Threads for I/O-bound work, why a bigger connection pool is rarely faster, and when object pooling fights the GC.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -75,7 +78,8 @@
                 Performance Optimization
             </nav>
             <h1>Performance Optimization</h1>
-            <p class="topic-subtitle">Measure before you optimize, Virtual Threads for I/O-bound throughput, why HikariCP's default pool size is usually already too big, and when object pooling helps versus when it fights the garbage collector</p>
+            <p class="topic-subtitle">Measure before you optimize, Virtual Threads for I/O-bound throughput, why a bigger connection pool is usually not a faster one, and when object pooling helps versus when it fights the garbage collector</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 · HikariCP 7.1 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#bestpractices" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -132,11 +136,11 @@
 
                 <figure class="code-file is-after">
                     <figcaption><span class="code-label">After</span> <span class="code-path">order/OrderRepository.java — optimized after measuring</span></figcaption>
-                    <pre><code><span class="comment">// Measured first: the SQL log showed 101 queries per request, one for the
-// orders and one per order for its items (N+1). One fetch join replaces
-// them, and the response time drops by an order of magnitude.</span>
-<span class="annotation">@Query</span>(<span class="string">"SELECT DISTINCT o FROM Order o JOIN FETCH o.items WHERE o.customer.id = :customerId"</span>)
-<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findWithItemsByCustomerId</span>(<span class="class-name">Long</span> customerId);</code></pre>
+                    <pre><code><span class="comment">// Measured first: the SQL log showed 101 queries per request, one for the</span>
+<span class="comment">// orders and one per order for its items (N+1). One fetch join replaces</span>
+<span class="comment">// them, and the response time drops by an order of magnitude.</span>
+<span class="annotation">@Query</span>(<span class="string">"SELECT o FROM Order o JOIN FETCH o.items WHERE o.customer.id = :customerId"</span>)
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; findWithItemsByCustomerId(<span class="class-name">Long</span> customerId);</code></pre>
                 </figure>
             </section>
 
@@ -204,9 +208,9 @@ s1 == s3;   <span class="comment">// false — a genuinely new heap object</span
 <span class="comment">// GOOD — pre-size when the final size is known or estimable</span>
 <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;(<span class="number">10_000</span>);
 
-<span class="comment">// HashMap: account for load factor (default 0.75) to avoid an early resize</span>
-<span class="keyword">int</span> expectedSize = <span class="number">1000</span>;
-<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Customer</span>&gt; map = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;((<span class="keyword">int</span>) (expectedSize / <span class="number">0.75</span>) + <span class="number">1</span>);</code></pre>
+<span class="comment">// HashMap: the constructor takes buckets, not elements (it resizes at 75% full).</span>
+<span class="comment">// newHashMap does that calculation for you (Java 19+)</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Customer</span>&gt; map = <span class="class-name">HashMap</span>.newHashMap(1_000);</code></pre>
 
                 <h3>Avoid Boxed Primitives in Hot Loops</h3>
                 <pre><code><span class="comment">// BAD — unboxing on every iteration</span>
@@ -236,8 +240,8 @@ s1 == s3;   <span class="comment">// false — a genuinely new heap object</span
 
 <span class="comment">// Complex transformations — this is where streams genuinely earn their keep</span>
 <span class="class-name">Map</span>&lt;<span class="class-name">Long</span>, <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt;&gt; ordersByCustomer = orders.stream()
-    .filter(<span class="class-name">Order</span>::isCompleted)
-    .collect(<span class="class-name">Collectors</span>.groupingBy(<span class="class-name">Order</span>::getCustomerId));
+    .filter(o -&gt; o.getStatus() == <span class="class-name">OrderStatus</span>.DELIVERED)
+    .collect(<span class="class-name">Collectors</span>.groupingBy(o -&gt; o.getCustomer().getId()));
 
 <span class="comment">// Parallel streams — only for genuinely CPU-intensive work on large
 // collections; the fork-join overhead isn't worth it otherwise</span>
@@ -354,31 +358,34 @@ customers.stream().filter(<span class="class-name">Customer</span>::isActive).ma
 spring.threads.virtual.enabled=true</code></pre>
 
                 <pre><code><span class="comment">// Using virtual threads directly, outside a web container</span>
+<span class="class-name">Semaphore</span> gatewayLimit = <span class="keyword">new</span> <span class="class-name">Semaphore</span>(<span class="number">50</span>);   <span class="comment">// the gateway won't take thousands of calls at once</span>
+
 <span class="keyword">try</span> (<span class="class-name">ExecutorService</span> executor = <span class="class-name">Executors</span>.newVirtualThreadPerTaskExecutor()) {
     <span class="class-name">List</span>&lt;<span class="class-name">Future</span>&lt;<span class="class-name">PaymentStatus</span>&gt;&gt; results = orderIds.stream()
-        .map(id -&gt; executor.submit(() -&gt; paymentGatewayClient.checkStatus(id)))
+        .map(id -&gt; executor.submit(() -&gt; {
+            gatewayLimit.acquire();
+            <span class="keyword">try</span> { <span class="keyword">return</span> paymentGatewayClient.checkStatus(id); }
+            finally { gatewayLimit.release(); }
+        }))
         .toList();
-    <span class="comment">// Each submitted task gets its own virtual thread — thousands of
-    // concurrent, blocking gateway calls with no reactive code at all</span>
+    <span class="comment">// One virtual thread per task, however many there are: waiting is cheap.</span>
+    <span class="comment">// The limit protects the service you call, no longer your own threads</span>
 }</code></pre>
 
                 <div class="info-box important">
-                    <div class="info-box-title">Pinning: the one real gotcha that defeats the whole benefit</div>
-                    <p>A virtual thread executing inside a <code>synchronized</code>
-                        block or method cannot be unmounted from its carrier thread
-                        while blocked — it stays <strong>pinned</strong>, blocking
-                        the carrier exactly like a platform thread would, which
-                        silently reintroduces the original scalability limit for
-                        any code path that combines <code>synchronized</code> with
-                        blocking I/O. The fix is replacing
-                        <code>synchronized</code> with
-                        <code>java.util.concurrent.locks.ReentrantLock</code> in
-                        hot paths that hold a lock across a blocking call — the
-                        lock itself doesn't pin the carrier thread. This is
-                        entirely invisible until you're specifically profiling for
-                        it, which is exactly why it's worth knowing about before it
-                        surfaces as "virtual threads didn't actually help" in
-                        production.</p>
+                    <div class="info-box-title">Pinning: solved for <code>synchronized</code> in Java 24, still there in 21 to 23</div>
+                    <p>In Java 21 to 23, a virtual thread that blocks inside a <code>synchronized</code> block
+                    or method can't leave its carrier thread: it stays
+                    <strong>pinned</strong> and blocks the carrier as a platform thread
+                    would. The workaround there is
+                    <code>java.util.concurrent.locks.ReentrantLock</code> in the hot
+                    paths that hold a lock across a blocking call. Since <strong>Java
+                    24</strong> (JEP 491), and so in Java 25 LTS,
+                    <code>synchronized</code> no longer pins, and that rewrite isn't
+                    needed. What still pins is blocking inside native code (JNI or
+                    foreign functions). The usual limit now is somewhere else: with
+                    thousands of requests in flight, the next queue is the database
+                    connection pool, which virtual threads don't make any bigger.</p>
                 </div>
 
                 <p>Virtual threads help I/O-bound throughput specifically — they
@@ -397,14 +404,11 @@ spring.threads.virtual.enabled=true</code></pre>
                 <h2>Database Performance</h2>
 
                 <h3>Connection Pooling — sized correctly, not maximized</h3>
-                <pre><code><span class="annotation">@Bean</span>
-<span class="keyword">public</span> <span class="class-name">HikariDataSource</span> <span class="function">dataSource</span>() {
-    <span class="class-name">HikariConfig</span> config = <span class="keyword">new</span> <span class="class-name">HikariConfig</span>();
-    config.setMaximumPoolSize(<span class="number">10</span>);
-    config.setMinimumIdle(<span class="number">10</span>);      <span class="comment">// match maximum — a fixed-size pool avoids pool churn</span>
-    config.setConnectionTimeout(<span class="number">30000</span>);
-    <span class="keyword">return new</span> <span class="class-name">HikariDataSource</span>(config);
-}</code></pre>
+                <pre><code><span class="comment"># application.properties — Spring Boot creates the HikariDataSource; you only size it</span>
+spring.datasource.hikari.maximum-pool-size=10
+<span class="comment"># minimum-idle defaults to the same value: a fixed-size pool avoids connection churn</span>
+<span class="comment"># How long a request waits for a free connection before failing (default: 30 s)</span>
+spring.datasource.hikari.connection-timeout=5000</code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">Bigger is not faster — a database has a fixed number of CPU cores too</div>
@@ -427,13 +431,19 @@ spring.threads.virtual.enabled=true</code></pre>
                 </div>
 
                 <h3>Batch Operations</h3>
-                <pre><code><span class="comment">// BAD — N individual round-trips</span>
+                <pre><code><span class="comment">// BAD — each save() is its own transaction and its own round trip</span>
 <span class="keyword">for</span> (<span class="class-name">Order</span> order : orders) {
     orderRepository.save(order);
 }
 
-<span class="comment">// GOOD — a single batched call</span>
-orderRepository.saveAll(orders);</code></pre>
+<span class="comment">// BETTER — saveAll() runs in a single transaction, but by itself it still sends</span>
+<span class="comment">// one INSERT per order</span>
+orderRepository.saveAll(orders);
+
+<span class="comment">// GOOD — add this to application.properties so Hibernate groups the INSERTs:</span>
+<span class="comment">//   spring.jpa.properties.hibernate.jdbc.batch_size=50</span>
+<span class="comment">//   spring.jpa.properties.hibernate.order_inserts=true</span>
+<span class="comment">// It doesn't work with GenerationType.IDENTITY: use a SEQUENCE for the ids</span></code></pre>
 
                 <h3>Fetch Only What You Need</h3>
                 <pre><code><span class="comment">// BAD — loads every column of every Order just to read the total</span>
@@ -445,8 +455,10 @@ orderRepository.saveAll(orders);</code></pre>
 <span class="annotation">@Query</span>(<span class="string">"SELECT o.total FROM Order o"</span>)
 <span class="class-name">List</span>&lt;<span class="class-name">BigDecimal</span>&gt; <span class="function">findAllTotals</span>();
 
-<span class="comment">// Pagination for anything that could grow unbounded</span>
-<span class="class-name">Page</span>&lt;<span class="class-name">Order</span>&gt; page = orderRepository.findAll(<span class="class-name">PageRequest</span>.of(<span class="number">0</span>, <span class="number">20</span>));</code></pre>
+<span class="comment">// Pagination for anything that could grow unbounded. A Page also runs a COUNT;</span>
+<span class="comment">// return a Slice when you only need to know whether there is a next page</span>
+<span class="class-name">Page</span>&lt;<span class="class-name">Order</span>&gt; page = orderRepository.findAll(
+    <span class="class-name">PageRequest</span>.of(<span class="number">0</span>, <span class="number">20</span>, <span class="class-name">Sort</span>.by(<span class="string">"placedAt"</span>).descending()));   <span class="comment">// without an order, pages can repeat or skip rows</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -468,11 +480,13 @@ orderRepository.saveAll(orders);</code></pre>
     }
 }
 
-<span class="comment">// In-memory memoization for values not backed by a full cache provider</span>
-<span class="keyword">private final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">BigDecimal</span>&gt; taxRateCache = <span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;();
+<span class="comment">// In-memory memoization: only for a small, fixed set of keys whose value never</span>
+<span class="comment">// changes. This map never forgets anything; when values expire or keys grow, use</span>
+<span class="comment">// a real cache with a size limit and a TTL (Caffeine, Redis)</span>
+<span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Pattern</span>&gt; skuPatterns = <span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;();
 
-<span class="keyword">public</span> <span class="class-name">BigDecimal</span> <span class="function">getTaxRate</span>(<span class="class-name">String</span> region) {
-    <span class="keyword">return</span> taxRateCache.computeIfAbsent(region, <span class="keyword">this</span>::lookupTaxRate);
+<span class="keyword">public</span> <span class="class-name">Pattern</span> skuPattern(<span class="class-name">String</span> category) {
+    <span class="keyword">return</span> skuPatterns.computeIfAbsent(category, c -&gt; <span class="class-name">Pattern</span>.compile(c + <span class="string">"-\\d+"</span>));
 }</code></pre>
             </section>
 
@@ -486,10 +500,12 @@ orderRepository.saveAll(orders);</code></pre>
                     <div class="info-box-title">Essential Profiling Tools</div>
                     <ul>
                         <li><strong>JProfiler / YourKit</strong> — commercial, deep profilers</li>
-                        <li><strong>VisualVM</strong> — free, bundled with the JDK</li>
+                        <li><strong>VisualVM</strong> — free; a separate download since Java 9</li>
                         <li><strong>async-profiler</strong> — low-overhead sampling profiler, safe for production use</li>
                         <li><strong>JMH</strong> — microbenchmarking harness for isolated method-level comparisons</li>
-                        <li><strong>JFR (Java Flight Recorder)</strong> — always-on, low-overhead production profiling built into the JDK</li>
+                        <li><strong>JFR (Java Flight Recorder)</strong> — low-overhead profiling built into the JDK, safe to leave recording in production; start
+                    it with <code>-XX:StartFlightRecording</code> or <code>jcmd
+                    &lt;pid&gt; JFR.start</code></li>
                     </ul>
                 </div>
 
@@ -522,8 +538,8 @@ orderRepository.saveAll(orders);</code></pre>
 }</code></pre>
                 <p>JMH's default warm-up iterations exist because the JIT compiler
                     doesn't optimize code immediately — early calls run
-                    interpreted or under a cheap tier-1 compilation, and only
-                    "hot" code gets the fully optimized tier-4 (C2) compilation.
+                    interpreted or as quickly compiled C1 code, and only "hot" code gets the fully optimized
+                    C2 compilation.
                     Benchmarking without a warm-up phase measures the JIT
                     compiler's warm-up cost, not the code's actual steady-state
                     performance.</p>
@@ -548,7 +564,9 @@ orderRepository.saveAll(orders);</code></pre>
                     <h3>❌ Don't</h3>
                     <ul>
                         <li>Don't concatenate strings with <code>+=</code> inside a loop — use <code>StringBuilder</code> or <code>Collectors.joining()</code></li>
-                        <li>Don't mix <code>synchronized</code> blocks with blocking I/O inside virtual-thread code — it pins the carrier thread and silently defeats the scalability benefit</li>
+                        <li>Don't expect virtual threads to raise a limit that is elsewhere — the connection pool,
+                    the database or the API you call. On Java 21 to 23, also avoid
+                    blocking I/O inside <code>synchronized</code></li>
                         <li>Don't reach for parallel streams on small collections or I/O-bound work — the fork-join overhead outweighs any gain</li>
                         <li>Don't hand-roll a singleton with double-checked locking inside a Spring-managed class — the container already provides this</li>
                         <li>Don't benchmark without a warm-up phase — you'll measure JIT compilation cost, not real performance</li>
@@ -602,22 +620,19 @@ orderRepository.saveAll(orders);</code></pre>
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
                         <summary>Your team enables Virtual Threads expecting a major throughput improvement, but production metrics show almost no change under load. What's the most likely cause, and how would you confirm it?</summary>
-                        <p>The most likely cause is pinning: a hot code path that
-                    combines a <code>synchronized</code> block or method with a
-                    blocking I/O call inside it. When a virtual thread executing
-                    inside <code>synchronized</code> blocks on I/O, the JVM cannot
-                    unmount it from its carrier thread — it stays pinned, blocking
-                    that carrier exactly as a platform thread would, which
-                    silently reintroduces the original concurrency ceiling for any
-                    request that touches that code path. To confirm it, JFR
-                    (Java Flight Recorder) records pinning events specifically —
-                    enabling JFR and filtering for virtual thread pinning events
-                    during a load test will show exactly which
-                    <code>synchronized</code> block is responsible. The fix is
-                    replacing that <code>synchronized</code> block with
-                    <code>java.util.concurrent.locks.ReentrantLock</code>, which
-                    provides equivalent mutual exclusion without pinning the
-                    carrier thread while blocked.</p>
+                        <p>Threads were not the bottleneck, or stopped being it and exposed the next one. The usual
+                    suspect is the connection pool: 2,000 requests can now be in flight,
+                    but if each needs one of 10 database connections, 1,990 are still
+                    waiting, only in another queue. Check HikariCP's metrics
+                    (<code>hikaricp.connections.pending</code> and the acquire time): if
+                    they climb while the thread count stops mattering, that is it, and
+                    the answer is shorter transactions and faster queries before a
+                    bigger pool. The second possibility is CPU-bound work, which virtual
+                    threads don't speed up; high CPU usage under load shows it. The
+                    third depends on the version: on Java 21 to 23, blocking inside
+                    <code>synchronized</code> pins the carrier thread, and JFR shows it
+                    with <code>jdk.VirtualThreadPinned</code> events. Since Java 24 that
+                    cause is gone, except for blocking inside native code.</p>
                     </details>
 
                     <details class="qa">

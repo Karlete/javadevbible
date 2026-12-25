@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rendimiento en Java: mide antes de optimizar - JavaDev Bible</title>
+    <meta name="description" content="Mide antes de optimizar: hilos virtuales para E/S, por qué un pool de conexiones más grande rara vez es más rápido y cuándo un pool de objetos estorba al GC.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/performance-optimization.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/performance-optimization.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/performance-optimization.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Rendimiento en Java: mide antes de optimizar">
+    <meta property="og:description" content="Mide antes de optimizar: hilos virtuales para E/S, por qué un pool de conexiones más grande rara vez es más rápido y cuándo un pool de objetos estorba al GC.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/performance-optimization.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Optimización del rendimiento",
+              "name": "Rendimiento en Java: mide antes de optimizar",
+              "description": "Mide antes de optimizar: hilos virtuales para E/S, por qué un pool de conexiones más grande rara vez es más rápido y cuándo un pool de objetos estorba al GC.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/performance-optimization.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Buenas prácticas",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Buenas prácticas",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#bestpractices"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Optimización del rendimiento",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/performance-optimization.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#bestpractices">Buenas prácticas</a> / Optimización del rendimiento
+            </nav>
+            <h1>Optimización del rendimiento</h1>
+            <p class="topic-subtitle">Mide antes de optimizar, hilos virtuales para el rendimiento con E/S, por qué un pool de conexiones más grande no suele ser más rápido y cuándo un pool de objetos ayuda y cuándo se pelea con el recolector de basura</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 · HikariCP 7.1 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#bestpractices" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — PERFORMANCE PRINCIPLES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Principios del rendimiento</h2>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Optimización prematura</div>
+                    <p>«La optimización prematura es la raíz de todos los males.» (Donald Knuth)</p>
+                    <p>Mide siempre primero. Optimiza solo cuando un profiler identifique un cuello de botella real, no la línea de código que simplemente parece lenta.</p>
+                </div>
+
+                <h3>Proceso de optimización</h3>
+                <ol>
+                    <li>Escribe primero código correcto y limpio</li>
+                    <li>Mide el rendimiento con datos y carga realistas</li>
+                    <li>Identifica los cuellos de botella con un profiler, no por intuición</li>
+                    <li>Optimiza en concreto el camino crítico</li>
+                    <li>Vuelve a medir para confirmar que el cambio ha servido</li>
+                </ol>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/OrderHistoryService.java — optimizado por intuición</span></figcaption>
+                    <pre><code><span class="comment">// "Streams are slow", so the total was rewritten as an index loop.
+// Gain: a fraction of a millisecond. The endpoint still takes ~1.8 s,
+// because the time was never spent here.</span>
+<span class="class-name">BigDecimal</span> total = <span class="class-name">BigDecimal</span>.ZERO;
+<span class="keyword">for</span> (<span class="keyword">int</span> i = <span class="number">0</span>; i &lt; items.size(); i++) {
+    total = total.add(items.get(i).lineTotal());
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/OrderRepository.java — optimizado después de medir</span></figcaption>
+                    <pre><code><span class="comment">// Measured first: the SQL log showed 101 queries per request, one for the</span>
+<span class="comment">// orders and one per order for its items (N+1). One fetch join replaces</span>
+<span class="comment">// them, and the response time drops by an order of magnitude.</span>
+<span class="annotation">@Query</span>(<span class="string">"SELECT o FROM Order o JOIN FETCH o.items WHERE o.customer.id = :customerId"</span>)
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; findWithItemsByCustomerId(<span class="class-name">Long</span> customerId);</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — STRING OPERATIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Operaciones con String</h2>
+
+                <h3>StringBuilder para concatenar</h3>
+                <pre><code><span class="comment">// BAD — string concatenation in a loop is O(n²): each += allocates
+// a brand-new String and copies everything built so far into it</span>
+<span class="class-name">String</span> result = <span class="string">""</span>;
+<span class="keyword">for</span> (<span class="class-name">String</span> item : items) {
+    result += item + <span class="string">", "</span>;
+}
+
+<span class="comment">// GOOD — StringBuilder mutates a single buffer — O(n)</span>
+<span class="class-name">StringBuilder</span> sb = <span class="keyword">new</span> <span class="class-name">StringBuilder</span>();
+<span class="keyword">for</span> (<span class="class-name">String</span> item : items) {
+    sb.append(item).append(<span class="string">", "</span>);
+}
+<span class="class-name">String</span> result = sb.toString();
+
+<span class="comment">// BEST for the common case — String.join() or Collectors.joining()</span>
+<span class="class-name">String</span> result = <span class="class-name">String</span>.join(<span class="string">", "</span>, items);
+
+<span class="comment">// A single concatenation is fine — javac compiles it to an efficient
+// invokedynamic call (StringConcatFactory) since Java 9, not naive + chaining</span>
+<span class="class-name">String</span> msg = <span class="string">"Hello, "</span> + name + <span class="string">"!"</span>;   <span class="comment">// OK, not a loop</span></code></pre>
+
+                <h3>Internado de Strings</h3>
+                <pre><code><span class="class-name">String</span> s1 = <span class="string">"hello"</span>;
+<span class="class-name">String</span> s2 = <span class="string">"hello"</span>;
+s1 == s2;   <span class="comment">// true — both point to the same interned literal</span>
+
+<span class="class-name">String</span> s3 = <span class="keyword">new</span> <span class="class-name">String</span>(<span class="string">"hello"</span>);
+s1 == s3;   <span class="comment">// false — a genuinely new heap object</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — COLLECTION PERFORMANCE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Rendimiento de las colecciones</h2>
+
+                <h3>Cómo elegir la colección adecuada</h3>
+                <pre><code><span class="comment">// ArrayList: fast random access O(1), slower insert/delete in the middle O(n)</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+
+<span class="comment">// LinkedList: O(n) random access, O(1) insert/delete at a known node —
+// in practice ArrayList usually wins anyway due to CPU cache locality</span>
+
+<span class="comment">// HashMap: O(1) average get/put, no ordering guarantee</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Customer</span>&gt; customersByEmail = <span class="keyword">new</span> <span class="class-name">HashMap</span>&lt;&gt;();
+
+<span class="comment">// TreeMap: O(log n), but keeps keys sorted — only pay for this if you need the order</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Customer</span>&gt; sortedCustomers = <span class="keyword">new</span> <span class="class-name">TreeMap</span>&lt;&gt;();</code></pre>
+
+                <h3>Capacidad inicial</h3>
+                <pre><code><span class="comment">// BAD — default capacity (10) forces several resize-and-copy operations
+// as the list grows to 10,000 elements</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+
+<span class="comment">// GOOD — pre-size when the final size is known or estimable</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;(<span class="number">10_000</span>);
+
+<span class="comment">// HashMap: the constructor takes buckets, not elements (it resizes at 75% full).</span>
+<span class="comment">// newHashMap does that calculation for you (Java 19+)</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Customer</span>&gt; map = <span class="class-name">HashMap</span>.newHashMap(1_000);</code></pre>
+
+                <h3>Evita los tipos envoltorio en bucles críticos</h3>
+                <pre><code><span class="comment">// BAD — unboxing on every iteration</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Integer</span>&gt; quantities = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
+<span class="keyword">int</span> total = <span class="number">0</span>;
+<span class="keyword">for</span> (<span class="class-name">Integer</span> q : quantities) {
+    total += q;   <span class="comment">// autoboxing/unboxing overhead per element</span>
+}
+
+<span class="comment">// GOOD — primitive array, no boxing at all</span>
+<span class="keyword">int</span>[] quantities = <span class="keyword">new int</span>[<span class="number">1000</span>];
+<span class="keyword">int</span> total = <span class="number">0</span>;
+<span class="keyword">for</span> (<span class="keyword">int</span> q : quantities) {
+    total += q;
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — STREAM PERFORMANCE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Rendimiento de los streams</h2>
+                <pre><code><span class="comment">// Simple iteration — a plain loop has less overhead than a stream pipeline</span>
+<span class="keyword">for</span> (<span class="class-name">Customer</span> customer : customers) {
+    customer.setActive(<span class="keyword">true</span>);
+}
+
+<span class="comment">// Complex transformations — this is where streams genuinely earn their keep</span>
+<span class="class-name">Map</span>&lt;<span class="class-name">Long</span>, <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt;&gt; ordersByCustomer = orders.stream()
+    .filter(o -&gt; o.getStatus() == <span class="class-name">OrderStatus</span>.DELIVERED)
+    .collect(<span class="class-name">Collectors</span>.groupingBy(o -&gt; o.getCustomer().getId()));
+
+<span class="comment">// Parallel streams — only for genuinely CPU-intensive work on large
+// collections; the fork-join overhead isn't worth it otherwise</span>
+<span class="keyword">long</span> total = orders.parallelStream()
+    .filter(<span class="class-name">Order</span>::requiresManualReview)
+    .count();
+
+<span class="comment">// DON'T parallelize: small collections (&lt; ~10,000 elements), I/O-bound
+// operations, or anything with side effects on shared state</span>
+
+<span class="comment">// BAD — re-traversing the source stream twice</span>
+customers.stream().filter(<span class="class-name">Customer</span>::isActive).count();
+customers.stream().filter(<span class="class-name">Customer</span>::isActive).map(<span class="class-name">Customer</span>::getEmail).toList();   <span class="comment">// second full traversal</span>
+
+<span class="comment">// GOOD — collect once, reuse the materialized list</span>
+<span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; activeCustomers = customers.stream()
+    .filter(<span class="class-name">Customer</span>::isActive)
+    .toList();
+<span class="keyword">long</span> count = activeCustomers.size();
+<span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; emails = activeCustomers.stream().map(<span class="class-name">Customer</span>::getEmail).toList();</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — OBJECT CREATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Creación de objetos</h2>
+                <pre><code><span class="comment">// Reuse cached immutable instances where the JDK already provides them</span>
+<span class="class-name">Boolean</span> flag = <span class="class-name">Boolean</span>.TRUE;              <span class="comment">// not `new Boolean(true)` — deprecated and pointless</span>
+<span class="class-name">Integer</span> num = <span class="class-name">Integer</span>.valueOf(<span class="number">42</span>);      <span class="comment">// caches -128..127 automatically</span>
+
+<span class="comment">// Create genuinely expensive-to-construct objects once, not per call</span>
+<span class="keyword">private static final</span> <span class="class-name">DateTimeFormatter</span> ORDER_DATE_FORMAT =
+    <span class="class-name">DateTimeFormatter</span>.ofPattern(<span class="string">"yyyy-MM-dd"</span>);
+
+<span class="keyword">public</span> <span class="class-name">String</span> <span class="function">formatOrderDate</span>(<span class="class-name">LocalDate</span> date) {
+    <span class="keyword">return</span> date.format(ORDER_DATE_FORMAT);   <span class="comment">// reused, never rebuilt</span>
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Los pools de objetos son para recursos caros de verdad, no una optimización por defecto para objetos normales</div>
+                    <p>Un pool tiene sentido para cosas que de verdad cuesta crear: conexiones a la base de datos (HikariCP), pools de hilos o un parser o formateador pesado. Aplicar el mismo instinto a POJOs normales de vida corta (un <code>OrderLineItem</code>, un DTO pequeño) suele <em>empeorar</em> las cosas en una JVM moderna. Los recolectores de basura generacionales están optimizados precisamente para reservar y descartar enseguida objetos de vida corta mediante buffers locales al hilo (TLABs), y ese camino es muy barato. Un pool propio para objetos baratos añade coste de sincronización, complica el ciclo de vida de los objetos (un objeto del pool que conserva estado de su uso anterior es una clase de bug real y recurrente) y se pelea con un recolector de basura que ya hacía bien justo ese trabajo. Usa un profiler antes de crear un pool de cualquier cosa que no sea una conexión, un hilo o un recurso de coste parecido.</p>
+                </div>
+
+                <pre><code><span class="comment">// Lazy initialization with double-checked locking — still correct with
+// `volatile`, but in a Spring application this is rarely something you
+// should hand-write: a @Bean or @Service is already a container-managed
+// singleton, with lifecycle handled for you</span>
+<span class="keyword">private volatile</span> <span class="class-name">ExpensiveParser</span> instance;
+
+<span class="keyword">public</span> <span class="class-name">ExpensiveParser</span> <span class="function">getInstance</span>() {
+    <span class="keyword">if</span> (instance == <span class="keyword">null</span>) {
+        <span class="keyword">synchronized</span> (<span class="keyword">this</span>) {
+            <span class="keyword">if</span> (instance == <span class="keyword">null</span>) {
+                instance = <span class="keyword">new</span> <span class="class-name">ExpensiveParser</span>();
+            }
+        }
+    }
+    <span class="keyword">return</span> instance;
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — VIRTUAL THREADS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Hilos virtuales (Java 21+): el mayor cambio de rendimiento en años para aplicaciones con mucha E/S</h2>
+                <p>La mayoría de los servicios web en Java pasan casi todo el tiempo de una petición esperando: a una consulta a la base de datos, a una llamada HTTP a otro servicio, a una pasarela de pago. Con los hilos de plataforma tradicionales esa espera sale cara: cada uno reserva alrededor de 1MB de pila y corresponde directamente a un hilo del sistema operativo, así que un pool de hilos limitado (unos 200 por defecto en Tomcat) se convierte en el techo de cuántas peticiones concurrentes puede tener un servicio <em>esperando</em> a la vez, por muy ociosa que esté la CPU.</p>
+
+                <pre><code><span class="comment">// BEFORE — a platform-thread-per-request model: 200 threads waiting on
+// a slow payment gateway means request #201 queues, even though every
+// CPU core is sitting idle</span>
+<span class="annotation">@GetMapping</span>(<span class="string">"/orders/{id}/payment-status"</span>)
+<span class="keyword">public</span> <span class="class-name">PaymentStatus</span> <span class="function">checkStatus</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="keyword">return</span> paymentGatewayClient.checkStatus(id);   <span class="comment">// blocks the platform thread for the full round-trip</span>
+}</code></pre>
+
+                <p>Los <strong>hilos virtuales</strong> los gestiona la JVM, no el sistema operativo. Pueden existir millones a la vez porque son baratos (kilobytes, no megabytes) y solo ocupan un hilo real del sistema operativo (el «portador») mientras ejecutan instrucciones de CPU. En cuanto un hilo virtual se bloquea en E/S, la JVM lo desmonta de su hilo portador y lo deja libre para ejecutar otro hilo virtual. El código bloqueante que ya tenías escrito, sin reescribirlo en estilo reactivo, escala así a otro orden de magnitud de peticiones concurrentes en espera.</p>
+
+                <pre><code><span class="comment"># application.properties — Spring Boot 3.2+, one line switches Tomcat's
+# request-handling threads to virtual threads</span>
+spring.threads.virtual.enabled=true</code></pre>
+
+                <pre><code><span class="comment">// Using virtual threads directly, outside a web container</span>
+<span class="class-name">Semaphore</span> gatewayLimit = <span class="keyword">new</span> <span class="class-name">Semaphore</span>(<span class="number">50</span>);   <span class="comment">// the gateway won't take thousands of calls at once</span>
+
+<span class="keyword">try</span> (<span class="class-name">ExecutorService</span> executor = <span class="class-name">Executors</span>.newVirtualThreadPerTaskExecutor()) {
+    <span class="class-name">List</span>&lt;<span class="class-name">Future</span>&lt;<span class="class-name">PaymentStatus</span>&gt;&gt; results = orderIds.stream()
+        .map(id -&gt; executor.submit(() -&gt; {
+            gatewayLimit.acquire();
+            <span class="keyword">try</span> { <span class="keyword">return</span> paymentGatewayClient.checkStatus(id); }
+            finally { gatewayLimit.release(); }
+        }))
+        .toList();
+    <span class="comment">// One virtual thread per task, however many there are: waiting is cheap.</span>
+    <span class="comment">// The limit protects the service you call, no longer your own threads</span>
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Pinning: resuelto para <code>synchronized</code> en Java 24, todavía presente de la 21 a la 23</div>
+                    <p>En Java 21 a 23, un hilo virtual que se bloquea dentro de un bloque o método <code>synchronized</code> no puede soltar su hilo portador: se queda <strong>fijado</strong> (pinned) y bloquea al portador como lo haría un hilo de plataforma. Ahí la solución es usar <code>java.util.concurrent.locks.ReentrantLock</code> en los caminos críticos que mantienen un bloqueo durante una llamada bloqueante. Desde <strong>Java 24</strong> (JEP 491), y por tanto en Java 25 LTS, <code>synchronized</code> ya no fija el hilo y ese cambio no hace falta. Lo que sigue fijándolo es bloquearse dentro de código nativo (JNI o funciones externas). El límite habitual está ahora en otro sitio: con miles de peticiones en curso, la siguiente cola es el pool de conexiones a la base de datos, y los hilos virtuales no lo hacen más grande.</p>
+                </div>
+
+                <p>Los hilos virtuales ayudan en concreto al rendimiento limitado por E/S. No hacen nada por el trabajo limitado por CPU, que sigue dependiendo del número real de núcleos. En <a href="../../topics/advanced/thread-pools.html">Pools de hilos y ExecutorService</a> tienes cómo se dimensionan y gestionan los pools de hilos de plataforma, y en <a href="../servers/app-server.html">Servidores de aplicaciones</a>, cómo cambia esto la configuración de hilos del contenedor.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — DATABASE PERFORMANCE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Rendimiento de la base de datos</h2>
+
+                <h3>Pool de conexiones: del tamaño correcto, no del máximo</h3>
+                <pre><code><span class="comment"># application.properties — Spring Boot creates the HikariDataSource; you only size it</span>
+spring.datasource.hikari.maximum-pool-size=10
+<span class="comment"># minimum-idle defaults to the same value: a fixed-size pool avoids connection churn</span>
+<span class="comment"># How long a request waits for a free connection before failing (default: 30 s)</span>
+spring.datasource.hikari.connection-timeout=5000</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Más grande no es más rápido: la base de datos también tiene un número fijo de núcleos de CPU</div>
+                    <p>La suposición intuitiva, que más conexiones en el pool dan más rendimiento, suele ser falsa a partir de un número bastante pequeño. Cada consulta se tiene que ejecutar igualmente en los núcleos de CPU limitados del servidor de base de datos. Cuando la base de datos ya está saturada, las conexiones adicionales solo significan más consultas haciendo cola <em>dentro</em> de la base de datos en vez de dentro de tu aplicación, con más cambios de contexto y sin ganar rendimiento. La propia guía de HikariCP propone como punto de partida, no como valor fijo, una fórmula parecida a <code>connections = ((core_count * 2) + effective_spindle_count)</code>. En la mayoría de las bases de datos modernas con SSD da un número sorprendentemente bajo, a menudo entre 10-20 incluso para un servicio con bastante carga, y hay que comprobarlo midiendo el rendimiento con distintos tamaños de pool en vez de darlo por bueno.</p>
+                </div>
+
+                <h3>Operaciones por lotes</h3>
+                <pre><code><span class="comment">// BAD — each save() is its own transaction and its own round trip</span>
+<span class="keyword">for</span> (<span class="class-name">Order</span> order : orders) {
+    orderRepository.save(order);
+}
+
+<span class="comment">// BETTER — saveAll() runs in a single transaction, but by itself it still sends</span>
+<span class="comment">// one INSERT per order</span>
+orderRepository.saveAll(orders);
+
+<span class="comment">// GOOD — add this to application.properties so Hibernate groups the INSERTs:</span>
+<span class="comment">//   spring.jpa.properties.hibernate.jdbc.batch_size=50</span>
+<span class="comment">//   spring.jpa.properties.hibernate.order_inserts=true</span>
+<span class="comment">// It doesn't work with GenerationType.IDENTITY: use a SEQUENCE for the ids</span></code></pre>
+
+                <h3>Trae solo lo que necesitas</h3>
+                <pre><code><span class="comment">// BAD — loads every column of every Order just to read the total</span>
+<span class="class-name">List</span>&lt;<span class="class-name">BigDecimal</span>&gt; totals = orderRepository.findAll().stream()
+    .map(<span class="class-name">Order</span>::getTotal)
+    .toList();
+
+<span class="comment">// GOOD — a projection fetches only the column actually needed</span>
+<span class="annotation">@Query</span>(<span class="string">"SELECT o.total FROM Order o"</span>)
+<span class="class-name">List</span>&lt;<span class="class-name">BigDecimal</span>&gt; <span class="function">findAllTotals</span>();
+
+<span class="comment">// Pagination for anything that could grow unbounded. A Page also runs a COUNT;</span>
+<span class="comment">// return a Slice when you only need to know whether there is a next page</span>
+<span class="class-name">Page</span>&lt;<span class="class-name">Order</span>&gt; page = orderRepository.findAll(
+    <span class="class-name">PageRequest</span>.of(<span class="number">0</span>, <span class="number">20</span>, <span class="class-name">Sort</span>.by(<span class="string">"placedAt"</span>).descending()));   <span class="comment">// without an order, pages can repeat or skip rows</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — CACHING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Caché</h2>
+                <pre><code><span class="annotation">@Service</span>
+<span class="keyword">public class</span> <span class="class-name">ProductService</span> {
+
+    <span class="annotation">@Cacheable</span>(<span class="string">"products"</span>)
+    <span class="keyword">public</span> <span class="class-name">Product</span> <span class="function">findById</span>(<span class="class-name">Long</span> id) {
+        <span class="keyword">return</span> productRepository.findById(id).orElseThrow();
+    }
+
+    <span class="annotation">@CacheEvict</span>(value = <span class="string">"products"</span>, key = <span class="string">"#product.id"</span>)
+    <span class="keyword">public</span> <span class="class-name">Product</span> <span class="function">update</span>(<span class="class-name">Product</span> product) {
+        <span class="keyword">return</span> productRepository.save(product);
+    }
+}
+
+<span class="comment">// In-memory memoization: only for a small, fixed set of keys whose value never</span>
+<span class="comment">// changes. This map never forgets anything; when values expire or keys grow, use</span>
+<span class="comment">// a real cache with a size limit and a TTL (Caffeine, Redis)</span>
+<span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Pattern</span>&gt; skuPatterns = <span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;();
+
+<span class="keyword">public</span> <span class="class-name">Pattern</span> skuPattern(<span class="class-name">String</span> category) {
+    <span class="keyword">return</span> skuPatterns.computeIfAbsent(category, c -&gt; <span class="class-name">Pattern</span>.compile(c + <span class="string">"-\\d+"</span>));
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — PROFILING TOOLS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Herramientas de profiling</h2>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">Herramientas de profiling esenciales</div>
+                    <ul>
+                        <li><strong>JProfiler / YourKit</strong>: profilers comerciales y muy completos</li>
+                        <li><strong>VisualVM</strong>: gratuito; se descarga aparte desde Java 9</li>
+                        <li><strong>async-profiler</strong>: profiler por muestreo con poca sobrecarga, seguro para usar en producción</li>
+                        <li><strong>JMH</strong>: herramienta de microbenchmarks para comparar métodos aislados</li>
+                        <li><strong>JFR (Java Flight Recorder)</strong>: profiling con poca sobrecarga incluido en el JDK, que se puede dejar grabando en producción; se activa con <code>-XX:StartFlightRecording</code> o <code>jcmd &lt;pid&gt; JFR.start</code></li>
+                    </ul>
+                </div>
+
+                <h3>Ejemplo de benchmark con JMH</h3>
+                <pre><code><span class="annotation">@BenchmarkMode</span>(<span class="class-name">Mode</span>.<span class="class-name">AverageTime</span>)
+<span class="annotation">@OutputTimeUnit</span>(<span class="class-name">TimeUnit</span>.NANOSECONDS)
+<span class="annotation">@State</span>(<span class="class-name">Scope</span>.<span class="class-name">Thread</span>)
+<span class="keyword">public class</span> <span class="class-name">StringConcatBenchmark</span> {
+
+    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; items;
+
+    <span class="annotation">@Setup</span>
+    <span class="keyword">public void</span> <span class="function">setup</span>() {
+        items = <span class="class-name">IntStream</span>.range(<span class="number">0</span>, <span class="number">100</span>).mapToObj(<span class="class-name">String</span>::valueOf).toList();
+    }
+
+    <span class="annotation">@Benchmark</span>
+    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">stringConcat</span>() {
+        <span class="class-name">String</span> result = <span class="string">""</span>;
+        <span class="keyword">for</span> (<span class="class-name">String</span> item : items) { result += item; }
+        <span class="keyword">return</span> result;
+    }
+
+    <span class="annotation">@Benchmark</span>
+    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">stringBuilder</span>() {
+        <span class="class-name">StringBuilder</span> sb = <span class="keyword">new</span> <span class="class-name">StringBuilder</span>();
+        <span class="keyword">for</span> (<span class="class-name">String</span> item : items) { sb.append(item); }
+        <span class="keyword">return</span> sb.toString();
+    }
+}</code></pre>
+                <p>Las iteraciones de calentamiento que JMH hace por defecto existen porque el compilador JIT no optimiza el código de inmediato: las primeras llamadas se ejecutan interpretadas o como código C1 compilado deprisa, y solo el código «caliente» recibe la compilación C2, totalmente optimizada. Un benchmark sin fase de calentamiento mide el coste de arranque del compilador JIT, no el rendimiento estable del código.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Mide con un profiler antes de optimizar nada: la intuición sobre «la parte lenta» se equivoca con una frecuencia sorprendente</li>
+                        <li>Activa los hilos virtuales (<code>spring.threads.virtual.enabled=true</code>) en servicios con mucha E/S sobre Java 21+: es una mejora de rendimiento casi gratuita para el código web y de base de datos bloqueante habitual</li>
+                        <li>Dimensiona un pool de conexiones midiendo el rendimiento real con distintos tamaños, no poniéndolo al máximo</li>
+                        <li>Reserva los pools de objetos para recursos caros de verdad (conexiones, hilos), no para objetos normales de vida corta que un GC moderno ya trata a bajo coste</li>
+                        <li>Usa proyecciones y paginación en cualquier consulta que pueda devolver un resultado muy grande o sin límite</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No concatenes cadenas con <code>+=</code> dentro de un bucle: usa <code>StringBuilder</code> o <code>Collectors.joining()</code></li>
+                        <li>No esperes que los hilos virtuales suban un límite que está en otra parte: el pool de conexiones, la base de datos o la API a la que llamas. En Java 21 a 23, evita además la E/S bloqueante dentro de <code>synchronized</code></li>
+                        <li>No recurras a los streams paralelos con colecciones pequeñas o trabajo de E/S: el coste del fork-join supera cualquier ganancia</li>
+                        <li>No escribas a mano un singleton con double-checked locking dentro de una clase gestionada por Spring: el contenedor ya te lo da</li>
+                        <li>No hagas un benchmark sin fase de calentamiento: medirás el coste de la compilación JIT, no el rendimiento real</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 10 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Por qué concatenar cadenas con <code>+=</code> dentro de un bucle es O(n²)?</summary>
+                        <p><code>String</code> es inmutable, así que cada <code>+=</code> crea un objeto <code>String</code> completamente nuevo y copia en él todos los caracteres acumulados hasta el momento. Hacerlo una vez por iteración durante n iteraciones supone en total unas 1 + 2 + 3 + ... + n copias de caracteres, es decir, un coste cuadrático en n. <code>StringBuilder</code>, en cambio, modifica un único buffer que va creciendo, y la operación completa pasa a ser lineal.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué conviene dar la capacidad inicial a un <code>ArrayList</code> cuando sabes más o menos cuántos elementos va a tener?</summary>
+                        <p>Sin una capacidad indicada, la lista empieza siendo pequeña y, a medida que crece, tiene que reservar una y otra vez un array interno mayor y copiar en él todos los elementos existentes. Indicar desde el principio la capacidad esperada evita por completo esas ampliaciones y copias repetidas.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuál es la principal ventaja de los hilos virtuales para un servicio web típico de Spring Boot?</summary>
+                        <p>La mayoría de las peticiones web pasan casi todo su tiempo esperando E/S: una consulta a la base de datos, una llamada a una API externa. Los hilos de plataforma tradicionales son caros y limitados en número, así que esa espera limita cuántas peticiones puede haber en curso a la vez. Los hilos virtuales son tan baratos que se pueden crear millones, y la JVM libera automáticamente el hilo del sistema operativo mientras un hilo virtual está bloqueado en E/S. Así pueden esperar a la vez muchas más peticiones con el mismo código bloqueante que ya tenías escrito.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Tu equipo activa los hilos virtuales esperando una gran mejora de rendimiento, pero las métricas de producción casi no cambian bajo carga. ¿Cuál es la causa más probable y cómo la confirmarías?</summary>
+                        <p>Los hilos no eran el cuello de botella, o dejaron de serlo y dejaron a la vista el siguiente. El sospechoso habitual es el pool de conexiones: ahora puede haber 2,000 peticiones en curso, pero si cada una necesita una de las 10 conexiones a la base de datos, 1,990 siguen esperando, solo que en otra cola. Mira las métricas de HikariCP (<code>hikaricp.connections.pending</code> y el tiempo de adquisición): si suben cuando el número de hilos ya no importa, es eso, y la respuesta son transacciones más cortas y consultas más rápidas antes que un pool mayor. La segunda posibilidad es el trabajo limitado por CPU, que los hilos virtuales no aceleran; se ve en un uso alto de CPU bajo carga. La tercera depende de la versión: en Java 21 a 23, bloquearse dentro de <code>synchronized</code> fija el hilo portador, y JFR lo muestra con eventos <code>jdk.VirtualThreadPinned</code>. Desde Java 24 esa causa ha desaparecido, salvo al bloquearse dentro de código nativo.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un equipo duplica el <code>maximumPoolSize</code> de HikariCP de 10 a 20 con la esperanza de arreglar los tiempos de respuesta lentos bajo carga, y el rendimiento no mejora: empeora un poco. Explica por qué.</summary>
+                        <p>El límite de un pool de conexiones solo es útil hasta el punto en que el servidor de base de datos puede ejecutar esa cantidad de consultas a la vez, y la base de datos tiene un número fijo de núcleos de CPU, una capacidad de E/S de disco limitada y su propia contención de bloqueos. Si ya estaba saturada con el tamaño original del pool, añadir conexiones no crea más capacidad: solo hay más consultas haciendo cola y cambiando de contexto dentro del motor de la base de datos, en vez de esperar de forma más visible en el pool de la aplicación. Las conexiones adicionales añaden un coste real (cada una ocupa recursos en el servidor, y más consultas concurrentes aumentan la contención de bloqueos y el desalojo de la caché en la base de datos) sin añadir rendimiento real, y por eso el cambio empeoró un poco las cosas en vez de mejorarlas. El diagnóstico correcto es medir el rendimiento real con varios tamaños de pool bajo una carga realista, en vez de suponer que un número mayor siempre es más seguro.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué un pool de objetos de dominio normales y de vida corta (como un DTO pequeño creado en cada petición) suele perjudicar el rendimiento en una JVM moderna, aunque «evidentemente» reduce las reservas de memoria?</summary>
+                        <p>Los recolectores de basura generacionales modernos están optimizados justo para este patrón: los objetos de vida corta se reservan en un buffer local al hilo (TLAB) sin sincronización entre hilos, y una recolección de la generación joven que encuentra la mayoría de esos objetos ya inalcanzables puede recuperar todo ese buffer a un coste muy bajo, a menudo menor que la gestión que necesita un pool propio para entregar y recuperar instancias entre hilos de forma segura. Un pool manual vuelve a introducir el tipo de estado compartido y sincronizado que el camino de reserva del GC está diseñado para evitar, y añade además un riesgo real de corrección: un objeto del pool que no se reinicia del todo entre usos puede filtrar a quien lo usa estado antiguo de quien lo usó antes, una clase de bug que no existe si el objeto simplemente se crea nuevo y se descarta. La complejidad de un pool merece la pena cuando el coste de construcción es alto comparado con el trabajo del GC (una conexión a la base de datos o un hilo), no para objetos que una JVM moderna ya está hecha para reservar y recoger a bajo coste.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../advanced/jvm-internals.html" class="related-link"><span class="related-icon">⚙️</span>Funcionamiento interno de la JVM</a> <a href="../advanced/garbage-collection.html" class="related-link"><span class="related-icon">🗑️</span>Recolección de basura</a> <a href="../advanced/thread-pools.html" class="related-link"><span class="related-icon">🧵</span>Pools de hilos y ExecutorService</a> <a href="../fundamentals/collections.html" class="related-link"><span class="related-icon">📚</span>Collections Framework</a> <a href="../../../topics/modern-stack/redis-caching.html" class="related-link"><span class="related-icon">⚡</span>Caché con Redis en Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

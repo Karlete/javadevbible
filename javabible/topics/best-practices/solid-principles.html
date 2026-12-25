@@ -6,6 +6,9 @@
     <title>SOLID Principles in Java with Spring Examples - JavaDev Bible</title>
     <meta name="description" content="The five SOLID principles applied to a real order-processing domain, constructor injection as Dependency Inversion, and when SOLID becomes over-engineering.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/solid-principles.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/solid-principles.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/solid-principles.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/solid-principles.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="SOLID Principles in Java with Spring Examples">
@@ -76,6 +79,7 @@
             </nav>
             <h1>SOLID Principles</h1>
             <p class="topic-subtitle">Five design principles applied to a real order-processing domain, why Spring's constructor injection is Dependency Inversion in practice, and when SOLID becomes over-engineering rather than good design</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#bestpractices" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -352,39 +356,46 @@
                     fake support with a stub that throws.</p>
 
                 <h3>Violation</h3>
-                <pre><code><span class="comment">// BAD — a read-only reporting client is forced to implement mutation methods it never calls</span>
-<span class="keyword">public interface</span> <span class="class-name">OrderOperations</span> {
-    <span class="class-name">Order</span> <span class="function">create</span>(<span class="class-name">OrderRequest</span> request);
-    <span class="keyword">void</span> <span class="function">cancel</span>(<span class="class-name">Long</span> orderId);
-    <span class="keyword">void</span> <span class="function">refund</span>(<span class="class-name">Long</span> orderId);
-    <span class="class-name">byte</span>[] <span class="function">generateInvoicePdf</span>(<span class="class-name">Long</span> orderId);
+                <pre><code><span class="comment">// BAD — the monthly sales report only reads orders, but it receives an object</span>
+<span class="comment">// that can also cancel and refund them</span>
+<span class="keyword">public</span> <span class="keyword">interface</span> <span class="class-name">OrderOperations</span> {
+    <span class="class-name">Order</span> create(<span class="class-name">OrderRequest</span> request);
+    <span class="keyword">void</span> cancel(<span class="class-name">Long</span> orderId);
+    <span class="keyword">void</span> refund(<span class="class-name">Long</span> orderId);
+    <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; findDeliveredIn(<span class="class-name">YearMonth</span> month);
 }
 
-<span class="comment">// A reporting dashboard only ever wants to READ order data,
-// but this interface forces it to also implement mutation it will never use</span>
-<span class="keyword">public class</span> <span class="class-name">ReportingOrderAdapter</span> <span class="keyword">implements</span> <span class="class-name">OrderOperations</span> {
-    <span class="annotation">@Override</span>
-    <span class="keyword">public void</span> <span class="function">cancel</span>(<span class="class-name">Long</span> orderId) {
-        <span class="keyword">throw new</span> <span class="class-name">UnsupportedOperationException</span>();   <span class="comment">// forced stub</span>
-    }
-    <span class="comment">// ... and refund(), generateInvoicePdf() — same problem</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">SalesReport</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">OrderOperations</span> orders;   <span class="comment">// needs one method, depends on four</span>
+
+    <span class="keyword">public</span> <span class="class-name">SalesReport</span>(<span class="class-name">OrderOperations</span> orders) { <span class="keyword">this</span>.orders = orders; }
+}
+
+<span class="comment">// Its test needs a fake, and the fake has to stub three methods the report never calls</span>
+<span class="keyword">class</span> <span class="class-name">FakeOrders</span> <span class="keyword">implements</span> <span class="class-name">OrderOperations</span> {
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; findDeliveredIn(<span class="class-name">YearMonth</span> month) { <span class="keyword">return</span> <span class="class-name">List</span>.of(); }
+    <span class="keyword">public</span> <span class="keyword">void</span> cancel(<span class="class-name">Long</span> orderId) { <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">UnsupportedOperationException</span>(); }   <span class="comment">// forced stub</span>
+    <span class="comment">// ... and create(), refund() — same problem</span>
 }</code></pre>
 
                 <h3>Correct Implementation</h3>
-                <pre><code><span class="keyword">public interface</span> <span class="class-name">OrderCreator</span>  { <span class="class-name">Order</span> <span class="function">create</span>(<span class="class-name">OrderRequest</span> request); }
-<span class="keyword">public interface</span> <span class="class-name">OrderCanceller</span> { <span class="keyword">void</span> <span class="function">cancel</span>(<span class="class-name">Long</span> orderId); }
-<span class="keyword">public interface</span> <span class="class-name">OrderRefunder</span>  { <span class="keyword">void</span> <span class="function">refund</span>(<span class="class-name">Long</span> orderId); }
-<span class="keyword">public interface</span> <span class="class-name">InvoiceGenerator</span> { <span class="class-name">byte</span>[] <span class="function">generateInvoicePdf</span>(<span class="class-name">Long</span> orderId); }
-
-<span class="comment">// The reporting adapter now only depends on what it actually uses</span>
-<span class="keyword">public class</span> <span class="class-name">ReportingOrderAdapter</span> <span class="keyword">implements</span> <span class="class-name">InvoiceGenerator</span> {
-    <span class="annotation">@Override</span>
-    <span class="keyword">public</span> <span class="class-name">byte</span>[] <span class="function">generateInvoicePdf</span>(<span class="class-name">Long</span> orderId) { <span class="comment">/* ... */</span> }
+                <pre><code><span class="keyword">public</span> <span class="keyword">interface</span> <span class="class-name">OrderManagement</span> {
+    <span class="class-name">Order</span> create(<span class="class-name">OrderRequest</span> request);
+    <span class="keyword">void</span> cancel(<span class="class-name">Long</span> orderId);
+    <span class="keyword">void</span> refund(<span class="class-name">Long</span> orderId);
 }
 
-<span class="comment">// The full order service composes all four — it genuinely needs all of them</span>
-<span class="keyword">public class</span> <span class="class-name">OrderService</span> <span class="keyword">implements</span> <span class="class-name">OrderCreator</span>, <span class="class-name">OrderCanceller</span>,
-                                          <span class="class-name">OrderRefunder</span>, <span class="class-name">InvoiceGenerator</span> { <span class="comment">/* ... */</span> }</code></pre>
+<span class="keyword">public</span> <span class="keyword">interface</span> <span class="class-name">OrderReader</span> { <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; findDeliveredIn(<span class="class-name">YearMonth</span> month); }
+
+<span class="comment">// The report now depends only on what it uses, and it can't cancel anything</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">SalesReport</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">OrderReader</span> orders;
+
+    <span class="keyword">public</span> <span class="class-name">SalesReport</span>(<span class="class-name">OrderReader</span> orders) { <span class="keyword">this</span>.orders = orders; }
+}
+
+<span class="comment">// One class can still implement both: the split is in what each client sees</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderService</span> <span class="keyword">implements</span> <span class="class-name">OrderManagement</span>, <span class="class-name">OrderReader</span> { <span class="comment">/* ... */</span> }</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -401,16 +412,16 @@
 
                 <h3>Violation</h3>
                 <pre><code><span class="comment">// BAD — OrderService is welded to one concrete persistence choice</span>
-<span class="keyword">public class</span> <span class="class-name">MySQLOrderRepository</span> {
-    <span class="keyword">public void</span> <span class="function">save</span>(<span class="class-name">Order</span> order) { <span class="comment">/* MySQL-specific JDBC code */</span> }
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">PostgresOrderRepository</span> {
+    <span class="keyword">public</span> <span class="keyword">void</span> save(<span class="class-name">Order</span> order) { <span class="comment">/* JDBC code with PostgreSQL-specific SQL */</span> }
 }
 
-<span class="keyword">public class</span> <span class="class-name">OrderService</span> {
-    <span class="keyword">private</span> <span class="class-name">MySQLOrderRepository</span> repository = <span class="keyword">new</span> <span class="class-name">MySQLOrderRepository</span>();   <span class="comment">// tight coupling</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderService</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">PostgresOrderRepository</span> repository = <span class="keyword">new</span> <span class="class-name">PostgresOrderRepository</span>();   <span class="comment">// tight coupling</span>
 
-    <span class="keyword">public void</span> <span class="function">createOrder</span>(<span class="class-name">Order</span> order) {
+    <span class="keyword">public</span> <span class="keyword">void</span> createOrder(<span class="class-name">Order</span> order) {
         repository.save(order);
-        <span class="comment">// Can't swap the database, and can't unit test this without a real one</span>
+        <span class="comment">// Can't change how orders are stored, and can't unit test this without a real database</span>
     }
 }</code></pre>
 
@@ -446,10 +457,10 @@
                         <code>OrderService</code> with any implementation you want,
                         including a mock, without Spring's container involved at
                         all — which is exactly what constructor injection enables
-                        and field injection doesn't: a field-injected dependency
-                        can only be set by reflection, meaning true unit tests need
-                        a full Spring context or reflection hacks just to substitute
-                        a fake. This is the concrete, mechanical reason the
+                        and field injection doesn't: a private field-injected dependency can only be set by reflection, so a unit test needs
+                    a Spring context or a tool that uses reflection for you (Mockito's
+                    <code>@InjectMocks</code>) just to substitute a fake, and the class
+                    can be created with its dependencies missing. This is the concrete, mechanical reason the
                         constructor-injection-always convention isn't a style
                         preference — it's what makes DIP's testability benefit
                         real instead of theoretical.</p>
@@ -468,24 +479,24 @@
                     <div class="info-box-title">Premature abstraction: an interface with exactly one implementation, forever</div>
                     <p>Creating an <code>OrderRepository</code> interface for DIP
                         makes sense when a second implementation is a real,
-                        foreseeable possibility, or when the interface exists to
-                        make unit testing possible. An interface wrapping a single
+                        foreseeable possibility, or when the business code must not know about a technology such
+                    as JPA or an external API. Testing alone is no longer a reason:
+                    Mockito mocks ordinary classes, final ones included, by default
+                    since version 5. An interface wrapping a single
                         concrete class that will only ever have that one
                         implementation adds a layer of indirection — a reader now
                         has to jump from the interface to the implementation to
                         see what actually happens — for a flexibility the codebase
                         will never use. YAGNI (You Aren't Gonna Need It) is the
                         useful counterweight here: introduce the interface when a
-                        second implementation or a genuine test-substitution need
-                        actually shows up, not preemptively for every single
+                        second implementation or a boundary worth protecting actually shows up, not preemptively for every single
                         class.</p>
                 </div>
 
                 <p>Similarly, Interface Segregation taken to an extreme produces
                     an interface per method, forcing callers to depend on five
                     tiny interfaces to do one coherent thing — segregate along
-                    real client boundaries (the reporting adapter genuinely only
-                    needs invoicing), not reflexively per method.</p>
+                    real client boundaries (the sales report only needs to read), not reflexively per method.</p>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -519,7 +530,7 @@
                         <li>Split a class the moment two unrelated stakeholders would need to request changes to it independently</li>
                         <li>Use Spring's <code>List&lt;Interface&gt;</code> injection for genuinely open-ended strategy sets (payment methods, notification channels)</li>
                         <li>Treat an override whose entire body is "throw <code>UnsupportedOperationException</code>" as a sign the type hierarchy itself is wrong</li>
-                        <li>Introduce an interface for DIP when a second implementation or a real test-substitution need exists — not preemptively</li>
+                        <li>Introduce an interface for DIP when a second implementation or a boundary worth protecting exists — not preemptively</li>
                         <li>Always inject via constructor, never a field — it's what makes DIP's testability benefit real</li>
                     </ul>
 
@@ -578,8 +589,7 @@
                     as the goal rather than the means to an actual end. DIP's real
                     value is decoupling a high-level module from a specific
                     low-level implementation detail it might need to vary or
-                    substitute — for a second real implementation, or for test
-                    doubles. An interface with exactly one implementation, and no
+                    substitute. Test doubles don't need the interface either: Mockito can mock the class itself. An interface with exactly one implementation, and no
                     realistic prospect of a second, adds a layer of indirection a
                     reader must navigate through for a flexibility the codebase
                     structurally can't exercise: nobody is ever going to construct

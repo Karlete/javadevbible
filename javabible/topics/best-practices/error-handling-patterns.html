@@ -6,6 +6,9 @@
     <title>Java Error Handling Patterns &amp; ProblemDetail - JavaDev Bible</title>
     <meta name="description" content="A domain exception hierarchy, RFC 9457 ProblemDetail responses, exception translation at boundaries, and the anti-patterns that hide production failures.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/error-handling-patterns.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/error-handling-patterns.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/error-handling-patterns.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/error-handling-patterns.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Error Handling Patterns &amp; ProblemDetail">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Error Handling Patterns</h1>
             <p class="topic-subtitle">A domain exception hierarchy, RFC 9457 ProblemDetail responses instead of a hand-rolled error shape, exception translation at architectural boundaries, and the anti-patterns that quietly hide real production failures</p>
+            <p class="reviewed-stamp">Checked against Spring Framework 7.1 · RFC 9457 · Java 25 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#bestpractices" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -109,14 +113,14 @@
 
                 <figure class="code-file is-before">
                     <figcaption><span class="code-label">Before</span> <span class="code-path">POST /api/orders — unhandled exception</span></figcaption>
-                    <pre><code><span class="comment">// The client gets a raw stack trace, a different JSON shape
-// from every controller, and the log line says nothing useful</span>
-<span class="comment">$ curl -X POST /api/orders -d '{"customerId": 999}'
-&lt; 500 Internal Server Error
-&lt; java.lang.NullPointerException: Cannot invoke "Customer.hasOutstandingDebt()"
-&lt;     at com.javadevbible.shop.order.OrderService.validateBusinessRules(OrderService.java:42)
-&lt;     at com.javadevbible.shop.order.OrderService.createOrder(OrderService.java:18)
-&lt;     ... 47 more</span></code></pre>
+                    <pre><code><span class="comment">// The server is configured to include stack traces in its answers, each</span>
+<span class="comment">// controller returns a different JSON shape, and the log line says nothing useful</span>
+$ curl -X POST /api/orders -d '{<span class="string">"customerId"</span>: <span class="number">999</span>}'
+&lt; <span class="number">500</span> <span class="class-name">Internal</span> <span class="class-name">Server</span> <span class="class-name">Error</span>
+&lt; java.lang.<span class="class-name">NullPointerException</span>: <span class="class-name">Cannot</span> invoke <span class="string">"Customer.hasOutstandingDebt()"</span> because <span class="string">"customer"</span> is <span class="keyword">null</span>
+&lt;     at com.javadevbible.shop.order.<span class="class-name">OrderService</span>.validateBusinessRules(<span class="class-name">OrderService</span>.java:<span class="number">42</span>)
+&lt;     at com.javadevbible.shop.order.<span class="class-name">OrderService</span>.createOrder(<span class="class-name">OrderService</span>.java:<span class="number">18</span>)
+&lt;     ... <span class="number">47</span> more</code></pre>
                 </figure>
 
                 <figure class="code-file is-after">
@@ -169,32 +173,49 @@
     }
 }
 
-<span class="keyword">public class</span> <span class="class-name">BusinessRuleException</span> <span class="keyword">extends</span> <span class="class-name">ApplicationException</span> {
-    <span class="keyword">public</span> <span class="function">BusinessRuleException</span>(<span class="class-name">String</span> message) {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">BusinessRuleException</span> <span class="keyword">extends</span> <span class="class-name">ApplicationException</span> {
+    <span class="keyword">public</span> <span class="class-name">BusinessRuleException</span>(<span class="class-name">String</span> message) {
         <span class="keyword">super</span>(<span class="class-name">ErrorCode</span>.BUSINESS_RULE_VIOLATION, message);
     }
+}
+
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ValidationException</span> <span class="keyword">extends</span> <span class="class-name">ApplicationException</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">List</span>&lt;<span class="class-name">FieldError</span>&gt; fieldErrors;
+
+    <span class="keyword">public</span> <span class="class-name">ValidationException</span>(<span class="class-name">List</span>&lt;<span class="class-name">FieldError</span>&gt; fieldErrors) {
+        <span class="keyword">super</span>(<span class="class-name">ErrorCode</span>.VALIDATION_FAILED, <span class="string">"Validation failed"</span>);
+        <span class="keyword">this</span>.fieldErrors = <span class="class-name">List</span>.copyOf(fieldErrors);
+    }
+
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">FieldError</span>&gt; getFieldErrors() { <span class="keyword">return</span> fieldErrors; }
+
+    <span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">FieldError</span>(<span class="class-name">String</span> field, <span class="class-name">String</span> message) { }
 }</code></pre>
 
                 <h3>Error Codes — mapped to both HTTP status and a ProblemDetail type URI</h3>
-                <pre><code><span class="keyword">public enum</span> <span class="class-name">ErrorCode</span> {
-    NOT_FOUND(<span class="string">"entity-not-found"</span>, <span class="class-name">HttpStatus</span>.NOT_FOUND),
-    VALIDATION_FAILED(<span class="string">"validation-failed"</span>, <span class="class-name">HttpStatus</span>.BAD_REQUEST),
-    BUSINESS_RULE_VIOLATION(<span class="string">"business-rule-violation"</span>, <span class="class-name">HttpStatus</span>.UNPROCESSABLE_ENTITY),
-    INTERNAL_ERROR(<span class="string">"internal-error"</span>, <span class="class-name">HttpStatus</span>.INTERNAL_SERVER_ERROR);
+<pre><code><span class="keyword">public enum</span> <span class="class-name">ErrorCode</span> {
+    NOT_FOUND(<span class="string">"entity-not-found"</span>, <span class="string">"Entity Not Found"</span>, <span class="class-name">HttpStatus</span>.NOT_FOUND),
+    VALIDATION_FAILED(<span class="string">"validation-failed"</span>, <span class="string">"Validation Failed"</span>, <span class="class-name">HttpStatus</span>.BAD_REQUEST),
+    CONFLICT(<span class="string">"conflict"</span>, <span class="string">"Conflict"</span>, <span class="class-name">HttpStatus</span>.CONFLICT),
+    BUSINESS_RULE_VIOLATION(<span class="string">"business-rule-violation"</span>, <span class="string">"Business Rule Violation"</span>, <span class="class-name">HttpStatus</span>.UNPROCESSABLE_CONTENT),   <span class="comment">// 422; UNPROCESSABLE_ENTITY before Spring 7</span>
+    INTERNAL_ERROR(<span class="string">"internal-error"</span>, <span class="string">"Internal Error"</span>, <span class="class-name">HttpStatus</span>.INTERNAL_SERVER_ERROR);
 
-    <span class="keyword">private final</span> <span class="class-name">String</span> slug;
-    <span class="keyword">private final</span> <span class="class-name">HttpStatus</span> httpStatus;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">String</span> slug;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">String</span> title;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">HttpStatus</span> httpStatus;
 
-    <span class="class-name">ErrorCode</span>(<span class="class-name">String</span> slug, <span class="class-name">HttpStatus</span> httpStatus) {
+    <span class="class-name">ErrorCode</span>(<span class="class-name">String</span> slug, <span class="class-name">String</span> title, <span class="class-name">HttpStatus</span> httpStatus) {
         <span class="keyword">this</span>.slug = slug;
+        <span class="keyword">this</span>.title = title;
         <span class="keyword">this</span>.httpStatus = httpStatus;
     }
 
-    <span class="keyword">public</span> <span class="class-name">URI</span> <span class="function">typeUri</span>() {
-        <span class="keyword">return</span> <span class="class-name">URI</span>.create(<span class="string">"https://shop.example.com/errors/"</span> + slug);
+    <span class="keyword">public</span> URI typeUri() {
+        <span class="keyword">return</span> URI.create(<span class="string">"https://shop.example.com/errors/"</span> + slug);
     }
 
-    <span class="keyword">public</span> <span class="class-name">HttpStatus</span> <span class="function">httpStatus</span>() { <span class="keyword">return</span> httpStatus; }
+    <span class="keyword">public</span> <span class="class-name">String</span> title() { <span class="keyword">return</span> title; }
+    <span class="keyword">public</span> <span class="class-name">HttpStatus</span> httpStatus() { <span class="keyword">return</span> httpStatus; }
 }</code></pre>
             </section>
 
@@ -209,15 +230,18 @@
     }   <span class="comment">// closed automatically, even on exception</span>
 }
 
-<span class="comment">// Custom AutoCloseable — never rethrow from close() itself</span>
-<span class="keyword">public class</span> <span class="class-name">PooledConnection</span> <span class="keyword">implements</span> <span class="class-name">AutoCloseable</span> {
+<span class="comment">// If both the try body and close() fail, nothing is lost: the first exception</span>
+<span class="comment">// is thrown and the one from close() travels inside it, in getSuppressed()</span>
+
+<span class="comment">// Your own AutoCloseable: narrow the throws clause, and don't swallow failures</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">LabelFile</span> <span class="keyword">implements</span> <span class="class-name">AutoCloseable</span> {
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">BufferedWriter</span> writer;
+
+    <span class="keyword">public</span> <span class="class-name">LabelFile</span>(<span class="class-name">Path</span> path) <span class="keyword">throws</span> <span class="class-name">IOException</span> { <span class="keyword">this</span>.writer = <span class="class-name">Files</span>.newBufferedWriter(path); }
+
     <span class="annotation">@Override</span>
-    <span class="keyword">public void</span> <span class="function">close</span>() {
-        <span class="keyword">try</span> {
-            connection.close();
-        } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-            log.warn(<span class="string">"Failed to close connection"</span>, e);   <span class="comment">// log, don't rethrow here</span>
-        }
+    <span class="keyword">public</span> <span class="keyword">void</span> close() <span class="keyword">throws</span> <span class="class-name">IOException</span> {
+        writer.close();   <span class="comment">// flushes: a failure here means the file is incomplete, so let it out</span>
     }
 }</code></pre>
             </section>
@@ -238,7 +262,8 @@
     <span class="keyword">private void</span> <span class="function">validateRequest</span>(<span class="class-name">OrderRequest</span> request) {
         <span class="class-name">Objects</span>.requireNonNull(request, <span class="string">"Request cannot be null"</span>);
         <span class="keyword">if</span> (request.getItems().isEmpty()) {
-            <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"Order must have at least one item"</span>);
+            <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(
+                <span class="class-name">List</span>.of(<span class="keyword">new</span> <span class="class-name">FieldError</span>(<span class="string">"items"</span>, <span class="string">"must not be empty"</span>)));
         }
     }
 
@@ -263,7 +288,7 @@
     <span class="keyword">return</span> <span class="class-name">Optional</span>.ofNullable(customerMap.get(email));
 }
 
-<span class="keyword">public</span> <span class="class-name">CustomerDto</span> <span class="function">getCustomerProfile</span>(<span class="class-name">String</span> email) {
+<span class="keyword">public</span> <span class="class-name">CustomerResponse</span> <span class="function">getCustomerProfile</span>(<span class="class-name">String</span> email) {
     <span class="keyword">return</span> customerRepository.findByEmail(email)
         .map(<span class="keyword">this</span>::toDto)
         .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">EntityNotFoundException</span>(<span class="string">"Customer"</span>, email));
@@ -271,8 +296,8 @@
 
                 <div class="info-box note">
                     <div class="info-box-title">Don't use <code>Optional</code> for fields, method parameters, or collections</div>
-                    <p>Fields: use <code>null</code> and document nullability
-                        instead — <code>Optional</code> isn't serializable and adds
+                    <p>Fields: use <code>null</code> and mark it with <code>@Nullable</code> (JSpecify, the
+                    annotations Spring 7 uses) instead — <code>Optional</code> isn't serializable and adds
                         overhead with no benefit as a stored field. Parameters:
                         overload the method or accept <code>null</code> directly —
                         forcing a caller to wrap every argument in
@@ -293,44 +318,48 @@
                     error shape built into Spring since Spring 6 / Boot 3 — rather
                     than a hand-rolled error record. A custom <code>ErrorResponse</code>
                     class means every client integrating with the API has to learn
-                    your team's specific, one-off error shape; <code>ProblemDetail</code>
-                    is a shape any HTTP client library already knows how to parse.</p>
+                    your team's specific, one-off error shape; <code>ProblemDetail</code> is a public standard that a client can handle the same way
+                    for every API that follows it.</p>
 
-                <pre><code><span class="annotation">@RestControllerAdvice</span>
-<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span> {
+                <pre><code><span class="comment">// Extending ResponseEntityExceptionHandler matters: it already turns Spring MVC's own</span>
+<span class="comment">// exceptions (invalid @Valid body, unsupported method, malformed JSON...) into a</span>
+<span class="comment">// ProblemDetail with the right 4xx. Without it, the catch-all below makes them all 500.</span>
+<span class="annotation">@RestControllerAdvice</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">GlobalExceptionHandler</span> <span class="keyword">extends</span> <span class="class-name">ResponseEntityExceptionHandler</span> {
 
-    <span class="keyword">private static final</span> <span class="class-name">Logger</span> log = <span class="class-name">LoggerFactory</span>.getLogger(<span class="class-name">GlobalExceptionHandler</span>.<span class="keyword">class</span>);
+    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="class-name">Logger</span> log = <span class="class-name">LoggerFactory</span>.getLogger(<span class="class-name">GlobalExceptionHandler</span>.<span class="keyword">class</span>);
 
-    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">EntityNotFoundException</span>.<span class="keyword">class</span>)
-    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleNotFound</span>(<span class="class-name">EntityNotFoundException</span> ex) {
-        log.debug(<span class="string">"Entity not found: {}"</span>, ex.getMessage());
+    <span class="comment">// One handler for the whole domain hierarchy: the ErrorCode carries what differs</span>
+    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">ApplicationException</span>.<span class="keyword">class</span>)
+    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> handleApplication(<span class="class-name">ApplicationException</span> ex) {
+        log.info(<span class="string">"{}: {}"</span>, ex.getErrorCode(), ex.getMessage());
 
         <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(
             ex.getErrorCode().httpStatus(), ex.getMessage());
         problem.setType(ex.getErrorCode().typeUri());
-        problem.setTitle(<span class="string">"Entity Not Found"</span>);
+        problem.setTitle(ex.getErrorCode().title());
+        <span class="keyword">if</span> (ex <span class="keyword">instanceof</span> <span class="class-name">ValidationException</span> validation) {
+            problem.setProperty(<span class="string">"fieldErrors"</span>, validation.getFieldErrors());   <span class="comment">// RFC 9457 extension member</span>
+        }
         <span class="keyword">return</span> problem;
     }
 
-    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">ValidationException</span>.<span class="keyword">class</span>)
-    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleValidation</span>(<span class="class-name">ValidationException</span> ex) {
-        <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(
-            ex.getErrorCode().httpStatus(), ex.getMessage());
-        problem.setType(ex.getErrorCode().typeUri());
-        problem.setTitle(<span class="string">"Validation Failed"</span>);
-        problem.setProperty(<span class="string">"fieldErrors"</span>, ex.getFieldErrors());   <span class="comment">// RFC 9457 extension member</span>
-        <span class="keyword">return</span> problem;
+    <span class="comment">// Spring Security has to see its own exceptions to answer 401 or 403</span>
+    <span class="annotation">@ExceptionHandler</span>({ <span class="class-name">AccessDeniedException</span>.<span class="keyword">class</span>, <span class="class-name">AuthenticationException</span>.<span class="keyword">class</span> })
+    <span class="keyword">public</span> <span class="keyword">void</span> rethrowSecurity(<span class="class-name">RuntimeException</span> ex) {
+        <span class="keyword">throw</span> ex;
     }
 
     <span class="annotation">@ExceptionHandler</span>(<span class="class-name">Exception</span>.<span class="keyword">class</span>)
-    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleGeneric</span>(<span class="class-name">Exception</span> ex) {
+    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> handleGeneric(<span class="class-name">Exception</span> ex) {
         log.error(<span class="string">"Unexpected error"</span>, ex);   <span class="comment">// full stack trace, server-side only</span>
 
-        <span class="comment">// Never expose ex.getMessage() here — it can leak internal details.
-        // The client gets a generic, safe detail string regardless of cause.</span>
+        <span class="comment">// Never expose ex.getMessage() here — it can leak internal details.</span>
+        <span class="comment">// The client gets a generic, safe detail string regardless of cause.</span>
         <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(
             <span class="class-name">HttpStatus</span>.INTERNAL_SERVER_ERROR, <span class="string">"An unexpected error occurred"</span>);
         problem.setType(<span class="class-name">ErrorCode</span>.INTERNAL_ERROR.typeUri());
+        problem.setTitle(<span class="class-name">ErrorCode</span>.INTERNAL_ERROR.title());
         <span class="keyword">return</span> problem;
     }
 }</code></pre>
@@ -352,7 +381,7 @@
                         part of your public API surface the moment any client
                         parses it — renaming a field breaks every integration
                         silently, with no standard to fall back on.
-                        <code>ProblemDetail</code> is a registered IANA media type
+                        <code>ProblemDetail</code> uses a media type registered with IANA
                         (<code>application/problem+json</code>) with a stable,
                         documented shape; deviating from it means reinventing
                         something already standardized, maintained by nobody but
@@ -365,29 +394,27 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Logging at the Right Level for Each Failure</h2>
-                <pre><code><span class="keyword">public class</span> <span class="class-name">PaymentService</span> {
-    <span class="keyword">private static final</span> <span class="class-name">Logger</span> log = <span class="class-name">LoggerFactory</span>.getLogger(<span class="class-name">PaymentService</span>.<span class="keyword">class</span>);
+                <pre><code><span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">PaymentService</span> {
+    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="class-name">Logger</span> log = <span class="class-name">LoggerFactory</span>.getLogger(<span class="class-name">PaymentService</span>.<span class="keyword">class</span>);
 
-    <span class="keyword">public void</span> <span class="function">processPayment</span>(<span class="class-name">Payment</span> payment) {
+    <span class="keyword">public</span> <span class="class-name">PaymentStatus</span> processPayment(<span class="class-name">Payment</span> payment) {
         <span class="keyword">try</span> {
             gateway.process(payment);
+            <span class="keyword">return</span> <span class="class-name">PaymentStatus</span>.APPROVED;
 
         } <span class="keyword">catch</span> (<span class="class-name">GatewayTimeoutException</span> e) {
-            <span class="comment">// Recoverable — WARN, not ERROR; and prefer @Retryable over a
-            // hand-rolled RetryableException where the retry policy is simple</span>
+            <span class="comment">// Recoverable — WARN. A timeout doesn't say whether the charge went through:</span>
+            <span class="comment">// leave it unconfirmed and check later. Retry only with an idempotency key</span>
             log.warn(<span class="string">"Payment gateway timeout, id={}"</span>, payment.getId());
-            <span class="keyword">throw new</span> <span class="class-name">RetryableException</span>(e);
+            <span class="keyword">return</span> <span class="class-name">PaymentStatus</span>.UNCONFIRMED;
 
         } <span class="keyword">catch</span> (<span class="class-name">PaymentDeclinedException</span> e) {
             <span class="comment">// An expected business outcome, not a system failure — INFO, not ERROR</span>
             log.info(<span class="string">"Payment declined: id={}, reason={}"</span>, payment.getId(), e.getReason());
-            <span class="keyword">throw</span> e;
-
-        } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
-            <span class="comment">// Genuinely unexpected — ERROR, with the full stack trace</span>
-            log.error(<span class="string">"Unexpected error processing payment: id={}"</span>, payment.getId(), e);
-            <span class="keyword">throw new</span> <span class="class-name">PaymentException</span>(<span class="string">"Failed to process payment"</span>, e);
+            <span class="keyword">return</span> <span class="class-name">PaymentStatus</span>.DECLINED;
         }
+        <span class="comment">// Anything unexpected isn't caught here: it reaches GlobalExceptionHandler,</span>
+        <span class="comment">// which logs it once, at ERROR and with the full stack trace</span>
     }
 }</code></pre>
                 <p>See <a href="../tools/logging.html">Logging Frameworks</a> for
@@ -403,24 +430,27 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Exception Translation at Architectural Boundaries</h2>
-                <pre><code><span class="keyword">public class</span> <span class="class-name">CustomerRepository</span> {
+                <pre><code><span class="annotation">@Repository</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CustomerRepository</span> {
 
-    <span class="keyword">public</span> <span class="class-name">Customer</span> <span class="function">save</span>(<span class="class-name">Customer</span> customer) {
+    <span class="keyword">public</span> <span class="class-name">Customer</span> save(<span class="class-name">Customer</span> customer) {
         <span class="keyword">try</span> {
-            <span class="keyword">return</span> jpaRepository.save(customer);
+            <span class="comment">// saveAndFlush, not save: JPA may delay the INSERT until the commit, and</span>
+            <span class="comment">// the constraint violation would then appear outside this try block</span>
+            <span class="keyword">return</span> jpaRepository.saveAndFlush(customer);
         } <span class="keyword">catch</span> (<span class="class-name">DataIntegrityViolationException</span> e) {
-            <span class="comment">// Translate a low-level, framework-specific exception into a
-            // domain exception the service layer actually understands</span>
-            <span class="keyword">throw new</span> <span class="class-name">CustomerAlreadyExistsException</span>(customer.getEmail(), e);
+            <span class="comment">// Translate a low-level, framework-specific exception into a domain exception.</span>
+            <span class="comment">// With several constraints on the table, check which one failed first</span>
+            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">CustomerAlreadyExistsException</span>(e);
         }
     }
 }
 
-<span class="keyword">public class</span> <span class="class-name">CustomerAlreadyExistsException</span> <span class="keyword">extends</span> <span class="class-name">ApplicationException</span> {
-    <span class="keyword">public</span> <span class="function">CustomerAlreadyExistsException</span>(<span class="class-name">String</span> email, <span class="class-name">Throwable</span> cause) {
-        <span class="keyword">super</span>(<span class="class-name">ErrorCode</span>.VALIDATION_FAILED,
-              <span class="string">"Customer already exists with email: "</span> + email,
-              cause);   <span class="comment">// preserve the cause chain — never discard it</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CustomerAlreadyExistsException</span> <span class="keyword">extends</span> <span class="class-name">ApplicationException</span> {
+    <span class="keyword">public</span> <span class="class-name">CustomerAlreadyExistsException</span>(<span class="class-name">Throwable</span> cause) {
+        <span class="keyword">super</span>(<span class="class-name">ErrorCode</span>.CONFLICT,
+            <span class="string">"A customer with this email already exists"</span>,
+            cause);   <span class="comment">// preserve the cause chain — never discard it</span>
     }
 }</code></pre>
                 <p>This is what keeps <code>OrderService</code> from ever needing
@@ -455,13 +485,13 @@
 
 <span class="comment">// BAD — exceptions used for ordinary, expected flow control</span>
 <span class="keyword">try</span> {
-    <span class="keyword">int</span> value = <span class="class-name">Integer</span>.parseInt(input);
-} <span class="keyword">catch</span> (<span class="class-name">NumberFormatException</span> e) {
-    value = <span class="number">0</span>;
+    customer = customerRepository.findByEmail(email).orElseThrow();
+} <span class="keyword">catch</span> (<span class="class-name">NoSuchElementException</span> e) {
+    customer = register(email);
 }
-<span class="comment">// GOOD — validate first; parsing a value you already know is numeric
-// never needs an exception path at all</span>
-value = input.matches(<span class="string">"\\d+"</span>) ? <span class="class-name">Integer</span>.parseInt(input) : <span class="number">0</span>;
+<span class="comment">// GOOD — "not found" is a normal answer here, so handle it as a value</span>
+customer = customerRepository.findByEmail(email)
+    .orElseGet(() -&gt; register(email));
 
 <span class="comment">// BAD — log and rethrow the same exception; the caller logs it again too</span>
 <span class="keyword">try</span> {
@@ -487,7 +517,7 @@ value = input.matches(<span class="string">"\\d+"</span>) ? <span class="class-n
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Return <code>ProblemDetail</code> from every <code>@ExceptionHandler</code> — it's a standard, IANA-registered shape, not a team-specific invention</li>
+                        <li>Return <code>ProblemDetail</code> from every <code>@ExceptionHandler</code> — it's a standard with a registered media type, not a team-specific invention</li>
                         <li>Translate infrastructure exceptions into domain exceptions at repository/service boundaries — the caller shouldn't need to know JPA threw a specific exception type</li>
                         <li>Preserve the cause chain on every wrapped exception — losing it turns a five-second root-cause lookup into guesswork</li>
                         <li>Match log severity to what the failure actually means: expected business outcome (INFO), recoverable (WARN), genuine bug (ERROR)</li>
@@ -516,8 +546,7 @@ value = input.matches(<span class="string">"\\d+"</span>) ? <span class="class-n
                     <details class="qa">
                         <summary>Why is a custom <code>ErrorResponse</code> class generally worse than Spring's <code>ProblemDetail</code>?</summary>
                         <p><code>ProblemDetail</code> implements RFC 9457, a standard,
-                    documented error response shape that any HTTP client already
-                    knows how to parse. A custom error class is a one-off contract
+                    documented error response shape that clients can handle in the same way for every API. A custom error class is a one-off contract
                     every consumer of your API has to learn and maintain
                     compatibility with specifically, with no external standard to
                     fall back on.</p>
@@ -588,8 +617,8 @@ value = input.matches(<span class="string">"\\d+"</span>) ? <span class="class-n
                         <p>As covered in <a href="../databases/transactions.html">Transactions</a>,
                     <code>@Transactional</code> (and EJB's CMT) rolls back
                     automatically by default only on unchecked exceptions —
-                    checked exceptions require an explicit
-                    <code>rollbackOn</code> declaration, and the transaction
+                    checked exceptions require an explicit declaration (<code>rollbackFor</code> in Spring's
+                    <code>@Transactional</code>, <code>rollbackOn</code> in Jakarta's), and the transaction
                     commits by default if that declaration is missing, even though
                     an exception was thrown. Building the entire domain exception
                     hierarchy on <code>RuntimeException</code> means every
@@ -597,7 +626,7 @@ value = input.matches(<span class="string">"\\d+"</span>) ? <span class="class-n
                     order that can't be found — automatically triggers a rollback
                     without requiring every single
                     <code>@Transactional</code> method in the codebase to
-                    remember to declare <code>rollbackOn</code> for that specific
+                    remember to declare that specific
                     exception type. This isn't a minor convenience: choosing
                     checked exceptions for the same hierarchy would silently
                     reintroduce the exact commit-with-partial-writes trap that

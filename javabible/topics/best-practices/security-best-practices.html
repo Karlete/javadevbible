@@ -6,6 +6,9 @@
     <title>Java Secure Coding: Injection, XSS, Traversal - JavaDev Bible</title>
     <meta name="description" content="Secure coding against injection, XSS and path traversal — the practices that complement the identity and session mechanics of the Security section.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/security-best-practices.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/security-best-practices.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/best-practices/security-best-practices.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/best-practices/security-best-practices.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Secure Coding: Injection, XSS, Traversal">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Security Best Practices</h1>
             <p class="topic-subtitle">Secure coding against injection, XSS, and path traversal — the practices that complement (not repeat) the identity and session mechanics covered in Security &amp; Authentication</p>
+            <p class="reviewed-stamp">Checked against OWASP Top 10:2025 · NIST SP 800-63B-4 · Spring Security 7.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#bestpractices" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -144,27 +148,28 @@
                     and validate by defining what <em>is</em> allowed, not by
                     trying to enumerate what isn't.</p>
 
-                <h3>Whitelisting Over Blacklisting</h3>
-                <pre><code><span class="comment">// GOOD — whitelist: define the allowed shape explicitly</span>
-<span class="keyword">public</span> <span class="class-name">String</span> <span class="function">sanitizeUsername</span>(<span class="class-name">String</span> username) {
-    <span class="keyword">if</span> (username == <span class="keyword">null</span> || username.isBlank()) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"Username required"</span>);
+                <h3>Allowlists Over Denylists</h3>
+                <pre><code><span class="comment">// GOOD — allowlist: define the allowed shape explicitly</span>
+<span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="class-name">Pattern</span> SKU = <span class="class-name">Pattern</span>.compile(<span class="string">"[A-Z]{2}-\\d{2,6}"</span>);   <span class="comment">// KB-104</span>
+
+<span class="keyword">public</span> <span class="class-name">String</span> validateSku(<span class="class-name">String</span> sku) {
+    <span class="keyword">if</span> (sku == <span class="keyword">null</span> || !SKU.matcher(sku).matches()) {
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"Invalid SKU format"</span>);
     }
-    <span class="keyword">if</span> (!username.matches(<span class="string">"^[a-zA-Z0-9_]{3,20}$"</span>)) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"Invalid username format"</span>);
-    }
-    <span class="keyword">return</span> username;
+    <span class="keyword">return</span> sku;
 }
 
 <span class="comment">// Bean Validation — declarative, enforced automatically via @Valid</span>
-<span class="keyword">public record</span> <span class="class-name">CustomerRegistration</span>(
-    <span class="annotation">@NotBlank</span> <span class="annotation">@Size</span>(min = <span class="number">3</span>, max = <span class="number">20</span>) <span class="annotation">@Pattern</span>(regexp = <span class="string">"^[a-zA-Z0-9_]+$"</span>)
-    <span class="class-name">String</span> username,
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">CustomerRegistration</span>(
+    <span class="comment">// Names have spaces, hyphens, accents and apostrophes (O'Brien): limit the</span>
+    <span class="comment">// length, don't guess the alphabet. Escaping on output is what stops injection</span>
+    <span class="annotation">@NotBlank</span> <span class="annotation">@Size</span>(max = <span class="number">100</span>)
+    <span class="class-name">String</span> fullName,
 
     <span class="annotation">@Email</span> <span class="annotation">@NotBlank</span>
     <span class="class-name">String</span> email,
 
-    <span class="annotation">@Size</span>(min = <span class="number">12</span>, max = <span class="number">100</span>)
+    <span class="annotation">@Size</span>(min = <span class="number">15</span>, max = <span class="number">128</span>)   <span class="comment">// see Password Security below</span>
     <span class="class-name">String</span> password
 ) { }</code></pre>
             </section>
@@ -175,24 +180,27 @@
             <section class="content-section">
                 <h2>SQL Injection Prevention</h2>
                 <pre><code><span class="comment">// BAD — string-concatenated SQL is directly exploitable</span>
-<span class="keyword">public</span> <span class="class-name">Customer</span> <span class="function">findByUsername</span>(<span class="class-name">String</span> username) {
-    <span class="class-name">String</span> sql = <span class="string">"SELECT * FROM customers WHERE username = '"</span> + username + <span class="string">"'"</span>;
-    <span class="comment">// Input: ' OR '1'='1' --
-    // Becomes: SELECT * FROM customers WHERE username = '' OR '1'='1' --'
-    // Returns every row in the table.</span>
-    <span class="keyword">return</span> jdbcTemplate.queryForObject(sql, customerRowMapper);
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; findByEmail(<span class="class-name">String</span> email) {
+    <span class="class-name">String</span> sql = <span class="string">"SELECT * FROM customers WHERE email = '"</span> + email + <span class="string">"'"</span>;
+    <span class="comment">// Input: ' OR '1'='1' --</span>
+    <span class="comment">// Becomes: SELECT * FROM customers WHERE email = '' OR '1'='1' --'</span>
+    <span class="comment">// Returns every row in the table.</span>
+    <span class="keyword">return</span> jdbcTemplate.query(sql, customerRowMapper);
 }
 
-<span class="comment">// GOOD — parameterized query; the driver, not string concatenation,
-// handles the substitution safely</span>
-<span class="keyword">public</span> <span class="class-name">Customer</span> <span class="function">findByUsername</span>(<span class="class-name">String</span> username) {
-    <span class="class-name">String</span> sql = <span class="string">"SELECT * FROM customers WHERE username = ?"</span>;
-    <span class="keyword">return</span> jdbcTemplate.queryForObject(sql, customerRowMapper, username);
+<span class="comment">// GOOD — parameterized query; the value travels apart from the SQL</span>
+<span class="comment">// and is never parsed as part of it</span>
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; findByEmail(<span class="class-name">String</span> email) {
+    <span class="class-name">String</span> sql = <span class="string">"SELECT * FROM customers WHERE email = ?"</span>;
+    <span class="keyword">return</span> jdbcTemplate.query(sql, customerRowMapper, email);
 }
 
 <span class="comment">// GOOD — JPQL named parameters, same protection</span>
-<span class="annotation">@Query</span>(<span class="string">"SELECT c FROM Customer c WHERE c.username = :username"</span>)
-<span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByUsername</span>(<span class="annotation">@Param</span>(<span class="string">"username"</span>) <span class="class-name">String</span> username);</code></pre>
+<span class="annotation">@Query</span>(<span class="string">"SELECT c FROM Customer c WHERE c.email = :email"</span>)
+<span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; findByEmail(<span class="annotation">@Param</span>(<span class="string">"email"</span>) <span class="class-name">String</span> email);
+
+<span class="comment">// A column name can't be a parameter. For a user-chosen sort order, map the</span>
+<span class="comment">// input to a fixed set of columns; never paste it into ORDER BY</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -200,23 +208,15 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Cross-Site Scripting (XSS) Prevention</h2>
-                <pre><code><span class="comment">// BAD — user content rendered without escaping</span>
-<span class="annotation">@GetMapping</span>(<span class="string">"/profile"</span>)
-<span class="keyword">public</span> <span class="class-name">String</span> <span class="function">profile</span>(<span class="class-name">Model</span> model) {
-    model.addAttribute(<span class="string">"bio"</span>, customer.getBio());   <span class="comment">// could contain &lt;script&gt;...&lt;/script&gt;</span>
-    <span class="keyword">return</span> <span class="string">"profile"</span>;
-}
+                <pre><code>&lt;!-- BAD — Thymeleaf's th:utext writes the review as HTML: a &lt;script&gt; inside it runs
+     in the browser of every customer who opens the product page --&gt;
+&lt;<span class="keyword">p</span> th:utext="${review.text}"&gt;&lt;/<span class="keyword">p</span>&gt;
 
-<span class="comment">// GOOD — Thymeleaf's th:text auto-escapes by default</span>
-<span class="comment">// &lt;p th:text="${bio}"&gt;&lt;/p&gt;  →  renders the script tag as visible text, not executable markup</span>
-
-<span class="comment">// For raw API responses — encode explicitly</span>
-<span class="keyword">public</span> <span class="class-name">String</span> <span class="function">sanitizeForHtml</span>(<span class="class-name">String</span> input) {
-    <span class="keyword">return</span> <span class="class-name">HtmlUtils</span>.htmlEscape(input);
-}</code></pre>
+<span class="comment">&lt;!-- GOOD — th:text escapes: the script tag appears as visible text, it isn't executed --&gt;</span>
+&lt;<span class="keyword">p</span> th:text="${review.text}"&gt;&lt;/<span class="keyword">p</span>&gt;</code></pre>
 
                 <div class="info-box important">
-                    <div class="info-box-title">The <code>X-XSS-Protection</code> header is dead — CSP is the real defense now</div>
+                    <div class="info-box-title">The <code>X-XSS-Protection</code> header is dead — CSP is the second layer now</div>
                     <p>Older guidance recommended enabling the browser's built-in
                         <code>X-XSS-Protection</code> filter. Modern browsers have
                         actually <strong>removed</strong> this feature — Chrome
@@ -227,6 +227,9 @@
                         actually stops injected scripts from executing today:</p>
                     <pre><code><span class="annotation">@Bean</span>
 <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">securityFilterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    <span class="comment">// Your own SecurityFilterChain replaces Spring Boot's, which required a login for
+    // everything. Without this line, every URL is open</span>
+    http.<span class="function">authorizeHttpRequests</span>(auth -&gt; auth.<span class="function">anyRequest</span>().<span class="function">authenticated</span>());
     http.headers(headers -&gt; headers
         .contentSecurityPolicy(csp -&gt; csp
             .policyDirectives(<span class="string">"default-src 'self'; script-src 'self'"</span>)
@@ -239,8 +242,7 @@
                         execute — the browser refuses to run inline or
                         externally-hosted scripts that violate the policy,
                         regardless of whether the escaping above was somehow
-                        bypassed. Treat CSP as the defense-in-depth layer, not
-                        output escaping as the only layer.</p>
+                        bypassed. Escaping comes first; CSP limits the damage when it fails.</p>
                 </div>
             </section>
 
@@ -257,11 +259,10 @@
                     what a <em>password policy</em> should actually require.</p>
 
                 <div class="info-box important">
-                    <div class="info-box-title">Complexity rules (uppercase + digit + symbol) are now discouraged, not recommended, by NIST</div>
-                    <p>NIST SP 800-63B — the current US federal digital identity
-                        guideline, and the reference point most modern security
-                        teams follow — explicitly recommends <strong>against</strong>
-                        mandatory composition rules like "must contain an
+                    <div class="info-box-title">Complexity rules (uppercase + digit + symbol) are now forbidden by NIST, not recommended</div>
+                    <p>NIST SP 800-63B-4 (July 2025) — the current US federal digital identity guideline, and
+                    the reference point most modern security teams follow — says that
+                    systems <strong>must not</strong> impose composition rules like "must contain an
                         uppercase letter and a digit." In practice, these rules
                         produce a small, predictable set of user
                         behaviors — <code>Password1!</code>, appending
@@ -269,29 +270,36 @@
                         negligible real entropy while measurably increasing how
                         often users write passwords down or reuse a slightly
                         modified pattern across sites. The current guidance
-                        instead favors: a generous minimum length (12+
-                        characters), no forced periodic rotation without
+                        instead favors: a minimum length of 15 characters when the password is the only factor (8 if there is
+                    also a second one), a maximum of at least 64, no forced periodic rotation without
                         evidence of compromise, and — the check that actually
                         matters — screening new passwords against a database of
                         known-breached passwords.</p>
-                    <pre><code><span class="comment">// OUTDATED — composition rules NIST now recommends against</span>
-<span class="keyword">public void</span> <span class="function">validatePassword</span>(<span class="class-name">String</span> password) {
+                    <pre><code><span class="comment">// OUTDATED — composition rules that NIST no longer allows</span>
+<span class="keyword">public</span> <span class="keyword">void</span> validatePassword(<span class="class-name">String</span> password) {
     <span class="keyword">if</span> (password.length() &lt; <span class="number">8</span>) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"Password must be at least 8 characters"</span>);
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"Password must be at least 8 characters"</span>);
     }
     <span class="keyword">if</span> (!password.matches(<span class="string">".*[A-Z].*"</span>)) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"Password must contain uppercase letter"</span>);
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"Password must contain uppercase letter"</span>);
     }
     <span class="comment">// This rule set is exactly what pushes users toward "Password1!"</span>
 }
 
 <span class="comment">// CURRENT GUIDANCE — length and breach screening, not composition rules</span>
-<span class="keyword">public void</span> <span class="function">validatePassword</span>(<span class="class-name">String</span> password) {
-    <span class="keyword">if</span> (password.length() &lt; <span class="number">12</span>) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"Password must be at least 12 characters"</span>);
+<span class="comment">// Spring Security 6.3+ includes the checker. It sends Have I Been Pwned only the</span>
+<span class="comment">// first 5 characters of the password's SHA-1 hash, never the password</span>
+<span class="annotation">@Bean</span>
+<span class="class-name">CompromisedPasswordChecker</span> compromisedPasswordChecker() {
+    <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">HaveIBeenPwnedRestApiPasswordChecker</span>();
+}
+
+<span class="keyword">public</span> <span class="keyword">void</span> validatePassword(<span class="class-name">String</span> password) {
+    <span class="keyword">if</span> (password.length() &lt; <span class="number">15</span>) {   <span class="comment">// 8 is enough if the account also uses a second factor</span>
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"Password must be at least 15 characters"</span>);
     }
-    <span class="keyword">if</span> (breachedPasswordChecker.isKnownBreached(password)) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"This password has appeared in a known data breach — choose another"</span>);
+    <span class="keyword">if</span> (compromisedPasswordChecker.check(password).isCompromised()) {
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"This password has appeared in a known data breach — choose another"</span>);
     }
     <span class="comment">// No forced uppercase/digit/symbol composition requirement</span>
 }</code></pre>
@@ -303,16 +311,16 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Secrets Management</h2>
-                <pre><code><span class="comment">// BAD — hardcoded credential, committed to Git forever (see CI/CD's
-// coverage of secret scanning and history rewriting)</span>
-<span class="class-name">String</span> apiKey = <span class="string">"sk_live_abc123xyz789"</span>;
+                <pre><code><span class="comment">// BAD — hardcoded credential, committed to Git forever (see Version Control's</span>
+<span class="comment">// coverage of secret scanning and history rewriting)</span>
+<span class="class-name">String</span> apiKey = <span class="string">"live-key-abc123xyz789"</span>;
 
 <span class="comment">// GOOD — environment variable, injected at deploy time, never committed</span>
-<span class="class-name">String</span> apiKey = <span class="class-name">System</span>.getenv(<span class="string">"API_KEY"</span>);
+<span class="class-name">String</span> apiKey = <span class="class-name">System</span>.getenv(<span class="string">"PAYMENT_API_KEY"</span>);
 
-<span class="comment">// GOOD — Spring externalized configuration</span>
-<span class="annotation">@Value</span>(<span class="string">"${api.secret-key}"</span>)
-<span class="keyword">private</span> <span class="class-name">String</span> apiSecretKey;</code></pre>
+<span class="comment">// GOOD — Spring externalized configuration: PAYMENT_API_KEY fills payment.api-key</span>
+<span class="annotation">@ConfigurationProperties</span>(<span class="string">"payment"</span>)
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">PaymentProperties</span>(<span class="annotation">@NotBlank</span> <span class="class-name">String</span> apiKey) { }</code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">A real Vault integration needs the Vault dependency and config — not just <code>@Value</code></div>
@@ -321,32 +329,22 @@
                         talk to HashiCorp Vault by itself. A genuine Vault
                         integration requires the
                         <code>spring-cloud-starter-vault-config</code> dependency
-                        and a <code>bootstrap.yml</code>/<code>application.yml</code>
-                        pointing at the Vault server and authentication method
-                        (token, AppRole, Kubernetes service account); once that's
-                        configured, Spring Cloud Vault populates the property
+                        and, in <code>application.yml</code>, <code>spring.config.import: vault://</code> plus
+                    the address of the Vault server and the authentication method
+                    (token, AppRole, Kubernetes service account). Once that's configured, Spring Cloud Vault populates the property
                         source Vault-backed automatically, and the
                         <code>@Value</code> injection above works unchanged. The
-                        <code>@Value</code> annotation is correct either way — what
-                        makes it "Vault" is the property source behind it, not the
-                        annotation itself.</p>
+                        <code>@Value</code> annotation is correct either way — what makes it "Vault" is the property source behind it,
+                        not the annotation itself. Older tutorials configure this in
+                        <code>bootstrap.yml</code>, which hasn't been needed since
+                        Spring Cloud Vault 3.0.</p>
                 </div>
 
                 <pre><code><span class="comment">// Never log sensitive data — see Logging Frameworks for the full guidance</span>
 <span class="comment">// BAD</span>
-log.info(<span class="string">"Customer {} logged in with password {}"</span>, username, password);
+log.info(<span class="string">"Customer {} logged in with password {}"</span>, customerId, password);
 <span class="comment">// GOOD</span>
-log.info(<span class="string">"Customer {} logged in"</span>, username);
-
-<span class="comment">// Clear sensitive data from memory when done — char[] can be overwritten,
-// a String cannot (Strings are immutable and may live in memory
-// until GC, with no way to force-clear the contents)</span>
-<span class="keyword">char</span>[] password = getPasswordFromRequest();
-<span class="keyword">try</span> {
-    authenticate(password);
-} <span class="keyword">finally</span> {
-    <span class="class-name">Arrays</span>.fill(password, <span class="string">'\0'</span>);
-}</code></pre>
+log.info(<span class="string">"Customer {} logged in"</span>, customerId);</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -355,10 +353,13 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
             <section class="content-section">
                 <h2>CSRF Protection</h2>
                 <pre><code><span class="annotation">@Bean</span>
-<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">securityFilterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
-    http.csrf(csrf -&gt; csrf
-        .csrfTokenRepository(<span class="class-name">CookieCsrfTokenRepository</span>.withHttpOnlyFalse())   <span class="comment">// cookie-based, for an SPA front end</span>
-    );
+<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> securityFilterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    http.authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated());   <span class="comment">// see Section 3</span>
+
+    <span class="comment">// CSRF protection is on by default. For an SPA on the same site that logs in with a</span>
+    <span class="comment">// session cookie, spa() (Spring Security 7) sends the token in a cookie that</span>
+    <span class="comment">// JavaScript can read and expects it back in the X-XSRF-TOKEN header</span>
+    http.csrf(csrf -&gt; csrf.spa());
     <span class="keyword">return</span> http.build();
 }</code></pre>
 
@@ -379,8 +380,8 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
                         exists to stop doesn't apply to header-based auth in the
                         first place. See <a href="../security/jwt.html">JWT</a>
                         for where the token itself needs to live to preserve this
-                        property (never in a plain, non-<code>HttpOnly</code>
-                        cookie, which would reintroduce ambient auth).</p>
+                        property (if the server also accepts it from a cookie, <code>HttpOnly</code> or not, the browser
+                    sends it by itself again and CSRF protection is needed).</p>
                 </div>
             </section>
 
@@ -424,16 +425,20 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
     <span class="keyword">return</span> filePath;
 }
 
-<span class="comment">// Validate uploads: check content, size, and generate a new filename —
-// never trust a client-supplied filename or Content-Type at face value</span>
-<span class="keyword">public void</span> <span class="function">handleUpload</span>(<span class="class-name">MultipartFile</span> file) {
-    <span class="keyword">if</span> (!ALLOWED_TYPES.contains(file.getContentType())) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"File type not allowed"</span>);
-    }
+<span class="comment">// Validate uploads: check the real content and the size, and generate a new filename —</span>
+<span class="comment">// the client controls both the filename and the Content-Type header</span>
+<span class="keyword">public</span> <span class="keyword">void</span> handleUpload(<span class="class-name">MultipartFile</span> file) <span class="keyword">throws</span> <span class="class-name">IOException</span> {
     <span class="keyword">if</span> (file.getSize() &gt; MAX_FILE_SIZE) {
-        <span class="keyword">throw new</span> <span class="class-name">ValidationException</span>(<span class="string">"File too large"</span>);
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"File too large"</span>);
     }
-    <span class="class-name">String</span> safeFilename = <span class="class-name">UUID</span>.randomUUID() + getExtension(file);   <span class="comment">// never store the client's own filename</span>
+    <span class="comment">// Apache Tika looks at the first bytes of the file, not at what the client declares</span>
+    <span class="class-name">String</span> detectedType = tika.detect(file.getInputStream());
+    <span class="class-name">String</span> extension = ALLOWED_TYPES.get(detectedType);   <span class="comment">// e.g. image/png -&gt; .png</span>
+    <span class="keyword">if</span> (extension == <span class="keyword">null</span>) {
+        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">ValidationException</span>(<span class="string">"File type not allowed"</span>);
+    }
+    <span class="class-name">String</span> safeFilename = UUID.randomUUID() + extension;   <span class="comment">// never the client's own filename</span>
+    file.transferTo(uploadDir.resolve(safeFilename));      <span class="comment">// a folder the web server doesn't serve</span>
 }</code></pre>
             </section>
 
@@ -442,8 +447,7 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Method-Level Access Control — OWASP's #1 Risk</h2>
-                <p>Broken Access Control has topped the OWASP Top 10 in recent
-                    editions — and the most common real-world cause isn't a
+                <p>Broken Access Control tops the OWASP Top 10 in both the 2021 and the 2025 editions — and the most common real-world cause isn't a
                     missing login check, it's an authenticated user reaching data
                     or an action that belongs to <em>someone else</em>.</p>
 
@@ -457,20 +461,19 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
     // Direct Object Reference), the textbook Broken Access Control case</span>
 }
 
-<span class="comment">// GOOD — enforce ownership explicitly, not just "is logged in"</span>
+<span class="comment">// GOOD — the query itself asks for "this order, of this customer"</span>
 <span class="annotation">@GetMapping</span>(<span class="string">"/orders/{id}"</span>)
-<span class="keyword">public</span> <span class="class-name">Order</span> <span class="function">getOrder</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id, <span class="annotation">@AuthenticationPrincipal</span> <span class="class-name">CustomerPrincipal</span> principal) {
-    <span class="class-name">Order</span> order = orderRepository.findById(id).orElseThrow();
-    <span class="keyword">if</span> (!order.getCustomerId().equals(principal.getCustomerId())) {
-        <span class="keyword">throw new</span> <span class="class-name">AccessDeniedException</span>(<span class="string">"Not your order"</span>);
-    }
-    <span class="keyword">return</span> order;
+<span class="keyword">public</span> <span class="class-name">OrderResponse</span> getOrder(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id, <span class="annotation">@AuthenticationPrincipal</span> <span class="class-name">CustomerPrincipal</span> principal) {
+    <span class="keyword">return</span> orderRepository.findByIdAndCustomerId(id, principal.getCustomerId())
+        .map(<span class="class-name">OrderResponse</span>::from)
+        <span class="comment">// 404, not 403: someone else's order looks the same as one that doesn't exist</span>
+        .orElseThrow(() -&gt; <span class="keyword">new</span> <span class="class-name">EntityNotFoundException</span>(<span class="string">"Order"</span>, id));
 }
 
-<span class="comment">// Or declaratively, for role-based rules</span>
+<span class="comment">// Or declaratively, for role-based rules (needs @EnableMethodSecurity)</span>
 <span class="annotation">@PreAuthorize</span>(<span class="string">"hasRole('ADMIN')"</span>)
 <span class="annotation">@DeleteMapping</span>(<span class="string">"/orders/{id}"</span>)
-<span class="keyword">public void</span> <span class="function">deleteOrder</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { <span class="comment">/* ... */</span> }</code></pre>
+<span class="keyword">public</span> <span class="keyword">void</span> deleteOrder(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { <span class="comment">/* ... */</span> }</code></pre>
 
                 <p>See <a href="../security/auth-vs-authz.html">Authentication vs
                     Authorization</a> for the underlying distinction — this is the
@@ -483,17 +486,22 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Security Headers</h2>
-                <pre><code><span class="annotation">@Bean</span>
-<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">securityFilterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+                <pre><code><span class="comment">// Spring Security already sends these without any configuration:</span>
+<span class="comment">//   X-Content-Type-Options: nosniff      no MIME-sniffing</span>
+<span class="comment">//   X-Frame-Options: DENY                no clickjacking</span>
+<span class="comment">//   Strict-Transport-Security            HTTPS on every future visit (only sent over HTTPS)</span>
+<span class="comment">//   Cache-Control: no-store and others   no private pages left in caches</span>
+<span class="comment">// What it can't guess is your content policy, so add that part:</span>
+<span class="annotation">@Bean</span>
+<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> securityFilterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    http.authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated());   <span class="comment">// see Section 3</span>
+
     http.headers(headers -&gt; headers
-        .frameOptions(frame -&gt; frame.deny())            <span class="comment">// prevent clickjacking</span>
-        .contentTypeOptions(content -&gt; {})               <span class="comment">// prevent MIME-sniffing</span>
-        .httpStrictTransportSecurity(hsts -&gt; hsts        <span class="comment">// force HTTPS on every future visit</span>
-            .maxAgeInSeconds(<span class="number">31536000</span>)
-            .includeSubDomains(<span class="keyword">true</span>)
-        )
         .contentSecurityPolicy(csp -&gt; csp
-            .policyDirectives(<span class="string">"default-src 'self'; script-src 'self'"</span>)
+            .policyDirectives(<span class="string">"default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'"</span>)
+        )
+        .referrerPolicy(referrer -&gt; referrer
+            .policy(<span class="class-name">ReferrerPolicy</span>.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)
         )
         <span class="comment">// X-XSS-Protection intentionally omitted — see Section 3</span>
     );
@@ -507,20 +515,20 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
                  SECTION 11 — OWASP TOP 10 CHECKLIST
             ════════════════════════════════════════════ -->
             <section class="content-section">
-                <h2>OWASP Top 10 — Quick Reference and Where It's Covered</h2>
+                <h2>OWASP Top 10:2025 — Quick Reference and Where It's Covered</h2>
                 <div class="info-box tip">
                     <div class="info-box-title">Where each risk is actually addressed on this site</div>
                     <ul>
-                        <li><strong>Broken Access Control</strong> — Section 9 above, and <a href="../security/auth-vs-authz.html">Authentication vs Authorization</a></li>
-                        <li><strong>Injection</strong> — Section 2 above; parameterized queries always</li>
-                        <li><strong>Cryptographic Failures</strong> — <a href="../security/https-ssl.html">HTTPS &amp; SSL/TLS</a>, <a href="../security/password-hashing.html">Password Hashing</a></li>
-                        <li><strong>Insecure Design</strong> — <a href="solid-principles.html">SOLID Principles</a>, threat modeling before code, not after</li>
-                        <li><strong>Security Misconfiguration</strong> — secure defaults, remove unused features/endpoints</li>
-                        <li><strong>Vulnerable Components</strong> — <a href="../tools/cicd.html">CI/CD</a>'s coverage of dependency scanning and Action pinning</li>
-                        <li><strong>Identification and Authentication Failures</strong> — <a href="../security/session-mgmt.html">Session Management</a>, <a href="../security/jwt.html">JWT</a></li>
-                        <li><strong>Software and Data Integrity Failures</strong> — <a href="../tools/cicd.html">CI/CD</a>'s supply-chain pinning coverage</li>
-                        <li><strong>Logging and Monitoring Failures</strong> — <a href="../tools/logging.html">Logging Frameworks</a></li>
-                        <li><strong>Server-Side Request Forgery</strong> — validate and allowlist any server-side outbound URL built from user input, the same whitelisting principle as Section 1</li>
+                        <li><strong>A01 Broken Access Control</strong> — Section 9 above, and <a href="../security/auth-vs-authz.html">Authentication vs Authorization</a>. It now includes server-side request forgery: allowlist any outbound URL built from user input</li>
+                        <li><strong>A02 Security Misconfiguration</strong> — Section 10 above; secure defaults, and no unused features or endpoints</li>
+                        <li><strong>A03 Software Supply Chain Failures</strong> — <a href="../tools/cicd.html">CI/CD</a>'s coverage of dependency scanning and Action pinning</li>
+                        <li><strong>A04 Cryptographic Failures</strong> — <a href="../security/https-ssl.html">HTTPS &amp; SSL/TLS</a>, <a href="../security/password-hashing.html">Password Hashing</a></li>
+                        <li><strong>A05 Injection</strong> — Sections 2 and 3 above; parameterized queries always, and escaping on output</li>
+                        <li><strong>A06 Insecure Design</strong> — threat modeling before the code, not after</li>
+                        <li><strong>A07 Authentication Failures</strong> — Section 4 above, <a href="../security/session-mgmt.html">Session Management</a>, <a href="../security/jwt.html">JWT</a></li>
+                        <li><strong>A08 Software or Data Integrity Failures</strong> — verify signatures and checksums, and never deserialize untrusted data into arbitrary classes</li>
+                        <li><strong>A09 Security Logging and Alerting Failures</strong> — <a href="../tools/logging.html">Logging Frameworks</a></li>
+                        <li><strong>A10 Mishandling of Exceptional Conditions</strong> — <a href="error-handling-patterns.html">Error Handling Patterns</a>; when a check fails with an error, deny access</li>
                     </ul>
                 </div>
             </section>
@@ -534,9 +542,10 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Validate by whitelisting the allowed shape, not by trying to blacklist known-bad input</li>
+                        <li>Validate by defining the allowed shape (an allowlist), not by trying to list known-bad input</li>
                         <li>Use parameterized queries and Bean Validation everywhere user input reaches a data store</li>
-                        <li>Rely on CSP as the real XSS defense, not the removed <code>X-XSS-Protection</code> header</li>
+                        <li>Escape on output first and add CSP as the second layer against XSS; the
+                    <code>X-XSS-Protection</code> header no longer does anything</li>
                         <li>Require length over composition for passwords, and screen against known-breached password lists — per current NIST guidance</li>
                         <li>Check resource ownership explicitly on every request that returns or modifies a specific record — "authenticated" is not the same as "authorized for this specific resource"</li>
                     </ul>
@@ -544,7 +553,7 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
                     <h3>❌ Don't</h3>
                     <ul>
                         <li>Don't build SQL by string concatenation, ever, regardless of how "trusted" the input source seems</li>
-                        <li>Don't enforce password composition rules (mandatory uppercase/digit/symbol) — current guidance actively discourages them</li>
+                        <li>Don't enforce password composition rules (mandatory uppercase/digit/symbol) — NIST SP 800-63B-4 forbids them</li>
                         <li>Don't trust a client-supplied filename or <code>Content-Type</code> at face value for uploads</li>
                         <li>Don't assume disabling CSRF for a JWT API is a shortcut — it's correct specifically because header-based auth isn't ambient</li>
                         <li>Don't return or modify a resource by ID without verifying the authenticated caller actually owns or is authorized for that specific resource</li>
@@ -601,19 +610,18 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
                     letter and a digit," the overwhelming majority of users
                     produce a small set of predictable transformations of a
                     familiar word (capitalize the first letter, append a digit or
-                    two, append a common symbol), which attackers' password-
-                    cracking wordlists already model extensively. The rule adds
+                    two, append a common symbol), which attackers' password-cracking wordlists already model extensively. The rule adds
                     little real entropy while measurably increasing the rate at
                     which users write the password down, reuse a slightly
                     modified version across multiple sites, or use a password
                     manager to route around the friction (not itself bad, but
                     evidence the rule is friction rather than protection). NIST
-                    SP 800-63B's current position — favor a generous minimum
-                    length and check candidates against a database of previously
+                    SP 800-63B's current position — require length (15 characters if the password is the only factor), forbid composition
+                    rules and check candidates against a database of previously
                     breached passwords — targets the actual attack that matters in
                     practice: credential-stuffing using passwords already known
                     from other breaches, which no amount of composition
-                    complexity in a *new* password defends against, and which a
+                    complexity in a <em>new</em> password defends against, and which a
                     breach-database check catches directly regardless of how
                     "complex" the password looks.</p>
                     </details>
@@ -636,11 +644,10 @@ log.info(<span class="string">"Customer {} logged in"</span>, username);
                     header-based JWT auth, disabling CSRF protection here isn't
                     removing a safeguard against a real risk — it's correctly
                     recognizing the risk doesn't apply to this specific
-                    authentication mechanism. The colleague would be right to
-                    flag it only if the JWT is also stored in a
-                    non-<code>HttpOnly</code> cookie or otherwise made ambient,
-                    which would reintroduce the exact precondition CSRF
-                    protection exists for.</p>
+                    authentication mechanism. The colleague would be right to flag it if the server also accepts the JWT from a
+                    cookie: <code>HttpOnly</code> keeps scripts from reading that
+                    cookie, but the browser still attaches it by itself, which is the
+                    exact precondition CSRF protection exists for.</p>
                     </details>
 
                     <details class="qa">

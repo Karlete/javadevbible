@@ -161,6 +161,15 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | servlet container | contenedor de servlets |
 | context path | ruta de contexto |
 | load balancer | balanceador de carga |
+| SRP / OCP / LSP / ISP / DIP | principio de responsabilidad única / abierto-cerrado / de sustitución de Liskov / de segregación de interfaces / de inversión de dependencias (las siglas se quedan) |
+| package-by-layer / package-by-feature | paquetes por capa / por funcionalidad |
+| allowlist / denylist | lista de permitidos / lista de prohibidos |
+| ambient authentication | autenticación ambiental |
+| defense in depth | defensa en profundidad |
+| output escaping | escapar la salida, escapado |
+| technical debt | deuda técnica |
+| (exception) translation / cause chain | traducción (de excepciones) / cadena de causas |
+| profiler, benchmark, path traversal, security hotspot, credential stuffing, fail-fast, stub | igual (en inglés) |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 
