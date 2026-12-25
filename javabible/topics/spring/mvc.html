@@ -7,6 +7,9 @@
     <title>Spring MVC Architecture &amp; DispatcherServlet - JavaDev Bible</title>
     <meta name="description" content="Spring MVC's front controller: how DispatcherServlet routes a request to a controller method, resolves arguments, and turns the result into a response.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/mvc.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/mvc.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/mvc.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/mvc.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring MVC Architecture &amp; DispatcherServlet">
@@ -79,6 +82,7 @@
             <h1>Spring MVC Architecture</h1>
             <p class="topic-subtitle">The Front Controller pattern, the request
                 lifecycle, and what actually happens between a browser and your @Controller</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -142,8 +146,7 @@
                         <strong>WebFlux</strong>, a separate reactive stack (non-blocking,
                         <code>Mono</code>/<code>Flux</code>) for high-concurrency I/O-bound
                         workloads. They share almost none of their runtime internals despite
-                        similar annotations. WebFlux deserves — and will get — its own dedicated
-                        page; don't conflate the two.
+                        similar annotations. Don't conflate the two.
                     </p>
                 </div>
             </section>
@@ -265,8 +268,8 @@
     }
 
     <span class="annotation">@PostMapping</span>  <span class="comment">// POST /products</span>
-    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">create</span>(<span class="annotation">@ModelAttribute</span> <span class="class-name">Product</span> product) {
-        productService.save(product);
+    <span class="keyword">public</span> <span class="class-name">String</span> create(<span class="annotation">@Valid</span> <span class="annotation">@ModelAttribute</span> <span class="class-name">ProductForm</span> form) {  <span class="comment">// a form object, never the entity</span>
+        productService.create(form);
         <span class="keyword">return</span> <span class="string">"redirect:/products"</span>;  <span class="comment">// redirect after POST — prevents duplicate submission on refresh</span>
     }
 }</code></pre>
@@ -325,7 +328,9 @@
                     <div class="info-box-title">@RequestBody / @ResponseBody are driven by HttpMessageConverter, not
                         magic</div>
                     <p>Spring maintains a list of <code>HttpMessageConverter</code>s. For JSON,
-                        that's <code>MappingJackson2HttpMessageConverter</code> — auto-registered
+                        that's <code>JacksonJsonHttpMessageConverter</code> (Jackson 3; it was
+                    <code>MappingJackson2HttpMessageConverter</code> before Spring Boot
+                    4) — auto-registered
                         by Spring Boot the moment <code>jackson-databind</code> is on the
                         classpath (it is, transitively, via
                         <code>spring-boot-starter-webmvc</code>). Which converter runs is decided by
@@ -421,17 +426,19 @@
 }</code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">@Valid behaves differently depending on what follows it</div>
-                    <p>With <code>@ModelAttribute</code>, a <code>BindingResult</code> parameter
-                        placed <strong>immediately after</strong> the validated argument tells
-                        Spring "I'll handle errors myself" — validation failures populate
-                        <code>result</code> silently, no exception is thrown. With
-                        <code>@RequestBody</code>, there is no equivalent convention: a validation
-                        failure always throws <code>MethodArgumentNotValidException</code>,
-                        caught via <code>@ExceptionHandler</code> — you cannot silently absorb it
-                        the way you can with a form-backing object. Forgetting this is a common
-                        source of "why did my form validation crash the whole request" bugs when
-                        code is copy-pasted between REST and view-based controllers.
+                    <div class="info-box-title">A BindingResult parameter decides who handles the error</div>
+                    <p>With <code>@ModelAttribute</code> and with <code>@RequestBody</code> alike, a
+                    <code>BindingResult</code> parameter placed <strong>immediately
+                    after</strong> the validated argument tells Spring "I'll handle
+                    errors myself": failures populate <code>result</code>, no exception
+                    is thrown, and a method that never checks
+                    <code>result.hasErrors()</code> carries on with invalid data.
+                    Without that parameter, both throw
+                    <code>MethodArgumentNotValidException</code>, which becomes a 400.
+                    Form controllers usually declare it, to show the form again with its
+                    errors. REST controllers usually leave it out, so that one
+                    <code>@RestControllerAdvice</code> builds the error body for every
+                    endpoint.
                     </p>
                 </div>
             </section>
@@ -460,28 +467,30 @@
                         clients. Spring 6 / Boot 3 ship <code>ProblemDetail</code>, a built-in
                         implementation of RFC 9457 ("Problem Details for HTTP APIs"). It is
                         <strong>opt-in</strong> — set
-                        <code>spring.mvc.problemdetails.enabled=true</code> to have Spring's
-                        default exception resolver produce it automatically for exceptions it
-                        already understands (validation errors, 404s from missing handlers,
-                        etc). For your own exceptions, build one explicitly:
+                        <code>spring.mvc.problemdetails.enabled=true</code> to have Spring produce it automatically for exceptions it already understands
+                    (validation errors, 404s from missing handlers, etc). To customise
+                    those as well, extend <code>ResponseEntityExceptionHandler</code>:
+                    Boot's own handler then backs off, and the property is not needed.
+                    For your own exceptions, build one explicitly:
                     </p>
                     <pre><code><span class="annotation">@RestControllerAdvice</span>
-<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">GlobalExceptionHandler</span> <span class="keyword">extends</span> <span class="class-name">ResponseEntityExceptionHandler</span> {
 
     <span class="annotation">@ExceptionHandler</span>(<span class="class-name">ProductNotFoundException</span>.<span class="keyword">class</span>)
-    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleNotFound</span>(<span class="class-name">ProductNotFoundException</span> ex) {
+    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> handleNotFound(<span class="class-name">ProductNotFoundException</span> ex) {
         <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(<span class="class-name">HttpStatus</span>.NOT_FOUND, ex.getMessage());
         problem.setTitle(<span class="string">"Product Not Found"</span>);
         problem.setProperty(<span class="string">"timestamp"</span>, <span class="class-name">Instant</span>.now());
         <span class="keyword">return</span> problem;
     }
 
-    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">MethodArgumentNotValidException</span>.<span class="keyword">class</span>)
-    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleValidation</span>(<span class="class-name">MethodArgumentNotValidException</span> ex) {
-        <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(<span class="class-name">HttpStatus</span>.BAD_REQUEST, <span class="string">"Validation failed"</span>);
-        problem.setProperty(<span class="string">"errors"</span>, ex.getBindingResult().getFieldErrors()
+    <span class="comment">// The base class already maps Spring's own exceptions: override, don't add a second @ExceptionHandler</span>
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Object</span>&gt; handleMethodArgumentNotValid(<span class="class-name">MethodArgumentNotValidException</span> ex,
+            <span class="class-name">HttpHeaders</span> headers, <span class="class-name">HttpStatusCode</span> status, <span class="class-name">WebRequest</span> request) {
+        ex.getBody().setProperty(<span class="string">"errors"</span>, ex.getBindingResult().getFieldErrors()
             .stream().map(e -&gt; e.getField() + <span class="string">": "</span> + e.getDefaultMessage()).toList());
-        <span class="keyword">return</span> problem;
+        <span class="keyword">return</span> <span class="keyword">super</span>.handleMethodArgumentNotValid(ex, headers, status, request);
     }
 }</code></pre>
                     <p>A single, consistent JSON shape (<code>type</code>, <code>title</code>,
@@ -522,14 +531,15 @@
                     <tr>
                         <td>Typical use</td>
                         <td>CORS, compression, raw auth token checks, request logging</td>
-                        <td>Auth checks needing handler metadata (e.g. a custom <code>@RequiresRole</code> annotation on
-                            the method), timing per-endpoint</td>
+                        <td>Work that needs handler metadata (e.g. a custom annotation on the method), timing
+                    per-endpoint. Not security: use Spring Security, which runs as a
+                    filter</td>
                     </tr>
                 </table>
 
                 <pre><code><span class="annotation">@Component</span>
 <span class="keyword">public class</span> <span class="class-name">TimingInterceptor</span> <span class="keyword">implements</span> <span class="class-name">HandlerInterceptor</span> {
-    <span class="comment">// Since Spring 5.3, all three methods have default implementations —
+    <span class="comment">// Since Spring 5.0, all three methods have default implementations —
     // override only the ones you actually need.</span>
 
     <span class="annotation">@Override</span>
@@ -578,14 +588,16 @@
             <section class="content-section">
                 <h2>Static Resources</h2>
                 <p>By default, Spring Boot serves anything placed under
-                    <code>src/main/resources/static/</code> (also checked, in order:
-                    <code>/public/</code>, <code>/resources/</code>,
-                    <code>/META-INF/resources/</code>) directly, without a controller.
+                    <code>src/main/resources/static/</code> directly, without a controller. It looks in four
+                    classpath folders, in this order: <code>/META-INF/resources/</code>,
+                    <code>/resources/</code>, <code>/static/</code> and
+                    <code>/public/</code>.
                 </p>
 
                 <pre><code><span class="comment"># application.properties — override the default locations or caching</span>
 spring.web.resources.static-locations=classpath:/static/,classpath:/custom/
-spring.web.resources.cache.period=31536000  <span class="comment"># seconds — 1 year, safe with content-hashed filenames</span></code></pre>
+<span class="comment"># seconds — 1 year, safe with content-hashed filenames</span>
+spring.web.resources.cache.period=31536000</code></pre>
 
                 <div class="info-box tip">
                     <div class="info-box-title">Content-hashed filenames beat a long cache period alone</div>
@@ -638,6 +650,31 @@ spring.web.resources.cache.period=31536000  <span class="comment"># seconds — 
             </section>
 
             <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Keep controllers thin: bind, validate, delegate to a service, return.</li>
+                        <li>Bind forms to a dedicated form object, and redirect after a successful POST.</li>
+                        <li>Handle exceptions in one <code>@RestControllerAdvice</code> that returns <code>ProblemDetail</code>.</li>
+                        <li>Test routing, binding and serialisation with <code>@WebMvcTest</code>.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't bind request data straight to a JPA entity: the client could set any field.</li>
+                        <li>Don't declare a <code>BindingResult</code> and then ignore it.</li>
+                        <li>Don't implement authorization in a <code>HandlerInterceptor</code>.</li>
+                        <li>Don't set a one-year cache period on static files without a content hash in their names.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
                  SECTION 10 — INTERVIEW QUESTIONS
             ════════════════════════════════════════════ -->
             <section class="content-section">
@@ -682,22 +719,25 @@ spring.web.resources.cache.period=31536000  <span class="comment"># seconds — 
                         apply universally and early: CORS, compression, raw token presence checks. A
                         <code>HandlerInterceptor</code> runs inside the MVC pipeline with access to
                         the resolved <code>HandlerMethod</code>, making it the right choice when the
-                        logic needs handler-level metadata — e.g. reading a custom annotation on the
-                        target method to decide whether to allow the request through.</p>
+                        logic needs handler-level metadata — e.g. reading a custom annotation on the target method. Spring's documentation advises
+                    against interceptors as a security layer, because their path
+                    matching may not coincide with the controller's; authorization
+                    belongs in Spring Security.</p>
                     </details>
 
                     <details class="qa">
-                        <summary>What actually happens if @Valid is used on a @RequestBody parameter without a following BindingResult, versus with @ModelAttribute?</summary>
-                        <p>With <code>@RequestBody</code>, there's no convention for absorbing errors —
-                        a validation failure always throws
-                        <code>MethodArgumentNotValidException</code>, which must be caught via
-                        <code>@ExceptionHandler</code>. With <code>@ModelAttribute</code>, placing a
-                        <code>BindingResult</code> parameter immediately after the validated argument
-                        tells Spring to populate it silently instead — no exception, and the code
-                        must explicitly check <code>result.hasErrors()</code>. Copy-pasting a
-                        validation pattern between a REST controller and a form controller without
-                        accounting for this difference is a common source of unhandled-exception
-                        bugs.</p>
+                        <summary>What changes when a BindingResult parameter follows a @Valid argument, and why do REST
+                    controllers usually leave it out?</summary>
+                        <p>Without it, a validation failure throws <code>MethodArgumentNotValidException</code>,
+                    for <code>@RequestBody</code> and <code>@ModelAttribute</code>
+                    alike, and the method never runs. With it, Spring fills the
+                    <code>BindingResult</code> and calls the method anyway, so the code
+                    must check <code>result.hasErrors()</code>; forgetting that check
+                    lets invalid data through without any error. A form controller needs
+                    it to show the form again with its messages. A REST controller
+                    usually prefers the exception, so that a single
+                    <code>@RestControllerAdvice</code> gives every endpoint the same
+                    error body.</p>
                     </details>
 
                     <details class="qa">

@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spring Security: autenticación y autorización - JavaDev Bible</title>
+    <meta name="description" content="Cómo funciona Spring Security: la cadena de filtros, la autenticación, sesión y JWT, seguridad de métodos, CORS, CSRF y cómo probarlo todo.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/security.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/security.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/security.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/security.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Spring Security: autenticación y autorización">
+    <meta property="og:description" content="Cómo funciona Spring Security: la cadena de filtros, la autenticación, sesión y JWT, seguridad de métodos, CORS, CSRF y cómo probarlo todo.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/spring/security.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Spring Security",
+              "name": "Spring Security: autenticación y autorización",
+              "description": "Cómo funciona Spring Security: la cadena de filtros, la autenticación, sesión y JWT, seguridad de métodos, CORS, CSRF y cómo probarlo todo.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/spring/security.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Spring Framework",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Spring Framework",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#spring"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Spring Security",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/spring/security.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#spring">Spring Framework</a> / Spring Security
+            </nav>
+            <h1>Spring Security</h1>
+            <p class="topic-subtitle">La arquitectura de cadena de filtros que hay detrás de la autenticación y la autorización, y dónde divergen de verdad la configuración con sesión y la stateless (JWT)</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#spring" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS SPRING SECURITY AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es Spring Security en cuanto a arquitectura?</h2>
+                <p>Spring Security es una cadena de <code>Filter</code>: filtros de servlet normales, el mismo mecanismo que se trata en <a href="../../../topics/web-concepts/http.html">El protocolo HTTP y sus métodos</a> y que se compara con los interceptores propios de Spring en <a href="mvc.html">Spring MVC</a>, insertados delante de tu aplicación mediante un único <code>DelegatingFilterProxy</code>. Ese proxy delega en un <code>FilterChainProxy</code>, que contiene una <strong>lista ordenada</strong> de beans <code>SecurityFilterChain</code>, cada uno a cargo de un conjunto de patrones de URL. Gana la primera cadena cuyo patrón coincide con la petición, y todo lo que contiene (autenticación, CSRF, decisiones de autorización) se ejecuta antes de que la petición llegue a <code>DispatcherServlet</code>.</p>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Esta página trata de la mecánica de Spring Security, no de "qué es la autenticación"</div>
+                    <p>La distinción conceptual entre autenticación y autorización se trata en su propia página: <a href="../../../topics/security/auth-vs-authz.html">Autenticación frente a autorización</a>. Esta página la da por sabida y se centra en cómo la implementa Spring Security en concreto: la cadena de filtros, el <code>AuthenticationManager</code> y las dos formas de configuración radicalmente distintas (con sesión y stateless) que se derivan de ahí.</p>
+                </div>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Si un tutorial usa WebSecurityConfigurerAdapter, está desfasado</div>
+                    <p><code>WebSecurityConfigurerAdapter</code> (extender una clase base y sobrescribir <code>configure(HttpSecurity)</code>) quedó obsoleto en Spring Security 5.7 y se <strong>eliminó por completo en Spring Security 6</strong> (Spring Boot 3+). El enfoque actual, y el único, es exponer un <code>SecurityFilterChain</code> como <code>@Bean</code>, con el DSL de lambdas que se muestra en toda esta página. Muchísimos tutoriales de seguridad en internet siguen enseñando la API eliminada: tómalo como una señal clara de que el contenido es anterior a Boot 3.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — SETUP AND DEFAULT BEHAVIOUR
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preparación y comportamiento por defecto</h2>
+                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-security&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">La dependencia por sí sola cambia el comportamiento de tu aplicación, antes de que escribas una línea de configuración</div>
+                    <p>La autoconfiguración registra un <code>SecurityFilterChain</code> por defecto que exige autenticación en <strong>todos</strong> los endpoints, sirve un formulario de login por defecto en <code>/login</code> y genera una contraseña aleatoria para un usuario en memoria llamado <code>user</code>, que se imprime una vez en la consola al arrancar. Es un valor por defecto restrictivo a propósito: el framework asume que una aplicación sin configurar debe fallar cerrada, no abierta.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — THE AUTHENTICATION FLOW
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El flujo de autenticación: lo que ocurre de verdad</h2>
+
+                <pre><code><span class="comment">/*
+ *  Login request ──▶ UsernamePasswordAuthenticationFilter
+ *                              │  builds an unauthenticated Authentication (username + password)
+ *                              ▼
+ *                    AuthenticationManager
+ *                              │  delegates to the first AuthenticationProvider that supports it
+ *                              ▼
+ *                    DaoAuthenticationProvider
+ *                              │  1. UserDetailsService.loadUserByUsername(username)
+ *                              │  2. PasswordEncoder.matches(rawPassword, storedHash)
+ *                              ▼
+ *                    Authenticated Authentication object
+ *                              │  (principal + authorities, password discarded)
+ *                              ▼
+ *                    SecurityContextHolder.getContext().setAuthentication(...)
+ *                              │  stored for the rest of THIS request (and the session, if any)
+ */</span></code></pre>
+
+                <p>Aquí cada pieza se puede sustituir por separado. Aporta tu propio <code>UserDetailsService</code> para cargar los usuarios desde una base de datos en lugar de la memoria, y la maquinaria de <code>AuthenticationManager</code>/<code>DaoAuthenticationProvider</code> que lo rodea sigue exactamente igual. Por eso un <a href="#user-details-service">UserDetailsService propio con base de datos</a>, más abajo, se conecta sin tocar nada más de la configuración.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — SESSION-BASED CONFIGURATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Configuración con sesión (form login)</h2>
+
+                <pre><code><span class="annotation">@Configuration</span>
+<span class="annotation">@EnableWebSecurity</span>
+<span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
+
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        http
+            .authorizeHttpRequests(auth -> auth
+                <span class="comment">// Order matters: rules are evaluated top to bottom, first match wins.
+                // A specific /admin/** rule AFTER a catch-all anyRequest() would never run.</span>
+                .requestMatchers(<span class="string">"/public/**"</span>, <span class="string">"/login"</span>).permitAll()
+                .requestMatchers(<span class="string">"/admin/**"</span>).hasRole(<span class="string">"ADMIN"</span>)
+                .requestMatchers(<span class="string">"/user/**"</span>).hasAnyRole(<span class="string">"USER"</span>, <span class="string">"ADMIN"</span>)
+                .anyRequest().authenticated()
+            )
+            .formLogin(form -> form
+                .loginPage(<span class="string">"/login"</span>)
+                .defaultSuccessUrl(<span class="string">"/dashboard"</span>)
+                .permitAll()
+            )
+            .logout(logout -> logout
+                .logoutSuccessUrl(<span class="string">"/login?logout"</span>)
+                .permitAll()
+            );
+            <span class="comment">// CSRF stays ENABLED here — the default, and correct, for a session-based app</span>
+
+        <span class="keyword">return</span> http.build();
+    }
+
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">PasswordEncoder</span> <span class="function">passwordEncoder</span>() {
+        <span class="keyword">return new</span> <span class="class-name">BCryptPasswordEncoder</span>();
+    }
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">hasRole("ADMIN") frente a hasAuthority("ROLE_ADMIN"): un bug de autorización silencioso esperando a ocurrir</div>
+                    <p><code>hasRole("ADMIN")</code> añade automáticamente el prefijo <code>ROLE_</code> por debajo: lo que comprueba en realidad es la authority <code>"ROLE_ADMIN"</code>. Si tu <code>UserDetailsService</code> ya devuelve las authorities <em>con</em> el prefijo incluido y una regla en otro sitio usa <code>hasAuthority("ROLE_ADMIN")</code> (sin prefijo automático), ambas funcionan. El bug aparece cuando el prefijo se añade dos veces (la base de datos ya guarda <code>ROLE_ADMIN</code> y el código lo añade otra vez, lo que da <code>"ROLE_ROLE_ADMIN"</code>) o ninguna: la comprobación nunca coincide, en silencio. Sin excepción y sin nada en el log al nivel por defecto; al usuario simplemente se le deniega siempre. Elige una convención (guarda <code>ADMIN</code>, añade el prefijo una vez al construir las authorities y comprueba con <code>hasRole</code>) y mantenla.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — USERDETAILSSERVICE
+            ════════════════════════════════════════════ -->
+            <section class="content-section" id="user-details-service">
+                <h2>UserDetailsService: de dónde salen realmente los usuarios</h2>
+
+                <h3>En memoria (solo para pruebas)</h3>
+                <pre><code><span class="annotation">@Bean</span>
+<span class="keyword">public</span> <span class="class-name">UserDetailsService</span> <span class="function">userDetailsService</span>(<span class="class-name">PasswordEncoder</span> passwordEncoder) {
+    <span class="class-name">UserDetails</span> user = <span class="class-name">User</span>.builder()
+        .username(<span class="string">"user"</span>)
+        .password(passwordEncoder.encode(<span class="string">"password"</span>))
+        .roles(<span class="string">"USER"</span>)
+        .build();
+
+    <span class="keyword">return new</span> <span class="class-name">InMemoryUserDetailsManager</span>(user);
+}</code></pre>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">Inyectar PasswordEncoder como parámetro, sin llamar directamente al método @Bean</div>
+                    <p>Llamar directamente a <code>passwordEncoder()</code> desde otro método <code>@Bean</code> de la <strong>misma</strong> clase <code>@Configuration</code> también devuelve el singleton: Spring crea proxies CGLIB de las clases <code>@Configuration</code> completas precisamente para que las llamadas internas de <code>@Bean</code> a <code>@Bean</code> se resuelvan bien. Aun así, declararlo como <strong>parámetro</strong> del método, como arriba, es el estilo preferido: funciona igual si el bean del encoder pasa algún día a otra clase de configuración, y no depende de que quien lee conozca los proxies CGLIB para fiarse de que es correcto.</p>
+                </div>
+
+                <h3>Con base de datos (aplicaciones reales)</h3>
+                <pre><code><span class="annotation">@Service</span>
+<span class="keyword">public class</span> <span class="class-name">CustomUserDetailsService</span> <span class="keyword">implements</span> <span class="class-name">UserDetailsService</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">CustomerRepository</span> customerRepository;
+
+    <span class="keyword">public</span> <span class="function">CustomUserDetailsService</span>(<span class="class-name">CustomerRepository</span> customerRepository) {
+        <span class="keyword">this</span>.customerRepository = customerRepository;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="class-name">UserDetails</span> <span class="function">loadUserByUsername</span>(<span class="class-name">String</span> username) {
+        <span class="class-name">Customer</span> customer = customerRepository.findByEmail(username)  <span class="comment">// customers sign in with their e-mail address</span>
+            .orElseThrow(() -> <span class="keyword">new</span> <span class="class-name">UsernameNotFoundException</span>(<span class="string">"User not found: "</span> + username));
+
+        <span class="comment">// stored password is ALREADY a BCrypt hash — never re-encode it here</span>
+        <span class="keyword">return</span> org.springframework.security.core.userdetails.<span class="class-name">User</span>.builder()
+            .username(customer.getEmail())
+            .password(customer.getPassword())
+            .authorities(customer.getRoles().stream()
+                .map(r -> <span class="keyword">new</span> <span class="class-name">SimpleGrantedAuthority</span>(<span class="string">"ROLE_"</span> + r.getName()))
+                .toList())
+            .disabled(!customer.isEnabled())
+            .build();
+    }
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El hashing de contraseñas en sí se trata en su propia página</div>
+                    <p><code>BCryptPasswordEncoder</code> sigue siendo una opción sólida y no necesita configuración para usarse bien; es también lo que usa el <code>DelegatingPasswordEncoder</code> por defecto de Spring Security para las contraseñas nuevas. El razonamiento sobre el hashing con salt, el ajuste del factor de coste y dónde encaja Argon2 está en <a href="../../../topics/security/password-hashing.html">Hashing de contraseñas</a>; esta página solo cubre cómo se conecta el encoder al flujo de autenticación de Spring Security.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — STATELESS CONFIGURATION (JWT)
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Configuración stateless (JWT): una forma realmente distinta, no una variante</h2>
+                <p>Una API REST sin sesión en el servidor necesita un <code>SecurityFilterChain</code> completamente distinto, no el de form login de la sección 3 con un filtro atornillado encima. Elige <strong>una</strong> forma por aplicación, no las dos.</p>
+
+                <pre><code><span class="annotation">@Configuration</span>
+<span class="annotation">@EnableWebSecurity</span>
+<span class="keyword">public class</span> <span class="class-name">JwtSecurityConfig</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">JwtAuthenticationFilter</span> jwtAuthFilter;
+
+    <span class="keyword">public</span> <span class="function">JwtSecurityConfig</span>(<span class="class-name">JwtAuthenticationFilter</span> jwtAuthFilter) {
+        <span class="keyword">this</span>.jwtAuthFilter = jwtAuthFilter;
+    }
+
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        http
+            .csrf(<span class="class-name">AbstractHttpConfigurer</span>::disable)  <span class="comment">// see the warning below BEFORE copying this line</span>
+            .sessionManagement(session -> session
+                .sessionCreationPolicy(<span class="class-name">SessionCreationPolicy</span>.STATELESS))  <span class="comment">// no HttpSession is ever created</span>
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers(<span class="string">"/api/auth/**"</span>).permitAll()
+                .anyRequest().authenticated()
+            )
+            .addFilterBefore(jwtAuthFilter, <span class="class-name">UsernamePasswordAuthenticationFilter</span>.<span class="keyword">class</span>);
+
+        <span class="keyword">return</span> http.build();
+    }
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Por qué se desactiva CSRF aquí, y la condición exacta en la que hacerlo es un error</div>
+                    <p>CSRF explota que el navegador adjunta <strong>automáticamente</strong> las cookies a cualquier petición dirigida al sitio que las puso: una página maliciosa puede provocar una petición que tu navegador autentica en silencio con la cookie de sesión. Un bearer token enviado en una cabecera <code>Authorization</code> tiene que adjuntarlo <strong>explícitamente</strong> tu propio JavaScript; una petición cross-site falsificada no tiene forma de añadir esa cabecera, así que el vector de ataque no se aplica. Desactivar CSRF aquí es correcto, no un atajo.</p>
+                    <p><strong>Este razonamiento se viene abajo si el JWT se guarda en una cookie</strong> (algo habitual para mitigar XSS, con <code>HttpOnly</code>). Un token guardado en una cookie <em>sí</em> lo adjunta el navegador automáticamente, igual que una cookie de sesión: en ese caso la protección CSRF sigue siendo necesaria, y desactivarla reabre exactamente la vulnerabilidad que esta sección acaba de explicar por qué se podía obviar.</p>
+                </div>
+
+                <pre><code><span class="comment">// The filter's only job: read the header, validate the token, populate SecurityContext.
+// Token issuing/validation logic (JwtService) is covered on the dedicated JWT page.</span>
+<span class="annotation">@Component</span>
+<span class="keyword">public class</span> <span class="class-name">JwtAuthenticationFilter</span> <span class="keyword">extends</span> <span class="class-name">OncePerRequestFilter</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">JwtService</span> jwtService;
+    <span class="keyword">private final</span> <span class="class-name">UserDetailsService</span> userDetailsService;
+
+    <span class="keyword">public</span> <span class="function">JwtAuthenticationFilter</span>(<span class="class-name">JwtService</span> jwtService, <span class="class-name">UserDetailsService</span> userDetailsService) {
+        <span class="keyword">this</span>.jwtService = jwtService;
+        <span class="keyword">this</span>.userDetailsService = userDetailsService;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doFilterInternal</span>(<span class="class-name">HttpServletRequest</span> request,
+                                     <span class="class-name">HttpServletResponse</span> response,
+                                     <span class="class-name">FilterChain</span> filterChain) <span class="keyword">throws</span> <span class="class-name">ServletException</span>, <span class="class-name">IOException</span> {
+
+        <span class="class-name">String</span> authHeader = request.getHeader(<span class="string">"Authorization"</span>);
+        <span class="keyword">if</span> (authHeader == <span class="keyword">null</span> || !authHeader.startsWith(<span class="string">"Bearer "</span>)) {
+            filterChain.doFilter(request, response);
+            <span class="keyword">return</span>;
+        }
+
+        <span class="class-name">String</span> jwt = authHeader.substring(<span class="number">7</span>);
+        <span class="keyword">try</span> {
+            <span class="class-name">String</span> username = jwtService.extractUsername(jwt);   <span class="comment">// throws if the token is forged or expired</span>
+            <span class="keyword">if</span> (username != <span class="keyword">null</span> &amp;&amp; <span class="class-name">SecurityContextHolder</span>.getContext().getAuthentication() == <span class="keyword">null</span>) {
+                <span class="class-name">UserDetails</span> userDetails = userDetailsService.loadUserByUsername(username);
+                <span class="keyword">if</span> (jwtService.isTokenValid(jwt, userDetails)) {
+                    <span class="keyword">var</span> authToken = <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(
+                        userDetails, <span class="keyword">null</span>, userDetails.getAuthorities());
+                    <span class="class-name">SecurityContext</span> context = <span class="class-name">SecurityContextHolder</span>.createEmptyContext();
+                    context.setAuthentication(authToken);
+                    <span class="class-name">SecurityContextHolder</span>.setContext(context);
+                }
+            }
+        } <span class="keyword">catch</span> (<span class="class-name">JwtException</span> | <span class="class-name">UsernameNotFoundException</span> ex) {
+            <span class="class-name">SecurityContextHolder</span>.clearContext();   <span class="comment">// stays anonymous: the chain rejects it, instead of a 500</span>
+        }
+        filterChain.doFilter(request, response);
+    }
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">throws ServletException, IOException, no throws Exception</div>
+                    <p>El método sobrescrito está declarado en <code>OncePerRequestFilter</code> como <code>throws ServletException, IOException</code>. Java no permite que un método que sobrescribe a otro declare una excepción checked <strong>más amplia</strong> que la del método original: declarar aquí <code>throws Exception</code>, como hacen algunos tutoriales, es un error de compilación, no una preferencia de estilo.</p>
+                </div>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Emisión y validación completas del token: en la página de JWT</div>
+                    <p>El interior de <code>JwtService</code> (algoritmo de firma, gestión de la expiración, refresh tokens, gestión de secretos y claves) se trata a fondo en <a href="../../../topics/security/jwt.html">JWT (JSON Web Tokens)</a>. Esta sección solo cubre cómo un token, una vez validado, llega al <code>SecurityContext</code> de Spring Security mediante un filtro propio. Si los tokens vienen de un servidor OAuth 2.0 u OpenID Connect, no necesitas ese filtro: <code>spring-boot-starter-security-oauth2-resource-server</code> y <code>http.oauth2ResourceServer(...)</code> los validan por ti.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — METHOD-LEVEL SECURITY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Seguridad a nivel de método</h2>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">order/OrderService.java</span></figcaption>
+                    <pre><code><span class="annotation">@Configuration</span>
+<span class="annotation">@EnableMethodSecurity</span>
+<span class="keyword">public class</span> <span class="class-name">MethodSecurityConfig</span> {}
+
+<span class="annotation">@Service</span>
+<span class="keyword">public class</span> <span class="class-name">OrderService</span> {
+
+    <span class="annotation">@PreAuthorize</span>(<span class="string">"hasRole('ADMIN')"</span>)                                 <span class="comment">// checked BEFORE the method body runs</span>
+    <span class="keyword">public void</span> <span class="function">cancelOrder</span>(<span class="class-name">Long</span> id) { }
+
+    <span class="annotation">@PreAuthorize</span>(<span class="string">"#customerId == authentication.principal.id"</span>)          <span class="comment">// needs a principal of your own class with an id</span>
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderSummary</span>&gt; <span class="function">findByCustomer</span>(<span class="class-name">Long</span> customerId) { ... }
+
+    <span class="annotation">@PostAuthorize</span>(<span class="string">"returnObject.customerEmail == authentication.name"</span>) <span class="comment">// checked AFTER — needs the return value to decide</span>
+    <span class="keyword">public</span> <span class="class-name">OrderSummary</span> <span class="function">getOrder</span>(<span class="class-name">Long</span> id) { ... }
+
+    <span class="annotation">@PostFilter</span>(<span class="string">"filterObject.customerEmail == authentication.name"</span>)    <span class="comment">// filters the returned collection element-by-element</span>
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderSummary</span>&gt; <span class="function">getAllOrders</span>() {
+        <span class="keyword">return</span> orderRepository.findAllSummaries();  <span class="comment">// a mutable list: @PostFilter removes from it in place</span>
+    }
+}</code></pre>
+                </figure>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">@PostFilter es un filtro en memoria, no una cláusula WHERE: la misma lección que con N+1</div>
+                    <p>El <code>getAllOrders()</code> de arriba llama a <code>orderRepository.findAllSummaries()</code>: primero se traen de la base de datos <strong>todas</strong> las filas de pedidos. Después, <code>@PostFilter</code> descarta las que no cumplen la expresión SpEL, íntegramente en Java y a posteriori. En una tabla con un millón de pedidos de miles de clientes, los trae todos para devolver quizá una docena. Como en el problema N+1 que se trata en <a href="data-jpa.html">Spring Data JPA</a>, la solución es llevar la condición a la propia consulta, con un método derivado <code>findByCustomerEmail(email)</code> o una <code>Specification</code>, y reservar <code>@PostFilter</code> para colecciones que ya sean pequeñas al llegar a esta capa.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — ACCESSING THE CURRENT USER
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Acceder al usuario actual</h2>
+
+                <pre><code><span class="annotation">@RestController</span>
+<span class="keyword">public class</span> <span class="class-name">ProfileController</span> {
+
+    <span class="comment">// Preferred — resolved directly from SecurityContext by an argument resolver,
+    // no manual lookup, works with your own UserDetails implementation too</span>
+    <span class="annotation">@GetMapping</span>(<span class="string">"/profile"</span>)
+    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">getProfile</span>(<span class="annotation">@AuthenticationPrincipal</span> <span class="class-name">UserDetails</span> user) {
+        <span class="keyword">return</span> <span class="string">"Hello, "</span> + user.getUsername();
+    }
+
+    <span class="comment">// Equivalent, framework-agnostic — Authentication implements java.security.Principal</span>
+    <span class="annotation">@GetMapping</span>(<span class="string">"/profile-principal"</span>)
+    <span class="keyword">public</span> <span class="class-name">String</span> <span class="function">getProfileViaPrincipal</span>(<span class="class-name">Principal</span> principal) {
+        <span class="keyword">return</span> <span class="string">"Hello, "</span> + principal.getName();
+    }
+}</code></pre>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">Recurre directamente a SecurityContextHolder solo fuera de los controladores</div>
+                    <p><code>@AuthenticationPrincipal</code> se resuelve a través del mismo <code>SecurityContextHolder</code> del que leen al final las dos alternativas, así que dentro de un controlador no hay diferencia funcional, solo menos código repetitivo. Llamar directamente a <code>SecurityContextHolder.getContext().getAuthentication()</code> sigue siendo necesario en código situado a varias capas de cualquier parámetro de un controlador, como un servicio de dominio. Solo funciona en el hilo que atiende la petición: el contexto se guarda por hilo, así que en una tarea <code>@Scheduled</code> o en un método <code>@Async</code> está vacío salvo que lo propagues.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — CORS VS CSRF
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>CORS frente a CSRF: no son el mismo problema</h2>
+                <p>Se confunden porque ambos son acrónimos de cuatro letras sobre peticiones cross-origin, pero resuelven problemas opuestos. <strong>CORS</strong> es el navegador <em>relajando</em> su política del mismo origen para que tu propio frontend, en otro origen, <em>pueda</em> llamar a tu API. <strong>CSRF</strong> es una defensa contra una petición que el navegador envía <em>sin que el usuario lo pretenda</em>, provocada por una página maliciosa de terceros. Configurar uno no tiene ningún efecto en el otro.</p>
+
+                <pre><code><span class="annotation">@Bean</span>
+<span class="keyword">public</span> <span class="class-name">CorsConfigurationSource</span> <span class="function">corsConfigurationSource</span>() {
+    <span class="class-name">CorsConfiguration</span> config = <span class="keyword">new</span> <span class="class-name">CorsConfiguration</span>();
+    config.setAllowedOrigins(<span class="class-name">List</span>.of(<span class="string">"https://app.example.com"</span>));  <span class="comment">// never "*" if allowCredentials is true</span>
+    config.setAllowedMethods(<span class="class-name">List</span>.of(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"PATCH"</span>, <span class="string">"DELETE"</span>));
+    config.setAllowedHeaders(<span class="class-name">List</span>.of(<span class="string">"Authorization"</span>, <span class="string">"Content-Type"</span>));  <span class="comment">// without this, the preflight rejects the token</span>
+    config.setAllowCredentials(<span class="keyword">true</span>);
+
+    <span class="class-name">UrlBasedCorsConfigurationSource</span> source = <span class="keyword">new</span> <span class="class-name">UrlBasedCorsConfigurationSource</span>();
+    source.registerCorsConfiguration(<span class="string">"/**"</span>, config);
+    <span class="keyword">return</span> source;
+}
+<span class="comment">// Wired in: http.cors(cors -> cors.configurationSource(corsConfigurationSource()))</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — TESTING SECURED ENDPOINTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Probar endpoints protegidos</h2>
+
+                <pre><code><span class="annotation">@WebMvcTest</span>(<span class="class-name">AdminCustomerController</span>.<span class="keyword">class</span>)
+<span class="annotation">@Import</span>(<span class="class-name">SecurityConfig</span>.<span class="keyword">class</span>)   <span class="comment">// the slice does not scan @Configuration classes: without this, Boot's default rules apply</span>
+<span class="keyword">class</span> <span class="class-name">AdminCustomerControllerSecurityTest</span> {
+
+    <span class="annotation">@Autowired</span> <span class="keyword">private</span> <span class="class-name">MockMvc</span> mockMvc;
+    <span class="annotation">@MockitoBean</span> <span class="keyword">private</span> <span class="class-name">CustomerService</span> customerService;
+
+    <span class="annotation">@Test</span>
+    <span class="annotation">@WithMockUser</span>(roles = <span class="string">"ADMIN"</span>)  <span class="comment">// simulates an authenticated ADMIN — no real login flow needed</span>
+    <span class="keyword">void</span> deleteCustomer_asAdmin_succeeds() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        mockMvc.perform(delete(<span class="string">"/admin/customers/1"</span>).with(csrf()))
+            .andExpect(status().isNoContent());
+    }
+
+    <span class="annotation">@Test</span>
+    <span class="annotation">@WithMockUser</span>(roles = <span class="string">"USER"</span>)
+    <span class="keyword">void</span> deleteCustomer_asRegularUser_isForbidden() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        mockMvc.perform(delete(<span class="string">"/admin/customers/1"</span>).with(csrf()))
+            .andExpect(status().isForbidden());
+    }
+}</code></pre>
+
+                <div class="info-box tip">
+                    <div class="info-box-title">@WithMockUser esquiva todo el flujo de autenticación, a propósito</div>
+                    <p>Inyecta un <code>Authentication</code> ya construido directamente en el <code>SecurityContext</code> del test y se salta por completo <code>UserDetailsService</code> y <code>PasswordEncoder</code>. Es lo correcto para probar reglas de <em>autorización</em>: qué roles pueden llegar a qué endpoint. No ejercita el flujo de login, y es deliberado; un <code>@SpringBootTest</code> real que llame a <code>/login</code> es lo que verifica esa parte.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Termina cada bloque <code>authorizeHttpRequests</code> con <code>anyRequest().authenticated()</code>.</li>
+                        <li>Añade el prefijo <code>ROLE_</code> en un único sitio y comprueba los roles con <code>hasRole</code>.</li>
+                        <li>Usa el soporte de resource server de OAuth 2.0 para los JWT estándar en lugar de un filtro propio.</li>
+                        <li>Escribe un test para cada rol al que deba denegarse el acceso, no solo para el que lo tiene permitido.</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No desactives CSRF mientras una cookie, de sesión o con un JWT, autentique la petición.</li>
+                        <li>No combines <code>allowCredentials(true)</code> con un origen permitido <code>*</code>.</li>
+                        <li>No uses <code>@PostFilter</code> en colecciones grandes; filtra en la consulta.</li>
+                        <li>No declares un filtro de seguridad como <code>@Component</code> sin desactivar su registro automático con un <code>FilterRegistrationBean</code>: Boot lo añade además como un filtro de servlet normal.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 10 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+
+                    <details class="qa">
+                        <summary>¿Qué le hace a una aplicación añadir solo spring-boot-starter-security?</summary>
+                        <p>Protege todos los endpoints por defecto, exigiendo autenticación, y sirve un formulario de login por defecto con un único usuario generado en memoria: un valor por defecto restrictivo a propósito, no algo que haya que activar.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué papel tiene PasswordEncoder y por qué no se pueden comparar contraseñas con .equals()?</summary>
+                        <p>Las contraseñas se guardan como un hash de un solo sentido, nunca en texto plano. <code>PasswordEncoder.matches(raw, hash)</code> vuelve a calcular el hash de la entrada con el mismo algoritmo y el mismo salt y compara el resultado; no se puede revertir un hash a texto plano para compararlo directamente.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre @AuthenticationPrincipal y Principal en un controlador?</summary>
+                        <p>Ambos leen en última instancia del mismo <code>SecurityContext</code>. <code>Principal</code> es la interfaz genérica de <code>java.security</code>; <code>@AuthenticationPrincipal</code> puede tener como tipo tu propia implementación de <code>UserDetails</code>, lo que da acceso directo a tus campos sin un cast adicional.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+
+                    <details class="qa">
+                        <summary>Describe lo que ocurre, componente a componente, desde un POST de login hasta un SecurityContext autenticado.</summary>
+                        <p><code>UsernamePasswordAuthenticationFilter</code> construye un <code>Authentication</code> sin autenticar con las credenciales enviadas y se lo pasa al <code>AuthenticationManager</code>, que delega en el primer <code>AuthenticationProvider</code> que lo soporte, normalmente <code>DaoAuthenticationProvider</code>, que llama a <code>UserDetailsService.loadUserByUsername</code> y después a <code>PasswordEncoder.matches</code>. Si todo va bien, un <code>Authentication</code> completamente autenticado (principal + authorities, contraseña descartada) se guarda en <code>SecurityContextHolder</code> durante el resto de la petición, y en la sesión, si existe.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué se desactiva CSRF en una API basada en JWT y en qué condición deja de valer ese razonamiento?</summary>
+                        <p>CSRF explota que el navegador adjunta automáticamente las cookies a las peticiones cross-site; un bearer token en una cabecera <code>Authorization</code> debe añadirlo explícitamente el JavaScript de la aplicación, así que una petición cross-site falsificada no tiene forma de incluirlo y el vector de ataque no se aplica. Este razonamiento falla en cuanto el token se guarda en una cookie (aunque sea <code>HttpOnly</code>): el navegador la adjunta automáticamente, contenga lo que contenga, y reaparece exactamente la vulnerabilidad que la protección CSRF existe para evitar.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué hasRole("ADMIN") y hasAuthority("ROLE_ADMIN") pueden dar resultados incoherentes en una base de código?</summary>
+                        <p><code>hasRole</code> antepone <code>ROLE_</code> en silencio antes de comprobar; <code>hasAuthority</code> comprueba la cadena literal que recibe. Si el prefijo se añade dos veces, o no se añade nunca al construir las authorities, el resultado es una comprobación de autorización que nunca coincide para ese usuario, sin excepción ni línea en el log, porque "no autorizado" y "comparación mal configurada" se ven idénticos desde fuera.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué puede ser peligroso @PostFilter con muchos datos y cuál es la solución correcta?</summary>
+                        <p><code>@PostFilter</code> evalúa su expresión SpEL sobre una colección que <strong>ya se ha cargado entera</strong>, normalmente con el <code>findAll()</code> de un repositorio, y descarta después en Java los elementos que no coinciden. Nunca se convierte en una cláusula <code>WHERE</code>. Con un volumen de datos no trivial, la solución es llevar la condición de propiedad a la propia consulta (un método derivado o una <code>Specification</code>), el mismo principio que al corregir una consulta N+1: filtra donde la base de datos puede usar un índice, no después de haber traído ya todas las filas.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../../../topics/security/auth-vs-authz.html" class="related-link"> <span class="related-icon">🔑</span>Autenticación frente a autorización </a> <a href="../../../topics/security/jwt.html" class="related-link"> <span class="related-icon">🎫</span>JWT (JSON Web Tokens) </a> <a href="../../../topics/security/password-hashing.html" class="related-link"> <span class="related-icon">🔐</span>Hashing de contraseñas </a> <a href="../../../topics/security/oauth.html" class="related-link"> <span class="related-icon">🌐</span>OAuth 2.0 </a> <a href="../../../topics/security/session-mgmt.html" class="related-link"> <span class="related-icon">🗂️</span>Gestión de sesiones </a> <a href="mvc.html" class="related-link"> <span class="related-icon">🌐</span>Arquitectura de Spring MVC </a> <a href="data-jpa.html" class="related-link"> <span class="related-icon">💾</span>Spring Data JPA </a> <a href="../../../topics/tools/testing.html" class="related-link"> <span class="related-icon">🧪</span>Testing (JUnit, Mockito) </a> <a href="../../../topics/modern-stack/angular.html" class="related-link"><span class="related-icon">🅰️</span>Frontend en Angular para una API de Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+

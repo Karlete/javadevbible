@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spring Security: Authentication &amp; Authorization - JavaDev Bible</title>
-    <meta name="description" content="The filter chain architecture behind authentication and authorization — and where session-based and stateless (JWT) configuration genuinely diverge">
+    <meta name="description" content="How Spring Security works: the filter chain, the authentication flow, session and JWT configuration, method security, CORS, CSRF and how to test it all.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/security.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/security.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/security.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/security.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring Security: Authentication &amp; Authorization">
-    <meta property="og:description" content="The filter chain architecture behind authentication and authorization — and where session-based and stateless (JWT) configuration genuinely diverge">
+    <meta property="og:description" content="How Spring Security works: the filter chain, the authentication flow, session and JWT configuration, method security, CORS, CSRF and how to test it all.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/spring/security.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Spring Security",
               "name": "Spring Security: Authentication & Authorization",
-              "description": "The filter chain architecture behind authentication and authorization — and where session-based and stateless (JWT) configuration genuinely diverge",
+              "description": "How Spring Security works: the filter chain, the authentication flow, session and JWT configuration, method security, CORS, CSRF and how to test it all.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/spring/security.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Spring Security</h1>
             <p class="topic-subtitle">The filter chain architecture behind authentication and authorization — and where session-based and stateless (JWT) configuration genuinely diverge</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -235,15 +239,14 @@
                     <div class="info-box-title">hasRole("ADMIN") vs hasAuthority("ROLE_ADMIN") — a silent authorization bug waiting to happen</div>
                     <p><code>hasRole("ADMIN")</code> automatically prefixes <code>ROLE_</code>
                         under the hood — it actually checks for the authority
-                        <code>"ROLE_ADMIN"</code>. If your <code>UserDetailsService</code> already
-                        stores authorities <em>with</em> the prefix baked in and a rule elsewhere
-                        uses <code>hasAuthority("ROLE_ADMIN")</code> (no auto-prefixing), both
-                        happen to work — but mixing conventions across a codebase, or double-
-                        prefixing to <code>"ROLE_ROLE_ADMIN"</code>, produces an authorization
-                        check that silently never matches. No exception, no log — the user is
-                        just always denied. Pick one convention (<code>hasRole</code> +
-                        unprefixed stored authorities is the idiomatic default) and stay
-                        consistent.</p>
+                        <code>"ROLE_ADMIN"</code>. If your <code>UserDetailsService</code> already returns authorities <em>with</em> the prefix baked in and a rule elsewhere
+                        uses <code>hasAuthority("ROLE_ADMIN")</code> (no auto-prefixing), both work. The bug appears when the prefix is added twice (the database already stores
+                    <code>ROLE_ADMIN</code> and the code adds it again, giving
+                    <code>"ROLE_ROLE_ADMIN"</code>) or never: the check silently never
+                    matches. No exception, nothing in the log at the default level — the
+                    user is just always denied. Pick one convention (store
+                    <code>ADMIN</code>, add the prefix once when building the
+                    authorities, check with <code>hasRole</code>) and stay consistent.</p>
                 </div>
             </section>
 
@@ -307,8 +310,9 @@
 
                 <div class="info-box note">
                     <div class="info-box-title">Password hashing itself is covered on its own page</div>
-                    <p>Spring Security's default, <code>BCryptPasswordEncoder</code>, remains a
-                        solid choice and needs no configuration to use correctly. For the
+                    <p><code>BCryptPasswordEncoder</code> remains a solid choice and needs no configuration to
+                    use correctly; it is also what Spring Security's default
+                    <code>DelegatingPasswordEncoder</code> uses for new passwords. For the
                         reasoning behind salted hashing, work-factor tuning, and where Argon2 fits
                         in, see <a href="../security/password-hashing.html">Password Hashing</a> —
                         this page only covers how the encoder plugs into Spring Security's
@@ -395,15 +399,20 @@
         }
 
         <span class="class-name">String</span> jwt = authHeader.substring(<span class="number">7</span>);
-        <span class="class-name">String</span> username = jwtService.extractUsername(jwt);
-
-        <span class="keyword">if</span> (username != <span class="keyword">null</span> && <span class="class-name">SecurityContextHolder</span>.getContext().getAuthentication() == <span class="keyword">null</span>) {
-            <span class="class-name">UserDetails</span> userDetails = userDetailsService.loadUserByUsername(username);
-            <span class="keyword">if</span> (jwtService.isTokenValid(jwt, userDetails)) {
-                <span class="keyword">var</span> authToken = <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(
-                    userDetails, <span class="keyword">null</span>, userDetails.getAuthorities());
-                <span class="class-name">SecurityContextHolder</span>.getContext().setAuthentication(authToken);
+        <span class="keyword">try</span> {
+            <span class="class-name">String</span> username = jwtService.extractUsername(jwt);   <span class="comment">// throws if the token is forged or expired</span>
+            <span class="keyword">if</span> (username != <span class="keyword">null</span> &amp;&amp; <span class="class-name">SecurityContextHolder</span>.getContext().getAuthentication() == <span class="keyword">null</span>) {
+                <span class="class-name">UserDetails</span> userDetails = userDetailsService.loadUserByUsername(username);
+                <span class="keyword">if</span> (jwtService.isTokenValid(jwt, userDetails)) {
+                    <span class="keyword">var</span> authToken = <span class="keyword">new</span> <span class="class-name">UsernamePasswordAuthenticationToken</span>(
+                        userDetails, <span class="keyword">null</span>, userDetails.getAuthorities());
+                    <span class="class-name">SecurityContext</span> context = <span class="class-name">SecurityContextHolder</span>.createEmptyContext();
+                    context.setAuthentication(authToken);
+                    <span class="class-name">SecurityContextHolder</span>.setContext(context);
+                }
             }
+        } <span class="keyword">catch</span> (<span class="class-name">JwtException</span> | <span class="class-name">UsernameNotFoundException</span> ex) {
+            <span class="class-name">SecurityContextHolder</span>.clearContext();   <span class="comment">// stays anonymous: the chain rejects it, instead of a 500</span>
         }
         filterChain.doFilter(request, response);
     }
@@ -424,8 +433,11 @@
                     <p><code>JwtService</code>'s internals — signing algorithm, expiry handling,
                         refresh tokens, secret/key management — are covered in depth on
                         <a href="../security/jwt.html">JWT (JSON Web Tokens)</a>. This section
-                        only covers how a token, once validated, gets plugged into Spring
-                        Security's <code>SecurityContext</code> via a custom filter.</p>
+                        only covers how a token, once validated, gets plugged into Spring Security's <code>SecurityContext</code> via a custom filter. If
+                    the tokens come from an OAuth 2.0 or OpenID Connect server, you
+                    don't need that filter:
+                    <code>spring-boot-starter-security-oauth2-resource-server</code> and
+                    <code>http.oauth2ResourceServer(...)</code> validate them for you.</p>
                 </div>
             </section>
 
@@ -447,7 +459,7 @@
     <span class="annotation">@PreAuthorize</span>(<span class="string">"hasRole('ADMIN')"</span>)                                 <span class="comment">// checked BEFORE the method body runs</span>
     <span class="keyword">public void</span> <span class="function">cancelOrder</span>(<span class="class-name">Long</span> id) { }
 
-    <span class="annotation">@PreAuthorize</span>(<span class="string">"#customerId == authentication.principal.id"</span>)          <span class="comment">// can reference method parameters directly</span>
+    <span class="annotation">@PreAuthorize</span>(<span class="string">"#customerId == authentication.principal.id"</span>)          <span class="comment">// needs a principal of your own class with an id</span>
     <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderSummary</span>&gt; <span class="function">findByCustomer</span>(<span class="class-name">Long</span> customerId) { ... }
 
     <span class="annotation">@PostAuthorize</span>(<span class="string">"returnObject.customerEmail == authentication.name"</span>) <span class="comment">// checked AFTER — needs the return value to decide</span>
@@ -501,15 +513,17 @@
 }</code></pre>
 
                 <div class="info-box tip">
-                    <div class="info-box-title">Reach for SecurityContextHolder directly only outside a request-scoped bean</div>
+                    <div class="info-box-title">Reach for SecurityContextHolder directly only outside controllers</div>
                     <p><code>@AuthenticationPrincipal</code> is resolved through the exact same
                         <code>SecurityContextHolder</code> both alternatives ultimately read from,
                         so inside a controller there's no functional difference — just less
                         boilerplate. Calling
                         <code>SecurityContextHolder.getContext().getAuthentication()</code>
-                        directly remains necessary in code that has no access to the request at
-                        all, such as a scheduled batch job or a domain service several layers
-                        away from any controller parameter.</p>
+                        directly remains necessary in code several layers away from any controller parameter,
+                    such as a domain service. It only works on the thread that handles
+                    the request: the context is stored per thread, so in a
+                    <code>@Scheduled</code> job or an <code>@Async</code> method it is
+                    empty unless you propagate it.</p>
                 </div>
             </section>
 
@@ -518,7 +532,7 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>CORS vs CSRF — Not the Same Problem</h2>
-                <p>These get confused because both are three-letter acronyms about cross-origin
+                <p>These get confused because both are four-letter acronyms about cross-origin
                     requests, but they solve opposite problems. <strong>CORS</strong> is the
                     browser <em>relaxing</em> its same-origin policy so your own frontend, on a
                     different origin, is <em>allowed</em> to call your API.
@@ -530,7 +544,8 @@
 <span class="keyword">public</span> <span class="class-name">CorsConfigurationSource</span> <span class="function">corsConfigurationSource</span>() {
     <span class="class-name">CorsConfiguration</span> config = <span class="keyword">new</span> <span class="class-name">CorsConfiguration</span>();
     config.setAllowedOrigins(<span class="class-name">List</span>.of(<span class="string">"https://app.example.com"</span>));  <span class="comment">// never "*" if allowCredentials is true</span>
-    config.setAllowedMethods(<span class="class-name">List</span>.of(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"DELETE"</span>));
+    config.setAllowedMethods(<span class="class-name">List</span>.of(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"PATCH"</span>, <span class="string">"DELETE"</span>));
+    config.setAllowedHeaders(<span class="class-name">List</span>.of(<span class="string">"Authorization"</span>, <span class="string">"Content-Type"</span>));  <span class="comment">// without this, the preflight rejects the token</span>
     config.setAllowCredentials(<span class="keyword">true</span>);
 
     <span class="class-name">UrlBasedCorsConfigurationSource</span> source = <span class="keyword">new</span> <span class="class-name">UrlBasedCorsConfigurationSource</span>();
@@ -546,21 +561,24 @@
             <section class="content-section">
                 <h2>Testing Secured Endpoints</h2>
 
-                <pre><code><span class="annotation">@WebMvcTest</span>(<span class="class-name">CustomerController</span>.<span class="keyword">class</span>)
-<span class="keyword">class</span> <span class="class-name">UserControllerSecurityTest</span> {
+                <pre><code><span class="annotation">@WebMvcTest</span>(<span class="class-name">AdminCustomerController</span>.<span class="keyword">class</span>)
+<span class="annotation">@Import</span>(<span class="class-name">SecurityConfig</span>.<span class="keyword">class</span>)   <span class="comment">// the slice does not scan @Configuration classes: without this, Boot's default rules apply</span>
+<span class="keyword">class</span> <span class="class-name">AdminCustomerControllerSecurityTest</span> {
 
     <span class="annotation">@Autowired</span> <span class="keyword">private</span> <span class="class-name">MockMvc</span> mockMvc;
+    <span class="annotation">@MockitoBean</span> <span class="keyword">private</span> <span class="class-name">CustomerService</span> customerService;
 
     <span class="annotation">@Test</span>
-    <span class="keyword">void</span> <span class="function">deleteUser_asAdmin_succeeds</span>() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
-        mockMvc.perform(delete(<span class="string">"/admin/users/1"</span>).with(csrf()))
+    <span class="annotation">@WithMockUser</span>(roles = <span class="string">"ADMIN"</span>)  <span class="comment">// simulates an authenticated ADMIN — no real login flow needed</span>
+    <span class="keyword">void</span> deleteCustomer_asAdmin_succeeds() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        mockMvc.perform(delete(<span class="string">"/admin/customers/1"</span>).with(csrf()))
             .andExpect(status().isNoContent());
     }
 
     <span class="annotation">@Test</span>
-    <span class="annotation">@WithMockUser</span>(roles = <span class="string">"USER"</span>)  <span class="comment">// simulates an authenticated USER — no real login flow needed</span>
-    <span class="keyword">void</span> <span class="function">deleteUser_asRegularUser_isForbidden</span>() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
-        mockMvc.perform(delete(<span class="string">"/admin/users/1"</span>).with(csrf()))
+    <span class="annotation">@WithMockUser</span>(roles = <span class="string">"USER"</span>)
+    <span class="keyword">void</span> deleteCustomer_asRegularUser_isForbidden() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        mockMvc.perform(delete(<span class="string">"/admin/customers/1"</span>).with(csrf()))
             .andExpect(status().isForbidden());
     }
 }</code></pre>
@@ -574,6 +592,31 @@
                         deliberately does not exercise the login flow itself; a real
                         <code>@SpringBootTest</code> hitting <code>/login</code> is what verifies
                         that part.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>End every <code>authorizeHttpRequests</code> block with <code>anyRequest().authenticated()</code>.</li>
+                        <li>Add the <code>ROLE_</code> prefix in one place and check roles with <code>hasRole</code>.</li>
+                        <li>Use the OAuth 2.0 resource server support for standard JWTs instead of your own filter.</li>
+                        <li>Write a test for each role that must be denied, not only for the one that is allowed.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't disable CSRF while a cookie, session or JWT, authenticates the request.</li>
+                        <li>Don't combine <code>allowCredentials(true)</code> with an allowed origin of <code>*</code>.</li>
+                        <li>Don't use <code>@PostFilter</code> on large collections; filter in the query.</li>
+                        <li>Don't declare a security filter as a <code>@Component</code> without disabling its automatic registration with a <code>FilterRegistrationBean</code>: Boot also adds it as an ordinary servlet filter.</li>
+                    </ul>
                 </div>
             </section>
 
@@ -635,17 +678,14 @@
                     added explicitly by application JavaScript, so a forged cross-site request
                     has no way to include it — the attack vector doesn't apply. This reasoning
                     fails the moment the token is instead stored in a cookie (even
-                    <code>HttpOnly</code>): a cookie is attached automatically regardless of
-                    where the token lives, restoring exactly the vulnerability CSRF protection
+                    <code>HttpOnly</code>): the browser attaches it automatically, whatever it contains, restoring exactly the vulnerability CSRF protection
                     exists to prevent.</p>
                     </details>
 
                     <details class="qa">
                         <summary>Why can hasRole("ADMIN") and hasAuthority("ROLE_ADMIN") produce inconsistent results across a codebase?</summary>
                         <p><code>hasRole</code> silently prepends <code>ROLE_</code> before checking;
-                    <code>hasAuthority</code> checks the literal string given. If authorities are
-                    stored with the prefix already included, mixing the two conventions — or
-                    double-prefixing — produces an authorization check that never matches for
+                    <code>hasAuthority</code> checks the literal string given. If the prefix is added twice, or never added when the authorities are built, the result is an authorization check that never matches for
                     that user, with no exception and no log line, since "not authorized" and
                     "misconfigured comparison" look identical from the outside.</p>
                     </details>

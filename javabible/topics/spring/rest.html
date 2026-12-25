@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spring Boot REST API Design &amp; Best Practices - JavaDev Bible</title>
-    <meta name="description" content="Building production-grade REST APIs with Spring — DTOs, validation, error handling, HTTP semantics, versioning, and calling external APIs">
+    <meta name="description" content="Building REST APIs with Spring Boot: DTOs, validation, ProblemDetail errors, HTTP semantics, versioning, pagination, and calling other services.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/rest.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/rest.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/rest.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/rest.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring Boot REST API Design &amp; Best Practices">
-    <meta property="og:description" content="Building production-grade REST APIs with Spring — DTOs, validation, error handling, HTTP semantics, versioning, and calling external APIs">
+    <meta property="og:description" content="Building REST APIs with Spring Boot: DTOs, validation, ProblemDetail errors, HTTP semantics, versioning, pagination, and calling other services.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/spring/rest.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Spring REST",
               "name": "Spring Boot REST API Design & Best Practices",
-              "description": "Building production-grade REST APIs with Spring — DTOs, validation, error handling, HTTP semantics, versioning, and calling external APIs",
+              "description": "Building REST APIs with Spring Boot: DTOs, validation, ProblemDetail errors, HTTP semantics, versioning, pagination, and calling other services.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/spring/rest.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Spring REST</h1>
             <p class="topic-subtitle">Building production-grade REST APIs with Spring — DTOs, validation, error handling, HTTP semantics, versioning, and calling external APIs</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -128,7 +132,7 @@
  *
  *  POST /getCustomerById        POST /createNewCustomer
  *  POST /updateCustomerEmail    POST /deleteCustomerAccount
- *  POST /getAllActiveCustomers   POST /searchUsersByName
+ *  POST /getAllActiveCustomers   POST /searchCustomersByName
  *
  *  The verb is in the URL — every operation needs its own endpoint.
  *
@@ -221,7 +225,7 @@
 <span class="keyword">public record</span> <span class="class-name">CreateCustomerRequest</span>(
     <span class="annotation">@NotBlank</span> <span class="annotation">@Email</span> <span class="class-name">String</span> email,
     <span class="annotation">@NotBlank</span> <span class="annotation">@Size</span>(min = <span class="number">2</span>, max = <span class="number">200</span>) <span class="class-name">String</span> fullName,
-    <span class="annotation">@NotBlank</span> <span class="annotation">@Size</span>(min = <span class="number">8</span>, max = <span class="number">72</span>) <span class="class-name">String</span> password  <span class="comment">// 72 = bcrypt max useful input length</span>
+    <span class="annotation">@NotBlank</span> <span class="annotation">@Size</span>(min = <span class="number">8</span>, max = <span class="number">72</span>) <span class="class-name">String</span> password  <span class="comment">// bcrypt uses 72 BYTES at most</span>
 ) {}
 
 <span class="keyword">public record</span> <span class="class-name">UpdateCustomerRequest</span>(
@@ -267,11 +271,11 @@
 
     <span class="comment">// GET /api/v1/customers?page=0&size=20&sort=fullName</span>
     <span class="annotation">@GetMapping</span>
-    <span class="keyword">public</span> <span class="class-name">Page</span>&lt;<span class="class-name">CustomerResponse</span>&gt; <span class="function">listCustomers</span>(
+    <span class="keyword">public</span> <span class="class-name">PagedModel</span>&lt;<span class="class-name">CustomerResponse</span>&gt; listCustomers(
             <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"0"</span>) <span class="keyword">int</span> page,
             <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"20"</span>) <span class="annotation">@Max</span>(<span class="number">100</span>) <span class="keyword">int</span> size,
             <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"id"</span>) <span class="class-name">String</span> sort) {
-        <span class="keyword">return</span> customerService.findAll(<span class="class-name">PageRequest</span>.of(page, size, <span class="class-name">Sort</span>.by(sort)));
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">PagedModel</span>&lt;&gt;(customerService.findAll(<span class="class-name">PageRequest</span>.of(page, size, <span class="class-name">Sort</span>.by(sort))));
     }
 
     <span class="comment">// GET /api/v1/customers/123</span>
@@ -332,10 +336,10 @@
                 <div class="info-box tip">
                     <div class="info-box-title">Use ServletUriComponentsBuilder for the Location header</div>
                     <p><code>ServletUriComponentsBuilder.fromCurrentRequest()</code> builds the
-                        Location URI from the actual incoming request — correct scheme, host,
-                        port, and context path automatically, regardless of whether the app
-                        runs locally, behind a reverse proxy, or under a context path.
-                        Hard-coding <code>URI.create("/api/v1/customers/" + id)</code> breaks the
+                        Location URI from the actual incoming request — scheme, host, port, and context path included. Behind a reverse proxy the application
+                    must also trust the <code>X-Forwarded-*</code> headers
+                    (<code>server.request.header.forwarded.strategy=framework</code>);
+                    otherwise the URI carries the internal host. Hard-coding <code>URI.create("/api/v1/customers/" + id)</code> breaks the
                         moment a reverse proxy or context path is in play.</p>
                 </div>
             </section>
@@ -379,21 +383,24 @@
                     <code>ProblemDetail</code> — a standardised JSON error shape that clients
                     can parse once and understand across any conforming API.</p>
 
-                <pre><code><span class="annotation">@RestControllerAdvice</span>
-<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span> {
+                <pre><code><span class="comment">// Extending ResponseEntityExceptionHandler turns every exception of Spring MVC itself</span>
+<span class="comment">// (malformed JSON, 405, 415, failed validation...) into a ProblemDetail. Without it, the</span>
+<span class="comment">// catch-all below would answer 500 to all of them.</span>
+<span class="annotation">@RestControllerAdvice</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">GlobalExceptionHandler</span> <span class="keyword">extends</span> <span class="class-name">ResponseEntityExceptionHandler</span> {
 
     <span class="comment">// Validation failure on @RequestBody — thrown automatically when @Valid fails</span>
-    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">MethodArgumentNotValidException</span>.<span class="keyword">class</span>)
-    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleValidation</span>(<span class="class-name">MethodArgumentNotValidException</span> ex) {
-        <span class="class-name">ProblemDetail</span> p = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(<span class="class-name">HttpStatus</span>.BAD_REQUEST, <span class="string">"Validation failed"</span>);
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Object</span>&gt; handleMethodArgumentNotValid(<span class="class-name">MethodArgumentNotValidException</span> ex,
+            <span class="class-name">HttpHeaders</span> headers, <span class="class-name">HttpStatusCode</span> status, <span class="class-name">WebRequest</span> request) {
+        <span class="class-name">ProblemDetail</span> p = ex.getBody();
         p.setTitle(<span class="string">"Validation Error"</span>);
         p.setProperty(<span class="string">"errors"</span>, ex.getBindingResult().getFieldErrors().stream()
             .map(e -&gt; <span class="class-name">Map</span>.of(
                 <span class="string">"field"</span>, e.getField(),
-                <span class="string">"message"</span>, e.getDefaultMessage(),
-                <span class="string">"rejected"</span>, <span class="class-name">String</span>.valueOf(e.getRejectedValue())))
+                <span class="string">"message"</span>, e.getDefaultMessage()))   <span class="comment">// never echo the rejected value: it may be a password</span>
             .toList());
-        <span class="keyword">return</span> p;
+        <span class="keyword">return</span> <span class="keyword">super</span>.handleMethodArgumentNotValid(ex, headers, status, request);
     }
 
     <span class="comment">// Resource not found</span>
@@ -421,15 +428,14 @@
 
 <span class="comment">// RFC 9457 response shape — consistent across every endpoint:
 // {
-//   "type":   "about:blank",
-//   "title":  "Validation Error",
-//   "status": 400,
-//   "detail": "Validation failed",
-//   "errors": [{ "field": "email", "message": "must be a well-formed email address" }]
+//   "title":    "Validation Error",
+//   "status":   400,
+//   "detail":   "Invalid request content.",
+//   "instance": "/api/v1/customers",
+//   "errors":   [{ "field": "email", "message": "must be a well-formed email address" }]
 // }
-</span>
-<span class="comment"># application.properties — also enables ProblemDetail for Spring's own built-in exceptions</span>
-spring.mvc.problemdetails.enabled=true</code></pre>
+// No "type" means "about:blank". Without a handler of your own, this property enables
+// ProblemDetail for Spring's built-in exceptions: spring.mvc.problemdetails.enabled=true</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">HTTP status codes that actually carry meaning</div>
@@ -443,7 +449,7 @@ spring.mvc.problemdetails.enabled=true</code></pre>
                         <tr><td>403 Forbidden</td><td>Authenticated but not authorized</td></tr>
                         <tr><td>404 Not Found</td><td>Resource doesn't exist</td></tr>
                         <tr><td>409 Conflict</td><td>Duplicate key, concurrent modification</td></tr>
-                        <tr><td>422 Unprocessable Entity</td><td>Well-formed but semantically invalid (end date before start date)</td></tr>
+                        <tr><td>422 Unprocessable Content</td><td>Well-formed but semantically invalid (end date before start date)</td></tr>
                         <tr><td>500 Internal Server Error</td><td>Unhandled exception — should never happen for known error cases</td></tr>
                     </table>
                 </div>
@@ -477,19 +483,25 @@ spring.mvc.problemdetails.enabled=true</code></pre>
 <span class="annotation">@RestController</span> <span class="annotation">@RequestMapping</span>(<span class="string">"/api/v2/customers"</span>)
 <span class="keyword">public class</span> <span class="class-name">CustomerControllerV2</span> { ... }
 
-<span class="comment">// Header versioning</span>
-<span class="annotation">@GetMapping</span>(value = <span class="string">"/api/customers/{id}"</span>, headers = <span class="string">"X-API-Version=2"</span>)
-<span class="keyword">public</span> <span class="class-name">CustomerResponseV2</span> <span class="function">getCustomerV2</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { ... }
+<span class="comment">// Header versioning — built in since Spring Framework 7 / Boot 4 (properties below)</span>
+<span class="annotation">@GetMapping</span>(value = <span class="string">"/api/customers/{id}"</span>, version = <span class="string">"1"</span>)
+<span class="keyword">public</span> <span class="class-name">CustomerResponse</span> getCustomer(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { ... }
+
+<span class="annotation">@GetMapping</span>(value = <span class="string">"/api/customers/{id}"</span>, version = <span class="string">"2+"</span>)   <span class="comment">// 2 and later, until a higher one is declared</span>
+<span class="keyword">public</span> <span class="class-name">CustomerResponseV2</span> getCustomerV2(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { ... }
+
+<span class="comment">// spring.mvc.apiversion.use.header=X-API-Version</span>
+<span class="comment">// spring.mvc.apiversion.default=1</span>
 
 <span class="comment">// Content negotiation</span>
 <span class="annotation">@GetMapping</span>(value = <span class="string">"/api/customers/{id}"</span>, produces = <span class="string">"application/vnd.company.customer.v2+json"</span>)
-<span class="keyword">public</span> <span class="class-name">CustomerResponseV2</span> <span class="function">getCustomerV2</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { ... }</code></pre>
+<span class="keyword">public</span> <span class="class-name">CustomerResponseV2</span> getCustomerV2(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { ... }</code></pre>
 
                 <div class="info-box tip">
                     <div class="info-box-title">The real goal: never need v3 — be additive, not breaking</div>
                     <p>Adding a new optional field or endpoint never requires a version bump —
-                        existing clients ignore unknown fields (Jackson defaults to
-                        <code>FAIL_ON_UNKNOWN_PROPERTIES = false</code> in Boot). A true
+                        as long as clients ignore unknown fields (Jackson 3 does by default, and Boot already
+                    configured Jackson 2 that way). A true
                         version bump is for removing a field, changing a type, or changing
                         status code semantics — changes that break existing clients regardless
                         of care.</p>
@@ -499,17 +511,16 @@ spring.mvc.problemdetails.enabled=true</code></pre>
             <section class="content-section">
                 <h2>Pagination</h2>
                 <pre><code><span class="annotation">@GetMapping</span>
-<span class="keyword">public</span> <span class="class-name">Page</span>&lt;<span class="class-name">CustomerResponse</span>&gt; <span class="function">listCustomers</span>(
+<span class="keyword">public</span> <span class="class-name">PagedModel</span>&lt;<span class="class-name">CustomerResponse</span>&gt; listCustomers(
         <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"0"</span>) <span class="keyword">int</span> page,
         <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"20"</span>) <span class="annotation">@Max</span>(<span class="number">100</span>) <span class="keyword">int</span> size,   <span class="comment">// @Max protects the DB</span>
         <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"id"</span>) <span class="class-name">String</span> sort) {
-    <span class="keyword">return</span> customerService.findAll(<span class="class-name">PageRequest</span>.of(page, size, <span class="class-name">Sort</span>.by(sort)))
-        .map(<span class="class-name">CustomerResponse</span>::from);
+    <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">PagedModel</span>&lt;&gt;(customerService.findAll(<span class="class-name">PageRequest</span>.of(page, size, <span class="class-name">Sort</span>.by(sort))));
 }
 
-<span class="comment">// Page&lt;T&gt; serialises to:
-// { "content":[...], "totalElements":150, "totalPages":8,
-//   "number":0, "size":20, "first":true, "last":false }</span></code></pre>
+<span class="comment">// PagedModel&lt;T&gt; (Spring Data 3.3+) gives a stable JSON; Page&lt;T&gt; itself does not guarantee one:</span>
+<span class="comment">// { "content":[...],</span>
+<span class="comment">//   "page": { "size":20, "number":0, "totalElements":150, "totalPages":8 } }</span></code></pre>
                 <p>The <code>Page</code> vs <code>Slice</code> trade-off (whether to pay
                     the extra <code>COUNT(*)</code> cost) is in
                     <a href="data-jpa.html">Spring Data JPA — Pagination</a>. The REST-layer
@@ -525,8 +536,8 @@ spring.mvc.problemdetails.enabled=true</code></pre>
 
     <span class="keyword">private final</span> <span class="class-name">RestClient</span> restClient;
 
-    <span class="comment">// RestClient.Builder is auto-configured by Boot — inject and customise, don't new it</span>
-    <span class="keyword">public</span> <span class="function">ExternalApiService</span>(<span class="class-name">RestClient.Builder</span> builder) {
+    <span class="comment">// RestClient.Builder is auto-configured by Boot (spring-boot-starter-restclient) — inject it, don't new it</span>
+    <span class="keyword">public</span> <span class="class-name">ExternalApiService</span>(<span class="class-name">RestClient</span>.<span class="class-name">Builder</span> builder, <span class="class-name">TokenProvider</span> tokenProvider) {
         <span class="keyword">this</span>.restClient = builder
             .baseUrl(<span class="string">"https://api.example.com"</span>)
             .defaultHeader(<span class="string">"Accept"</span>, <span class="string">"application/json"</span>)
@@ -542,7 +553,7 @@ spring.mvc.problemdetails.enabled=true</code></pre>
         <span class="keyword">return</span> restClient.get()
             .uri(<span class="string">"/customers/{id}"</span>, id)
             .retrieve()
-            .onStatus(<span class="class-name">HttpStatusCode</span>::is4xxClientError, (req, res) -&gt; {
+            .onStatus(status -&gt; status.value() == <span class="number">404</span>, (req, res) -&gt; {
                 <span class="keyword">throw new</span> <span class="class-name">ResourceNotFoundException</span>(<span class="string">"Customer not found: "</span> + id);
             })
             .body(<span class="class-name">CustomerResponse</span>.<span class="keyword">class</span>);
@@ -657,6 +668,28 @@ spring.mvc.problemdetails.enabled=true</code></pre>
             </section>
 
             <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Return records designed for each use case, never entities.</li>
+                        <li>Validate every request body with <code>@Valid</code> and answer errors with <code>ProblemDetail</code>.</li>
+                        <li>Return 201 with a <code>Location</code> header when a POST creates a resource.</li>
+                        <li>Cap the page size, and accept only a known list of fields for <code>sort</code>.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't use PUT for partial updates.</li>
+                        <li>Don't return the rejected value in a validation error.</li>
+                        <li>Don't let a catch-all <code>@ExceptionHandler(Exception.class)</code> turn an <code>AccessDeniedException</code> from <code>@PreAuthorize</code> into a 500; rethrow it.</li>
+                        <li>Don't retry a POST automatically without an idempotency key.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <section class="content-section">
                 <h2>Interview Questions</h2>
 
                 <div class="info-box note">
@@ -727,10 +760,11 @@ spring.mvc.problemdetails.enabled=true</code></pre>
 
                     <details class="qa">
                         <summary>How does Jackson handle unknown fields by default in Boot, and what does that enable for versioning?</summary>
-                        <p>Boot configures Jackson with <code>FAIL_ON_UNKNOWN_PROPERTIES = false</code>
-                    — unknown fields are silently ignored. This makes additive versioning safe:
-                    a v2 API can add new response fields and v1 clients continue working without
-                    change. Removing a field or changing a type still breaks existing clients
+                        <p><code>FAIL_ON_UNKNOWN_PROPERTIES</code> is <code>false</code>: Jackson 3, the default
+                    since Boot 4, sets it that way itself, and earlier Boot versions did
+                    it for Jackson 2. Unknown fields are silently ignored. This makes additive versioning safe:
+                    the API can add response fields and existing clients that ignore unknown ones continue
+                    working without change. Removing a field or changing a type still breaks existing clients
                     — those require a new API version.</p>
                     </details>
                 </div>

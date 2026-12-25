@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spring Boot Profiles &amp; Environments - JavaDev Bible</title>
-    <meta name="description" content="Environment-specific configuration, profile-conditional beans, and the right way to activate profiles in dev, CI, and production">
+    <meta name="description" content="Profile-specific files, @Profile beans and YAML documents in Spring Boot, and the right way to activate a profile in development, tests, CI and production.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/profiles.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/profiles.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/profiles.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/profiles.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring Boot Profiles &amp; Environments">
-    <meta property="og:description" content="Environment-specific configuration, profile-conditional beans, and the right way to activate profiles in dev, CI, and production">
+    <meta property="og:description" content="Profile-specific files, @Profile beans and YAML documents in Spring Boot, and the right way to activate a profile in development, tests, CI and production.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/spring/profiles.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Profiles & Environments",
               "name": "Spring Boot Profiles & Environments",
-              "description": "Environment-specific configuration, profile-conditional beans, and the right way to activate profiles in dev, CI, and production",
+              "description": "Profile-specific files, @Profile beans and YAML documents in Spring Boot, and the right way to activate a profile in development, tests, CI and production.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/spring/profiles.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Profiles &amp; Environments</h1>
             <p class="topic-subtitle">Environment-specific configuration, profile-conditional beans, and the right way to activate profiles in dev, CI, and production</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -142,13 +146,16 @@ app.name=My Application
 spring.jpa.open-in-view=false
 
 <span class="comment"># application-dev.properties — dev overrides only</span>
+<span class="comment"># create-drop destroys the schema on shutdown: fine for dev, never for prod.</span>
+<span class="comment"># Comments need their own line: after a value, # becomes part of the value.</span>
 spring.datasource.url=jdbc:h2:mem:devdb
-spring.jpa.hibernate.ddl-auto=create-drop  <span class="comment"># destroys schema on shutdown — fine for dev, never for prod</span>
+spring.jpa.hibernate.ddl-auto=create-drop
 spring.jpa.show-sql=true
 logging.level.com.javadevbible.shop=DEBUG
 
 <span class="comment"># application-prod.properties — prod overrides only</span>
-spring.datasource.url=${DB_URL}            <span class="comment"># resolved from env var — never hardcoded here</span>
+<span class="comment"># DB_URL comes from an environment variable, never hardcoded here</span>
+spring.datasource.url=${DB_URL}
 spring.jpa.hibernate.ddl-auto=validate
 logging.level.root=WARN</code></pre>
 
@@ -239,7 +246,7 @@ java -jar app.jar --spring.profiles.active=prod,metrics,featureX</code></pre>
         <span class="comment">// spring.datasource.url/username/password are resolved from env vars in prod</span>
     }
 
-    <span class="comment">// Seed data loader — only outside prod, AND only when the "seed" feature profile is active</span>
+    <span class="comment">// Seed data loader — registered when "dev" OR "test" is active</span>
     <span class="annotation">@Bean</span>
     <span class="annotation">@Profile</span>({<span class="string">"dev"</span>, <span class="string">"test"</span>})
     <span class="keyword">public</span> <span class="class-name">DataInitializer</span> <span class="function">dataInitializer</span>() {
@@ -248,7 +255,7 @@ java -jar app.jar --spring.profiles.active=prod,metrics,featureX</code></pre>
 }</code></pre>
 
                 <div class="info-box tip">
-                    <div class="info-box-title">@Profile accepts SpEL-style expressions for complex conditions</div>
+                    <div class="info-box-title">@Profile accepts expressions for complex conditions</div>
                     <p><code>@Profile("!prod")</code> means "active if prod is NOT active."
                         <code>@Profile({"dev", "test"})</code> means "active if dev OR test is
                         active." For AND logic — "active only if BOTH staging AND metrics are
@@ -300,16 +307,15 @@ java -jar app.jar --spring.profiles.active=prod,metrics,featureX</code></pre>
     <span class="keyword">root</span>: WARN</code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">The most common YAML multi-document bug: duplicate top-level keys in the same document</div>
+                    <div class="info-box-title">The most common YAML multi-document mistake: duplicate top-level keys in the same document</div>
                     <p>YAML does not allow two keys with the same name at the same level in the
                         same document. Writing <code>spring:</code> twice in one
                         <code>---</code>-separated block — once for
                         <code>spring.config.activate</code> and once for
-                        <code>spring.datasource</code> — means the second <code>spring:</code>
-                        block silently overwrites the first. Everything under
-                        <code>spring.config.activate</code> disappears, the profile activation
-                        condition is lost, and the document loads for every profile. The fix,
-                        as shown above, is a single <code>spring:</code> key per document,
+                        <code>spring.datasource</code> — stops the application at startup with a <code>DuplicateKeyException</code>: Spring
+                    Boot configures its YAML parser to reject duplicates. Other tools
+                    that read the same file may keep only the last block instead,
+                    without any error. The fix, as shown above, is a single <code>spring:</code> key per document,
                         with all spring-namespaced config nested beneath it.</p>
                 </div>
             </section>
@@ -337,18 +343,43 @@ java -jar app.jar --spring.profiles.active=prod,metrics,featureX</code></pre>
                 <pre><code><span class="comment"># application-test.properties — test-specific overrides</span>
 spring.datasource.url=jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1
 spring.jpa.hibernate.ddl-auto=create-drop
-logging.level.root=WARN  <span class="comment"># suppress noise during test runs</span></code></pre>
+<span class="comment"># suppress noise during test runs</span>
+logging.level.root=WARN</code></pre>
 
                 <div class="info-box tip">
                     <div class="info-box-title">@DataJpaTest already replaces the DataSource — application-test.properties may be redundant</div>
                     <p><code>@DataJpaTest</code> auto-configures an in-memory H2 database by
                         default, replacing whatever <code>spring.datasource.*</code> is
                         configured. An explicit <code>application-test.properties</code> with
-                        H2 settings is harmless but redundant for repository slice tests. It
-                        becomes genuinely necessary when using
-                        <code>@AutoConfigureTestDatabase(replace = Replace.NONE)</code> with
-                        Testcontainers against a real database — see
+                        H2 settings is harmless but redundant for repository slice tests. A Testcontainers database declared with <code>@ServiceConnection</code> is not replaced
+                    (the default is <code>Replace.NON_TEST</code>), so it needs no
+                    properties file either — see
                         <a href="data-jpa.html">Spring Data JPA — Testing</a>.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Activate production profiles from the environment, with <code>SPRING_PROFILES_ACTIVE</code>.</li>
+                        <li>Keep shared settings in <code>application.properties</code> and only the differences in each profile file.</li>
+                        <li>Name profiles after capabilities (<code>local</code>, <code>metrics</code>) and combine them with <code>spring.profiles.group.*</code>.</li>
+                        <li>Make sure every interface with <code>@Profile</code> implementations has one for each way you run the application.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't commit <code>spring.profiles.active=prod</code>.</li>
+                        <li>Don't put secrets in <code>application-prod.properties</code>; it ships inside the JAR.</li>
+                        <li>Don't set <code>spring.profiles.active</code> in a profile-specific file; Boot rejects it at startup.</li>
+                        <li>Don't write a comment after a value in a <code>.properties</code> file; it becomes part of the value.</li>
+                    </ul>
                 </div>
             </section>
 
@@ -397,14 +428,15 @@ logging.level.root=WARN  <span class="comment"># suppress noise during test runs
                     </details>
 
                     <details class="qa">
-                        <summary>What's the YAML multi-document bug with duplicate top-level keys, and why is it silent?</summary>
-                        <p>YAML's spec disallows duplicate keys at the same level in the same
-                    mapping — but many parsers (including SnakeYAML, which Spring uses) treat
-                    this as a "last key wins" situation rather than an error. Writing
-                    <code>spring:</code> twice in one document means the first block is
-                    silently discarded — the profile activation condition in
-                    <code>spring.config.activate.on-profile</code> disappears, and the
-                    document is loaded unconditionally for all profiles. The fix is a single
+                        <summary>What happens if one YAML document contains the <code>spring:</code> key twice?</summary>
+                        <p>The application does not start. YAML's spec disallows duplicate keys in the same
+                    mapping, and although SnakeYAML accepts them by default (the last
+                    one wins), Spring Boot turns that off and gets a
+                    <code>DuplicateKeyException</code>. It matters because the usual
+                    case is <code>spring.config.activate.on-profile</code> in one block
+                    and the datasource in another: with "last key wins", the activation
+                    condition would vanish and the document would load for every
+                    profile. The fix is a single
                     <code>spring:</code> root key per document, with all spring-namespaced
                     properties nested under it.</p>
                     </details>

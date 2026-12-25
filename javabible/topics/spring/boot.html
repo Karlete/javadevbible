@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spring Boot Basics: Auto-Configuration Explained - JavaDev Bible</title>
-    <meta name="description" content="How auto-configuration actually works under the hood, not just &quot;it's magic&quot;">
+    <meta name="description" content="What Spring Boot adds to Spring: how auto-configuration decides which beans to create, how to debug it, plus DevTools, Actuator and the usual pitfalls.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/boot.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/boot.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/boot.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/boot.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring Boot Basics: Auto-Configuration Explained">
-    <meta property="og:description" content="How auto-configuration actually works under the hood, not just &quot;it's magic&quot;">
+    <meta property="og:description" content="What Spring Boot adds to Spring: how auto-configuration decides which beans to create, how to debug it, plus DevTools, Actuator and the usual pitfalls.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/spring/boot.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Spring Boot Basics",
               "name": "Spring Boot Basics: Auto-Configuration Explained",
-              "description": "How auto-configuration actually works under the hood, not just \"it's magic\"",
+              "description": "What Spring Boot adds to Spring: how auto-configuration decides which beans to create, how to debug it, plus DevTools, Actuator and the usual pitfalls.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/spring/boot.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Spring Boot Basics</h1>
             <p class="topic-subtitle">How auto-configuration actually works under the hood, not just "it's magic"</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -167,7 +171,7 @@
 }
 
 <span class="comment">// @SpringBootApplication is a meta-annotation — shorthand for three separate ones:</span>
-<span class="annotation">@Configuration</span>            <span class="comment">// this class itself can declare @Bean methods</span>
+<span class="annotation">@SpringBootConfiguration</span>      <span class="comment">// a @Configuration: this class itself can declare @Bean methods</span>
 <span class="annotation">@EnableAutoConfiguration</span>  <span class="comment">// triggers the auto-configuration mechanism (see below)</span>
 <span class="annotation">@ComponentScan</span>            <span class="comment">// scans this package and sub-packages for @Component/@Service/etc.</span></code></pre>
                 </figure>
@@ -195,13 +199,14 @@ java -Dserver.port=9090 -jar my-app.jar                 <span class="comment"># 
                 <pre><code><span class="comment">/*
  *  At startup, @EnableAutoConfiguration triggers this sequence:
  *
- *  1. Spring Boot reads a file bundled inside every starter JAR:
+ *  1. Spring Boot reads this file from every JAR on the classpath that has one:
  *     META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
  *     (added in Boot 2.7; since 3.0 the ONLY way — spring.factories is ignored)
  *
- *  2. This file lists candidate @Configuration classes — e.g. spring-boot-
- *     autoconfigure.jar lists DataSourceAutoConfiguration, WebMvcAutoConfiguration,
- *     JacksonAutoConfiguration, and ~200 others.
+ *  2. The file lists candidate @AutoConfiguration classes. Since Boot 4 each
+ *     technology has its own module: spring-boot-jdbc lists DataSourceAutoConfiguration,
+ *     spring-boot-webmvc lists WebMvcAutoConfiguration, and so on. Before Boot 4 they
+ *     were all in one spring-boot-autoconfigure JAR.
  *
  *  3. EACH candidate class is conditionally evaluated using @ConditionalOnClass,
  *     @ConditionalOnMissingBean, @ConditionalOnProperty, etc.
@@ -211,8 +216,8 @@ java -Dserver.port=9090 -jar my-app.jar                 <span class="comment"># 
  */</span></code></pre>
 
                 <h3>A real auto-configuration class, simplified</h3>
-                <pre><code><span class="comment">// This is genuinely close to what DataSourceAutoConfiguration looks like internally</span>
-<span class="annotation">@Configuration</span>
+                <pre><code><span class="comment">// Simplified: the real class splits this into nested configurations, one per connection pool</span>
+<span class="annotation">@AutoConfiguration</span>
 <span class="annotation">@ConditionalOnClass</span>(<span class="class-name">DataSource</span>.<span class="keyword">class</span>)              <span class="comment">// only activates if a JDBC DataSource class exists on the classpath</span>
 <span class="annotation">@ConditionalOnMissingBean</span>(<span class="class-name">DataSource</span>.<span class="keyword">class</span>)        <span class="comment">// only if YOU haven't already defined your own DataSource bean</span>
 <span class="keyword">public class</span> <span class="class-name">DataSourceAutoConfiguration</span> {
@@ -361,15 +366,16 @@ java -jar my-app.jar --debug
     &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-actuator&lt;/<span class="keyword">artifactId</span>&gt;
 &lt;/<span class="keyword">dependency</span>&gt;</code></pre>
 
-                <pre><code><span class="comment"># application.properties — endpoints are NOT exposed by default except /health</span>
+                <pre><code><span class="comment"># application.properties — over HTTP, only /health is exposed by default</span>
 management.endpoints.web.exposure.include=health,info,metrics,env
 management.endpoint.health.show-details=when-authorized</code></pre>
 
                 <table>
                     <tr><th>Endpoint</th><th>Purpose</th></tr>
-                    <tr><td><code>/actuator/health</code></td><td>Liveness/readiness — what Kubernetes probes hit</td></tr>
+                    <tr><td><code>/actuator/health</code></td><td>Application health; Kubernetes probes use its <code>/liveness</code> and
+                    <code>/readiness</code> groups</td></tr>
                     <tr><td><code>/actuator/metrics</code></td><td>Micrometer metrics — JVM, HTTP, custom</td></tr>
-                    <tr><td><code>/actuator/env</code></td><td>Resolved environment properties — <strong>sensitive, secure it</strong></td></tr>
+                    <tr><td><code>/actuator/env</code></td><td>Every property source and key, with values masked by default — <strong>sensitive, secure it</strong></td></tr>
                     <tr><td><code>/actuator/beans</code></td><td>Full bean graph — invaluable for debugging DI issues</td></tr>
                     <tr><td><code>/actuator/mappings</code></td><td>Every registered <code>@RequestMapping</code> path</td></tr>
                 </table>
@@ -377,8 +383,12 @@ management.endpoint.health.show-details=when-authorized</code></pre>
                 <div class="info-box warning">
                     <div class="info-box-title">Never expose all Actuator endpoints publicly</div>
                     <p><code>/actuator/env</code>, <code>/actuator/heapdump</code>, and
-                        <code>/actuator/beans</code> can leak secrets, memory contents, or
-                        internal architecture to anyone who can reach them. In production, expose
+                        <code>/actuator/beans</code> can leak secrets, memory contents, or internal architecture to anyone who can reach
+                    them. Recent versions add safeguards: <code>env</code> masks every
+                    value unless <code>management.endpoint.env.show-values</code> says
+                    otherwise (since Boot 3.0), and <code>heapdump</code> also needs
+                    <code>management.endpoint.heapdump.access=unrestricted</code> (since
+                    3.5). In production, expose
                         only what's needed (<code>health</code>, <code>info</code>,
                         <code>metrics</code> for monitoring scrapers), put Actuator behind
                         authentication, and ideally bind it to a separate management port
@@ -419,6 +429,31 @@ management.endpoint.health.show-details=when-authorized</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Keep the main class in the root package, so component scanning covers the whole application.</li>
+                        <li>Run with <code>--debug</code> to see why an auto-configuration did or did not apply.</li>
+                        <li>Define your own bean when a default does not fit; Boot's version backs off.</li>
+                        <li>Expose only the Actuator endpoints you use, on a separate management port.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't set <code>management.endpoints.web.exposure.include=*</code> in production.</li>
+                        <li>Don't declare versions for dependencies that Boot's BOM already manages.</li>
+                        <li>Don't copy a piece of auto-configuration into your code to change one property; set the property.</li>
+                        <li>Don't package a WAR unless you really deploy to an external server.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
                  SECTION 8 — INTERVIEW QUESTIONS
             ════════════════════════════════════════════ -->
             <section class="content-section">
@@ -438,7 +473,8 @@ management.endpoint.health.show-details=when-authorized</code></pre>
 
                     <details class="qa">
                         <summary>What three annotations does @SpringBootApplication combine?</summary>
-                        <p><code>@Configuration</code> (this class can declare beans),
+                        <p><code>@SpringBootConfiguration</code> (a <code>@Configuration</code>: this class can
+                    declare beans),
                     <code>@EnableAutoConfiguration</code> (triggers Boot's classpath-based
                     auto-configuration), and <code>@ComponentScan</code> (scans this package and
                     below for stereotype-annotated classes).</p>
@@ -461,8 +497,8 @@ management.endpoint.health.show-details=when-authorized</code></pre>
                         <p>At startup, <code>@EnableAutoConfiguration</code> reads
                     <code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code>
                     (introduced in Boot 2.7, and the only mechanism since Boot 3.0 removed the <code>spring.factories</code> route)
-                    from every starter on the classpath. This lists candidate
-                    <code>@Configuration</code> classes. Each candidate is evaluated against
+                    from every JAR on the classpath that contains it. This lists candidate
+                    <code>@AutoConfiguration</code> classes. Each candidate is evaluated against
                     conditions — typically <code>@ConditionalOnClass</code> (is the relevant
                     library actually present?) and <code>@ConditionalOnMissingBean</code> (has
                     the developer already defined their own bean of this type?). Only
@@ -475,7 +511,7 @@ management.endpoint.health.show-details=when-authorized</code></pre>
                     <details class="qa">
                         <summary>How would you debug a missing or unexpected bean caused by auto-configuration?</summary>
                         <p>Run with <code>--debug</code> (or <code>debug=true</code> in properties) —
-                    Boot prints a full "Auto-configuration report" listing every candidate
+                    Boot prints a full "CONDITIONS EVALUATION REPORT" listing every candidate
                     configuration as a Positive match (applied) or Negative match (skipped, with
                     the exact failing condition named). This is the fastest way to confirm
                     whether a specific auto-configuration ran and why it didn't, rather than
@@ -485,11 +521,14 @@ management.endpoint.health.show-details=when-authorized</code></pre>
 
                     <details class="qa">
                         <summary>Why is exposing /actuator/env or /actuator/heapdump publicly a real security risk?</summary>
-                        <p><code>/actuator/env</code> returns all resolved property sources, often
-                    including database credentials, API keys, and secrets pulled from environment
-                    variables or config servers — verbatim. <code>/actuator/heapdump</code>
-                    returns a full JVM heap dump, which can contain in-memory secrets, session
-                    tokens, or PII from any object currently alive. The default
+                        <p><code>/actuator/env</code> lists every property source and key. Since Boot 3.0 the
+                    values are masked, but setting <code>show-values=always</code>
+                    returns database credentials and API keys verbatim, as Boot 2 did
+                    for any key it did not recognise as secret.
+                    <code>/actuator/heapdump</code> returns a full JVM heap dump, which
+                    can contain in-memory secrets, session tokens, or PII from any
+                    object currently alive; since Boot 3.5 its access is
+                    <code>none</code> until you change it. The default
                     <code>management.endpoints.web.exposure.include</code> in modern Boot
                     versions is intentionally minimal (just <code>health</code>) precisely
                     because of these risks — widening it to <code>*</code> in production is a

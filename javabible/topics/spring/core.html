@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spring Core: IoC Container &amp; Dependency Injection - JavaDev Bible</title>
-    <meta name="description" content="The container that builds your object graph — bean lifecycle, scopes, and the problems they create">
+    <meta name="description" content="How the Spring container builds your object graph: dependency injection, bean lifecycle, scopes, events and circular dependencies, with the traps of each.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/core.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/core.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/core.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/core.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring Core: IoC Container &amp; Dependency Injection">
-    <meta property="og:description" content="The container that builds your object graph — bean lifecycle, scopes, and the problems they create">
+    <meta property="og:description" content="How the Spring container builds your object graph: dependency injection, bean lifecycle, scopes, events and circular dependencies, with the traps of each.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/spring/core.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Spring Core: IoC & DI",
               "name": "Spring Core: IoC Container & Dependency Injection",
-              "description": "The container that builds your object graph — bean lifecycle, scopes, and the problems they create",
+              "description": "How the Spring container builds your object graph: dependency injection, bean lifecycle, scopes, events and circular dependencies, with the traps of each.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/spring/core.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Spring Core: IoC &amp; DI</h1>
             <p class="topic-subtitle">The container that builds your object graph — bean lifecycle, scopes, and the problems they create</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -231,8 +235,10 @@
                     <div class="info-box-title">Why constructor injection is the only correct default</div>
                     <ul>
                         <li><strong>Immutability</strong> — fields can be <code>final</code>, the object can never be in a half-constructed state</li>
-                        <li><strong>Fail-fast</strong> — missing dependencies are a compile error, not a runtime NPE discovered in production</li>
-                        <li><strong>True unit testing</strong> — <code>new OrderService(mockRepo, mockPayment)</code> works with zero Spring context, zero reflection, zero <code>@MockBean</code></li>
+                        <li><strong>Fail-fast</strong> — a missing bean stops the application at startup, and code that calls <code>new</code>
+                    without a dependency does not compile; neither waits to become an
+                    NPE in production</li>
+                        <li><strong>True unit testing</strong> — <code>new OrderService(mockRepo, mockPayment)</code> works with zero Spring context, zero reflection, zero <code>@MockitoBean</code></li>
                         <li><strong>Surfaces design smells</strong> — a constructor with 8 parameters is an honest, visible signal the class is doing too much. Field injection hides that signal indefinitely.</li>
                     </ul>
                 </div>
@@ -248,7 +254,7 @@
                 <pre><code><span class="annotation">@Component</span>   <span class="comment">// generic — anything not fitting a more specific stereotype</span>
 <span class="annotation">@Service</span>     <span class="comment">// business logic layer — semantically the same as @Component, signals intent</span>
 <span class="annotation">@Repository</span>  <span class="comment">// data access layer — ALSO enables automatic exception translation
-             // (JDBC/JPA exceptions become Spring's DataAccessException hierarchy)</span>
+             // (JPA/Hibernate exceptions become Spring's DataAccessException hierarchy)</span>
 <span class="annotation">@Controller</span>  <span class="comment">// MVC presentation layer, returns view names</span>
 <span class="annotation">@RestController</span>  <span class="comment">// = @Controller + @ResponseBody — returns response bodies directly (REST APIs)</span></code></pre>
 
@@ -258,7 +264,7 @@
 
     <span class="annotation">@Bean</span>
     <span class="class-name">RestClient</span> <span class="function">parcelExpressClient</span>(<span class="class-name">RestClient</span>.<span class="class-name">Builder</span> builder) {
-        <span class="comment">// Boot provides the pre-configured Builder (message converters, observability);
+        <span class="comment">// Boot provides the pre-configured Builder (needs spring-boot-starter-restclient);
         // this bean only adds what is specific to the carrier's API</span>
         <span class="keyword">return</span> builder.baseUrl(<span class="string">"https://api.parcelexpress.example"</span>).build();
     }
@@ -311,7 +317,7 @@
 
     <span class="annotation">@PostConstruct</span>
     <span class="keyword">void</span> <span class="function">warmUp</span>() {
-        cache = repo.findAll().stream().collect(<span class="class-name">Collectors</span>.toMap(<span class="class-name">Product</span>::id, p -&gt; p));
+        cache = repo.findAll().stream().collect(<span class="class-name">Collectors</span>.toMap(<span class="class-name">Product</span>::getId, p -&gt; p));
         <span class="comment">// runs once, after construction AND dependency injection — repo is guaranteed non-null here</span>
     }
 
@@ -361,10 +367,12 @@
                 </table>
 
                 <h3>The scoped bean injection problem — and how to actually fix it</h3>
-                <p>A singleton is created once. If you inject a <code>prototype</code> or
-                    <code>request</code>-scoped bean directly into a singleton's constructor, you
-                    get exactly <strong>one</strong> instance of it, frozen forever — defeating
-                    the entire purpose of the narrower scope.</p>
+                <p>A singleton is created once. If you inject a <code>prototype</code> bean directly into its constructor, you get
+                    exactly <strong>one</strong> instance of it for the singleton's
+                    whole life — defeating the entire purpose of the narrower scope. A
+                    <code>request</code> or <code>session</code> bean injected the same
+                    way fails at startup, because no request is active while singletons
+                    are being created.</p>
 
                 <pre><code><span class="comment">// ❌ BROKEN: TaskProcessor is prototype, but injected once into a singleton
 // — every call gets the SAME instance, not a fresh one</span>
@@ -387,12 +395,14 @@
     }
 }
 
-<span class="comment">// ✅ FIX 2: scoped proxy — Spring injects a proxy that resolves the real
-// instance from the current scope on every method call, transparently</span>
-<span class="annotation">@Component</span> <span class="annotation">@Scope</span>(value = <span class="string">"prototype"</span>, proxyMode = <span class="class-name">ScopedProxyMode</span>.TARGET_CLASS)
-<span class="keyword">public class</span> <span class="class-name">TaskProcessor</span> { ... }
-<span class="comment">// Now direct constructor injection of TaskProcessor works correctly — the
-// injected reference is a proxy, not the real bean, and delegates per-call.</span></code></pre>
+<span class="comment">// ✅ FIX 2: scoped proxy — the right choice for request and session beans.</span>
+<span class="comment">// @RequestScope and @SessionScope already set proxyMode = TARGET_CLASS</span>
+<span class="annotation">@Component</span> <span class="annotation">@RequestScope</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CurrentCart</span> { ... }
+<span class="comment">// A singleton can take CurrentCart in its constructor: the injected reference is a</span>
+<span class="comment">// proxy that finds the current request's instance on every method call.</span>
+<span class="comment">// On a prototype bean the same proxy creates a NEW instance per method call, so</span>
+<span class="comment">// state set by one call is gone in the next — use ObjectProvider there.</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -432,7 +442,7 @@
 
     <span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">Order</span> order) {
         <span class="comment">// ... save order ...</span>
-        publisher.publishEvent(<span class="keyword">new</span> <span class="class-name">OrderPlacedEvent</span>(order.id(), order.total()));
+        publisher.publishEvent(<span class="keyword">new</span> <span class="class-name">OrderPlacedEvent</span>(order.getId(), order.getTotal()));
     }
 }
 
@@ -457,15 +467,17 @@
 <span class="keyword">public class</span> <span class="class-name">B</span> { <span class="keyword">public</span> <span class="function">B</span>(<span class="class-name">A</span> a) { } }  <span class="comment">// A needs B, B needs A — circular</span></code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">Spring Boot 2.6+ rejects this by default — a real migration trap</div>
-                    <p>Before Spring Boot 2.6, circular references between singletons were
-                        resolved silently using early-reference proxies. <strong>Since 2.6, this
-                        is disabled by default</strong> — a circular dependency now throws
-                        <code>BeanCurrentlyInCreationException</code> at startup instead of
-                        being silently patched over. This breaks plenty of older codebases on
-                        upgrade, and the fix is almost never to re-enable the old behaviour
-                        (<code>spring.main.allow-circular-references=true</code> as a stopgap) —
-                        it's to actually <strong>redesign the dependency</strong>: extract the
+                    <div class="info-box-title">Constructor cycles never worked; since Spring Boot 2.6 the others fail too</div>
+                    <p>The cycle above fails in every version of Spring with
+                    <code>BeanCurrentlyInCreationException</code>: neither constructor
+                    can run before the other. Cycles through setters or fields used to
+                    be resolved silently, by handing out a reference to a bean that was
+                    not finished yet. <strong>Since Spring Boot 2.6 that is disabled by
+                    default</strong>, and those cycles stop the application at startup
+                    too. <code>spring.main.allow-circular-references=true</code> brings
+                    the old behaviour back for setters and fields, never for
+                    constructors, and is only a stopgap. The fix is to <strong>redesign
+                    the dependency</strong>: extract the
                         shared logic into a third class both depend on, or use
                         <code>@Lazy</code> on one side to defer resolution. A circular dependency
                         is a design smell the framework is now correctly forcing you to confront
@@ -485,7 +497,8 @@
 <span class="annotation">@Service</span> <span class="annotation">@Profile</span>(<span class="string">"!prod"</span>)  <span class="comment">// anything except prod — dev, test, local</span>
 <span class="keyword">class</span> <span class="class-name">ConsoleEmailService</span> <span class="keyword">implements</span> <span class="class-name">EmailService</span> { ... }
 
-<span class="comment">// Register a bean only if a property has a specific value (or is absent + default given)</span>
+<span class="comment">// Register a bean only if a property has a specific value (matchIfMissing = true also
+                    accepts an absent one)</span>
 <span class="annotation">@Service</span>
 <span class="annotation">@ConditionalOnProperty</span>(name = <span class="string">"feature.new-checkout"</span>, havingValue = <span class="string">"true"</span>)
 <span class="keyword">class</span> <span class="class-name">NewCheckoutFlow</span> { ... }</code></pre>
@@ -531,6 +544,31 @@
             </section>
 
             <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Inject required dependencies through a single constructor and make the fields <code>final</code>.</li>
+                        <li>Use stereotype annotations for your own classes and <code>@Bean</code> methods for classes you don't own.</li>
+                        <li>Keep singleton beans stateless; they are shared by every thread.</li>
+                        <li>Test business logic with plain <code>new</code> and mocks, and keep <code>@SpringBootTest</code> for the wiring itself.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't use field injection in application code.</li>
+                        <li>Don't inject a <code>prototype</code> bean straight into a singleton; use <code>ObjectProvider</code>.</li>
+                        <li>Don't set <code>spring.main.allow-circular-references=true</code> as a permanent fix.</li>
+                        <li>Don't call <code>ApplicationContext.getBean()</code> from business code; declare the dependency.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
                  SECTION 9 — INTERVIEW QUESTIONS
             ════════════════════════════════════════════ -->
             <section class="content-section">
@@ -557,8 +595,8 @@
                     <details class="qa">
                         <summary>Why is constructor injection preferred over field injection?</summary>
                         <p>Constructor injection allows <code>final</code> fields (true immutability),
-                    makes missing dependencies a compile-time error instead of a runtime NPE,
-                    and allows the class to be instantiated and unit-tested with plain
+                    makes a missing dependency fail at startup (or at compile time, when you call
+                    <code>new</code> yourself) instead of as a later NPE, and allows the class to be instantiated and unit-tested with plain
                     <code>new</code>, with no Spring container required at all.</p>
                     </details>
                 </div>
@@ -568,24 +606,25 @@
 
                     <details class="qa">
                         <summary>What is the scoped bean injection problem, and how do you fix it correctly?</summary>
-                        <p>Injecting a narrower-scoped bean (<code>prototype</code>, <code>request</code>)
-                    directly into a singleton resolves it exactly once, at the singleton's own
-                    construction — every subsequent use sees the same frozen instance,
-                    defeating the scope entirely. Fix with <code>ObjectProvider&lt;T&gt;</code>
-                    (explicitly request a fresh instance per call) or a scoped proxy
-                    (<code>proxyMode = ScopedProxyMode.TARGET_CLASS</code>, which makes the
-                    injected reference a proxy that re-resolves the real bean from the active
-                    scope on every method invocation, transparently).</p>
+                        <p>A singleton's dependencies are resolved once, when it is built. A <code>prototype</code>
+                    bean injected directly therefore stays the same instance forever,
+                    and a <code>request</code> bean cannot be injected at all, because
+                    no request is active at startup. For prototypes, inject
+                    <code>ObjectProvider&lt;T&gt;</code> and call
+                    <code>getObject()</code> each time you need a fresh instance. For
+                    <code>request</code> and <code>session</code> beans, use a scoped
+                    proxy (<code>@RequestScope</code> and <code>@SessionScope</code>
+                    create one by default), which finds the real bean of the active
+                    scope on every method call.</p>
                     </details>
 
                     <details class="qa">
                         <summary>Why did Spring Boot 2.6 change how it handles circular dependencies, and what's the right fix?</summary>
-                        <p>Before 2.6, circular references between singletons were silently resolved
-                    using early-reference proxies during bean creation. Since 2.6, this is
-                    disabled by default — Spring now throws
-                    <code>BeanCurrentlyInCreationException</code> at startup, treating a
-                    circular dependency as the design problem it actually is rather than quietly
-                    working around it. The correct fix is virtually never re-enabling the legacy
+                        <p>Before 2.6, cycles through setters or fields were silently resolved by injecting an
+                    early reference to an unfinished bean; cycles between constructors
+                    have always failed. Since 2.6, early references are disabled by
+                    default and every cycle stops the application at startup, which
+                    treats it as the design problem it actually is. The correct fix is virtually never re-enabling the legacy
                     flag — it's extracting the shared responsibility into a third class both
                     sides depend on, breaking the cycle structurally.</p>
                     </details>
@@ -594,12 +633,12 @@
                         <summary>Why does @Repository do more than just mark a bean for component scanning?</summary>
                         <p><code>@Repository</code> additionally enables Spring's
                     <code>PersistenceExceptionTranslationPostProcessor</code>, which wraps the
-                    bean's methods to translate platform-specific exceptions (JDBC
-                    <code>SQLException</code>, JPA's <code>PersistenceException</code>) into
+                    bean's methods to translate persistence exceptions (JPA's <code>PersistenceException</code>, Hibernate's own) into
                     Spring's unified, unchecked <code>DataAccessException</code> hierarchy. This
                     means calling code can catch a single consistent exception type regardless of
-                    which persistence technology sits underneath — a detail
-                    <code>@Component</code> alone would not provide.</p>
+                    which persistence technology sits underneath — a detail <code>@Component</code> alone would not provide. JDBC's
+                    <code>SQLException</code> is translated elsewhere, by
+                    <code>JdbcTemplate</code> and <code>JdbcClient</code>.</p>
                     </details>
 
                     <details class="qa">

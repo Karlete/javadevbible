@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spring Data JPA: Repositories, Queries &amp; N+1 - JavaDev Bible</title>
-    <meta name="description" content="Repository abstraction over JPA — and the N+1 queries, lazy loading traps, and transaction boundaries it doesn't save you from">
+    <meta name="description" content="Repositories, derived queries, projections and transactions in Spring Data JPA, and the N+1 queries and lazy loading traps it does not save you from.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/spring/data-jpa.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/spring/data-jpa.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/spring/data-jpa.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/spring/data-jpa.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Spring Data JPA: Repositories, Queries &amp; N+1">
-    <meta property="og:description" content="Repository abstraction over JPA — and the N+1 queries, lazy loading traps, and transaction boundaries it doesn't save you from">
+    <meta property="og:description" content="Repositories, derived queries, projections and transactions in Spring Data JPA, and the N+1 queries and lazy loading traps it does not save you from.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/spring/data-jpa.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Spring Data JPA",
               "name": "Spring Data JPA: Repositories, Queries & N+1",
-              "description": "Repository abstraction over JPA — and the N+1 queries, lazy loading traps, and transaction boundaries it doesn't save you from",
+              "description": "Repositories, derived queries, projections and transactions in Spring Data JPA, and the N+1 queries and lazy loading traps it does not save you from.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/spring/data-jpa.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -76,6 +79,7 @@
             </nav>
             <h1>Spring Data JPA</h1>
             <p class="topic-subtitle">Repository abstraction over JPA — and the N+1 queries, lazy loading traps, and transaction boundaries it doesn't save you from</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#spring" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -110,7 +114,7 @@
                         <th>What it actually is</th>
                     </tr>
                     <tr>
-                        <td><strong>JPA</strong> (Java Persistence API)</td>
+                        <td><strong>JPA</strong> (Jakarta Persistence, formerly Java Persistence API)</td>
                         <td>A <em>specification</em> — interfaces and annotations
                             (<code>@Entity</code>, <code>@Id</code>, <code>EntityManager</code>).
                             Defines no behaviour by itself.</td>
@@ -170,8 +174,9 @@
 
                 <pre><code><span class="comment"># application.properties</span>
 spring.datasource.url=jdbc:postgresql://localhost:5432/mydb
-spring.jpa.hibernate.ddl-auto=validate   <span class="comment"># never create/update in production — see note below</span>
-spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
+<span class="comment"># never create/update in production — see note below</span>
+spring.jpa.hibernate.ddl-auto=validate
+spring.jpa.show-sql=true</code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">ddl-auto=create / update in production is a real incident, not a style choice</div>
@@ -215,9 +220,9 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
     <span class="annotation">@OneToMany</span>(mappedBy = <span class="string">"customer"</span>, cascade = {<span class="class-name">CascadeType</span>.PERSIST, <span class="class-name">CascadeType</span>.MERGE})
     <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; orders = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();  <span class="comment">// LAZY by default</span>
 
-    <span class="annotation">@ManyToOne</span>
+    <span class="annotation">@ManyToOne</span>(fetch = <span class="class-name">FetchType</span>.LAZY)   <span class="comment">// the default is EAGER — see note below</span>
     <span class="annotation">@JoinColumn</span>(name = <span class="string">"loyalty_tier_id"</span>)
-    <span class="keyword">private</span> <span class="class-name">LoyaltyTier</span> loyaltyTier;  <span class="comment">// EAGER by default — see note below</span>
+    <span class="keyword">private</span> <span class="class-name">LoyaltyTier</span> loyaltyTier;
 
     <span class="keyword">private</span> <span class="class-name">Instant</span> createdAt;
 
@@ -255,13 +260,12 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
                 <h2>Repository Interfaces — Who Actually Implements Them?</h2>
 
                 <pre><code><span class="comment">/*
- * Repository&lt;T, ID&gt;                    ← marker interface, no methods
+ * Repository&lt;T, ID&gt;                      ← marker interface, no methods
  *        ↑
- * CrudRepository&lt;T, ID&gt;                ← save, findById, findAll, deleteById...
- *        ↑
- * PagingAndSortingRepository&lt;T, ID&gt;    ← findAll(Pageable), findAll(Sort)
- *        ↑
- * JpaRepository&lt;T, ID&gt;                 ← flush(), saveAndFlush(), batch deletes
+ * ListCrudRepository&lt;T, ID&gt;              ← save, findById, findAll, deleteById...
+ * ListPagingAndSortingRepository&lt;T, ID&gt;  ← findAll(Pageable), findAll(Sort)
+ *        ↑                                 (two separate branches since Spring Data 3)
+ * JpaRepository&lt;T, ID&gt;                   ← extends both: flush(), saveAndFlush(), deleteAllInBatch()
  */</span>
 
 <span class="keyword">public interface</span> <span class="class-name">CustomerRepository</span> <span class="keyword">extends</span> <span class="class-name">JpaRepository</span>&lt;<span class="class-name">Customer</span>, <span class="class-name">Long</span>&gt; {
@@ -301,8 +305,8 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
                     <tr><td><code>OrderBy...Asc/Desc</code></td><td><code>findByStatusOrderByFullNameAsc</code></td><td><code>WHERE status = ? ORDER BY full_name</code></td></tr>
                     <tr><td><code>First</code> / <code>Top&lt;N&gt;</code></td><td><code>findFirstByStatus</code></td><td><code>LIMIT 1</code></td></tr>
                     <tr><td><code>countBy</code></td><td><code>countByStatus(Status)</code></td><td><code>SELECT COUNT(*) ...</code></td></tr>
-                    <tr><td><code>existsBy</code></td><td><code>existsByEmail(String)</code></td><td><code>SELECT EXISTS(...)</code></td></tr>
-                    <tr><td><code>deleteBy</code></td><td><code>deleteByStatus(Status)</code></td><td><code>DELETE ...</code></td></tr>
+                    <tr><td><code>existsBy</code></td><td><code>existsByEmail(String)</code></td><td><code>SELECT id ... LIMIT 1</code></td></tr>
+                    <tr><td><code>deleteBy</code></td><td><code>deleteByStatus(Status)</code></td><td>A <code>SELECT</code>, then one <code>DELETE</code> per row</td></tr>
                 </table>
 
                 <div class="info-box tip">
@@ -325,7 +329,7 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
                 <pre><code><span class="keyword">public interface</span> <span class="class-name">CustomerRepository</span> <span class="keyword">extends</span> <span class="class-name">JpaRepository</span>&lt;<span class="class-name">Customer</span>, <span class="class-name">Long</span>&gt; {
 
     <span class="comment">// JPQL — portable across databases, always prefer this over native SQL</span>
-    <span class="annotation">@Query</span>(<span class="string">"SELECT u FROM Customer u WHERE u.email = :email"</span>)
+    <span class="annotation">@Query</span>(<span class="string">"SELECT c FROM Customer c WHERE c.email = :email"</span>)
     <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByEmailAddress</span>(<span class="annotation">@Param</span>(<span class="string">"email"</span>) <span class="class-name">String</span> email);
 
     <span class="comment">// Native SQL — only when JPQL genuinely can't express it (DB-specific functions, hints)</span>
@@ -333,7 +337,7 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
     <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; <span class="function">findByEmailNative</span>(<span class="annotation">@Param</span>(<span class="string">"email"</span>) <span class="class-name">String</span> email);
 
     <span class="comment">// Bulk update/delete — @Modifying is mandatory, or Spring throws at runtime</span>
-    <span class="annotation">@Modifying</span>(clearAutomatically = <span class="keyword">true</span>)  <span class="comment">// clears the persistence context — see note below</span>
+    <span class="annotation">@Modifying</span>(flushAutomatically = <span class="keyword">true</span>, clearAutomatically = <span class="keyword">true</span>)  <span class="comment">// see note below</span>
     <span class="annotation">@Query</span>(<span class="string">"UPDATE Customer c SET c.status = :status WHERE c.id = :id"</span>)
     <span class="keyword">int</span> <span class="function">updateStatus</span>(<span class="annotation">@Param</span>(<span class="string">"id"</span>) <span class="class-name">Long</span> id, <span class="annotation">@Param</span>(<span class="string">"status"</span>) <span class="class-name">Status</span> status);
 }</code></pre>
@@ -355,9 +359,10 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
                         directly. Any <code>Customer</code> entity already loaded and cached in the
                         current session keeps its <strong>stale</strong> in-memory value even
                         though the database row changed. <code>clearAutomatically = true</code>
-                        clears the persistence context after the bulk operation, forcing the
-                        next read to hit the database again instead of returning the stale
-                        cached entity.</p>
+                        clears the persistence context after the bulk operation, forcing the next read to hit the database again instead of returning the stale cached
+                    entity. Clearing also discards changes that have not been written
+                    yet, so pair it with <code>flushAutomatically = true</code>, which
+                    writes them first.</p>
                 </div>
 
                 <h3>Projections — Interface-Based and Record-Based DTOs</h3>
@@ -381,9 +386,7 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
                     <p>Both projection styles generate a <code>SELECT</code> naming only the
                         required columns, rather than the whole entity. This directly avoids the
                         "don't return entities to controllers" problem: a record built for a list
-                        view never even fetches the columns the list view doesn't render, and its
-                        immutability means it can never accidentally trigger lazy-loading on
-                        access — see the Lazy Loading section below.</p>
+                        view never even fetches the columns the list view doesn't render, and since it holds plain values, it can never accidentally trigger lazy-loading on access — see the Lazy Loading section below.</p>
                 </div>
             </section>
 
@@ -454,24 +457,26 @@ spring.jpa.show-sql=<span class="keyword">true</span></code></pre>
                 <pre><code><span class="annotation">@Service</span>
 <span class="keyword">public class</span> <span class="class-name">OrderService</span> {
     <span class="keyword">private final</span> <span class="class-name">OrderRepository</span> orderRepository;
-    <span class="keyword">private final</span> <span class="class-name">InventoryRepository</span> inventoryRepository;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">InventoryService</span> inventoryService;
 
-    <span class="keyword">public</span> <span class="function">OrderService</span>(<span class="class-name">OrderRepository</span> orderRepository, <span class="class-name">InventoryRepository</span> inventoryRepository) {
+    <span class="keyword">public</span> <span class="class-name">OrderService</span>(<span class="class-name">OrderRepository</span> orderRepository, <span class="class-name">InventoryService</span> inventoryService) {
         <span class="keyword">this</span>.orderRepository = orderRepository;
-        <span class="keyword">this</span>.inventoryRepository = inventoryRepository;
+        <span class="keyword">this</span>.inventoryService = inventoryService;
     }
 
-    <span class="annotation">@Transactional</span>  <span class="comment">// BOTH writes commit together, or BOTH roll back</span>
-    <span class="keyword">public void</span> <span class="function">placeOrder</span>(<span class="class-name">Order</span> order) {
+    <span class="annotation">@Transactional</span>  <span class="comment">// ALL the writes commit together, or ALL roll back</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> placeOrder(<span class="class-name">Order</span> order) {
         orderRepository.save(order);
-        inventoryRepository.decrementStock(order.getProductId(), order.getQuantity());
-        <span class="comment">// if decrementStock throws, the order save above is rolled back too — without
-        // @Transactional here, the order would already be permanently committed</span>
+        <span class="keyword">for</span> (<span class="class-name">OrderItem</span> item : order.getItems()) {
+            inventoryService.decrementStock(item.getProduct().getId(), item.getQuantity());
+        }
+        <span class="comment">// if decrementStock throws, the order save above is rolled back too — without</span>
+        <span class="comment">// @Transactional here, the order would already be permanently committed</span>
     }
 
-    <span class="annotation">@Transactional</span>(readOnly = <span class="keyword">true</span>)  <span class="comment">// read-only hint: Hibernate skips dirty-checking, may reduce lock overhead</span>
+    <span class="annotation">@Transactional</span>(readOnly = <span class="keyword">true</span>)  <span class="comment">// read-only hint: Hibernate skips dirty-checking</span>
     <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">Order</span>&gt; <span class="function">findRecentOrders</span>() {
-        <span class="keyword">return</span> orderRepository.findTop50ByOrderByCreatedAtDesc();
+        <span class="keyword">return</span> orderRepository.findTop50ByOrderByPlacedAtDesc();
     }
 }</code></pre>
 
@@ -570,7 +575,7 @@ customer.getOrders().size();  <span class="comment">// throws LazyInitialization
 }
 
 <span class="comment">// Compose conditionally — only the filters actually provided end up in the query</span>
-<span class="class-name">Specification</span>&lt;<span class="class-name">Customer</span>&gt; spec = <span class="class-name">Specification</span>.where(<span class="keyword">null</span>);
+<span class="class-name">Specification</span>&lt;<span class="class-name">Customer</span>&gt; spec = <span class="class-name">Specification</span>.unrestricted();  <span class="comment">// where(null) before Spring Data 3.5</span>
 <span class="keyword">if</span> (criteria.status()   != <span class="keyword">null</span>) spec = spec.and(<span class="class-name">CustomerSpecifications</span>.hasStatus(criteria.status()));
 <span class="keyword">if</span> (criteria.fullName() != <span class="keyword">null</span>) spec = spec.and(<span class="class-name">CustomerSpecifications</span>.fullNameLike(criteria.fullName()));
 <span class="class-name">List</span>&lt;<span class="class-name">Customer</span>&gt; results = customerRepository.findAll(spec);</code></pre>
@@ -655,12 +660,39 @@ customer.getOrders().size();  <span class="comment">// throws LazyInitialization
                     <p><code>@DataJpaTest</code> auto-configures an embedded database (H2 on the
                         classpath) and replaces your real <code>DataSource</code> with it — fast,
                         but it means dialect-specific SQL or native queries written for
-                        PostgreSQL are never actually exercised. Add
-                        <code>@AutoConfigureTestDatabase(replace = Replace.NONE)</code> together
-                        with <strong>Testcontainers</strong> to run the exact same tests against a
-                        real, disposable PostgreSQL container instead — the only way to genuinely
+                        PostgreSQL are never actually exercised. Declare a <strong>Testcontainers</strong> PostgreSQL with
+                    <code>@ServiceConnection</code> to run the exact same tests against
+                    a real, disposable container instead; since Boot 3.4 it is not
+                    replaced, so <code>@AutoConfigureTestDatabase(replace =
+                    Replace.NONE)</code> is only needed for a database that is not a
+                    test container. It is the only way to genuinely
                         trust a native query or a database-specific constraint before it hits
                         production.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Best Practices</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Do</h3>
+                    <ul>
+                        <li>Set <code>FetchType.LAZY</code> on every association and fetch what a query needs with <code>JOIN FETCH</code> or <code>@EntityGraph</code>.</li>
+                        <li>Set <code>spring.jpa.open-in-view=false</code> from the first day of the project.</li>
+                        <li>Use projections for lists and read-only views.</li>
+                        <li>Run repository tests against the same database engine as production, with Testcontainers.</li>
+                    </ul>
+
+                    <h3>❌ Don't</h3>
+                    <ul>
+                        <li>Don't let Hibernate change a production schema; use Flyway or Liquibase with <code>ddl-auto=validate</code>.</li>
+                        <li>Don't combine a collection <code>JOIN FETCH</code> with <code>Pageable</code>.</li>
+                        <li>Don't delete many rows with a derived <code>deleteBy</code>; it issues one <code>DELETE</code> per entity.</li>
+                        <li>Don't use positional parameters in <code>@Query</code>.</li>
+                    </ul>
                 </div>
             </section>
 
@@ -683,9 +715,11 @@ customer.getOrders().size();  <span class="comment">// throws LazyInitialization
 
                     <details class="qa">
                         <summary>What does JpaRepository give you that plain CrudRepository doesn't?</summary>
-                        <p>Batch operations like <code>flush()</code> and <code>saveAndFlush()</code>,
-                    and pagination/sorting inherited from <code>PagingAndSortingRepository</code>
-                    — <code>JpaRepository</code> is the top of that interface hierarchy.</p>
+                        <p>Control over the persistence context and batches (<code>flush()</code>,
+                    <code>saveAndFlush()</code>, <code>deleteAllInBatch()</code>),
+                    pagination and sorting (<code>findAll(Pageable)</code>), query by
+                    example, and <code>List</code> results where
+                    <code>CrudRepository</code> returns <code>Iterable</code>.</p>
                     </details>
 
                     <details class="qa">
@@ -738,8 +772,10 @@ customer.getOrders().size();  <span class="comment">// throws LazyInitialization
                     the database, bypassing the persistence context entirely. Any entity already
                     loaded and cached in the current session retains its old in-memory value even
                     though the underlying row changed — <code>clearAutomatically = true</code>
-                    clears that context afterwards so the next read is forced back to the
-                    database instead of returning a stale cached entity.</p>
+                    clears that context afterwards so the next read is forced back to the database instead
+                    of returning a stale cached entity. Add <code>flushAutomatically =
+                    true</code>, or changes still pending in the context are lost when
+                    it is cleared.</p>
                     </details>
                 </div>
             </section>

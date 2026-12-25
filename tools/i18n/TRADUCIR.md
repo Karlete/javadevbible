@@ -82,6 +82,16 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | starvation | inanición |
 | race condition | condición de carrera |
 | escape analysis, tiered compilation | escape analysis / compilación por niveles |
+| auto-configuration / auto-configured | autoconfiguración / autoconfigurado |
+| component scanning / stereotype annotation | escaneo de componentes / anotación de estereotipo |
+| starter, scope, proxy, stateless, slice (test), authority, relaxed binding, form login | igual (en inglés) |
+| property source | fuente de propiedades |
+| dirty checking, persistence context | dirty checking / contexto de persistencia |
+| derived query | consulta derivada |
+| content negotiation | negociación de contenido |
+| filter chain | cadena de filtros |
+| reverse proxy | proxy inverso |
+| deprecated for removal | obsoleto y pendiente de eliminación |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 
