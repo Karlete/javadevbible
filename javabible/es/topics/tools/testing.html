@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Testing en Java: JUnit 6, Mockito y Testcontainers - JavaDev Bible</title>
+    <meta name="description" content="Por qué unos tests en verde pueden mentirte, el mutation testing como respuesta honesta a qué significa la cobertura, y cómo evitar llamadas de red reales.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/tools/testing.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/tools/testing.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/tools/testing.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/tools/testing.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Testing en Java: JUnit 6, Mockito y Testcontainers">
+    <meta property="og:description" content="Por qué unos tests en verde pueden mentirte, el mutation testing como respuesta honesta a qué significa la cobertura, y cómo evitar llamadas de red reales.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/tools/testing.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Testing: JUnit 6 y Mockito",
+              "name": "Testing en Java: JUnit 6, Mockito y Testcontainers",
+              "description": "Por qué unos tests en verde pueden mentirte, el mutation testing como respuesta honesta a qué significa la cobertura, y cómo evitar llamadas de red reales.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/tools/testing.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Herramientas y ecosistema",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Herramientas y ecosistema",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#tools"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Testing: JUnit 6 y Mockito",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/tools/testing.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#tools">Herramientas y ecosistema</a> / Testing (JUnit, Mockito)
+            </nav>
+            <h1>Testing: JUnit 6 y Mockito</h1>
+            <p class="topic-subtitle">Por qué unos tests en verde pueden estar mintiéndote, el mutation testing como respuesta honesta a «¿la cobertura significa algo?» y cómo sacar para siempre las llamadas de red reales de tus tests</p>
+            <p class="reviewed-stamp">Comprobado con JUnit 6.1 · Mockito 5 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#tools" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHY TESTING MATTERS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Por qué importan los tests, y la trampa en la que cae la mayoría</h2>
+                <p>Los tests automáticos existen para responder con confianza a una pregunta: «¿hace el código lo que se supone que tiene que hacer?». La trampa, muy habitual incluso entre quienes dominan la sintaxis de JUnit y Mockito, es escribir un test que <em>pasa por</em> el código sin comprobar nunca que hizo lo correcto. Un conjunto de tests sintácticamente correctos que no verifican ningún comportamiento real es peor que no tener tests, porque da a todo el mundo una falsa confianza para refactorizar y desplegar.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">test/…/order/OrderServiceTest.java</span></figcaption>
+                    <pre><code><span class="comment">// Runs the code and asserts nothing. It passes as long as place() does not
+// throw — and the coverage report now shows place() as "100% tested".</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> <span class="function">placesOrder</span>() {
+    orderService.place(<span class="keyword">new</span> <span class="class-name">PlaceOrderRequest</span>(<span class="number">42L</span>, <span class="class-name">List</span>.of(<span class="keyword">new</span> <span class="class-name">OrderItemRequest</span>(<span class="string">"KB-104"</span>, <span class="number">2</span>))));
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">test/…/order/OrderServiceTest.java</span></figcaption>
+                    <pre><code><span class="comment">// States what "correct" means and checks it. Break the total calculation or
+// the initial status and this test fails; the one above would still pass.</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> <span class="function">newOrderIsPendingAndTotalsItsItems</span>() {
+    <span class="class-name">Order</span> order = orderService.place(<span class="keyword">new</span> <span class="class-name">PlaceOrderRequest</span>(<span class="number">42L</span>, <span class="class-name">List</span>.of(<span class="keyword">new</span> <span class="class-name">OrderItemRequest</span>(<span class="string">"KB-104"</span>, <span class="number">2</span>))));
+
+    assertThat(order.getStatus()).isEqualTo(<span class="class-name">OrderStatus</span>.PENDING);
+    assertThat(order.getTotal()).isEqualByComparingTo(<span class="string">"59.98"</span>);   <span class="comment">// 2 × 29.99 from the catalog stub</span>
+}</code></pre>
+                </figure>
+
+                <h3>La pirámide de tests</h3>
+                <pre><code>         /\
+        /  \         E2E Tests (few) — full system, slowest
+       /----\
+      /      \       Integration Tests (some) — real collaborators at the boundary
+     /--------\
+    /          \     Unit Tests (many) — fast, isolated, the bulk of your suite
+   /------------\</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — TESTS THAT PASS BUT DON'T TEST ANYTHING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Tests que pasan pero no prueban nada</h2>
+                <p>Es la forma más habitual de que un equipo con experiencia acabe con un «100% de cobertura» y bugs en producción de todos modos. Tres patrones de fallo concretos y cómo detectarlos de verdad.</p>
+
+                <h3>1. Aserciones tautológicas</h3>
+                <pre><code><span class="comment">// LOOKS like a test. Verifies almost nothing.</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> <span class="function">createOrder</span>() {
+    <span class="class-name">Order</span> result = orderService.createOrder(request);
+    assertNotNull(result);   <span class="comment">// passes even if total, status, and items are all wrong</span>
+}
+
+<span class="comment">// ACTUALLY tests the behavior a caller depends on</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> createOrder_calculatesCorrectTotal() {
+    <span class="class-name">Order</span> result = orderService.createOrder(request);
+
+    assertEquals(<span class="class-name">OrderStatus</span>.PENDING, result.getStatus());
+    assertEquals(<span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"59.98"</span>), result.getTotal());
+    assertEquals(<span class="number">2</span>, result.getItems().size());
+}</code></pre>
+
+                <h3>2. Exceso de mocks: el test verifica la implementación, no el resultado</h3>
+                <pre><code><span class="comment">// This test mocks every collaborator so thoroughly that it just re-describes
+// the method body, line by line, instead of checking what the caller
+// actually cares about: did the order get created correctly?</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> <span class="function">createOrder_overSpecified</span>() {
+    orderService.createOrder(request);
+
+    verify(inventoryService).checkAvailability(<span class="string">"KB-104"</span>, <span class="number">2</span>);
+    verify(pricingService).calculateSubtotal(any());
+    verify(taxService).calculateTax(any());
+    verify(paymentService).process(any());
+    verify(orderRepository).save(any());
+    verify(auditLog).record(any());
+    <span class="comment">// Merge two of these calls harmlessly inside createOrder(), or inline one of
+    // these collaborators — this test breaks, even though the actual output
+    // (the returned Order) never changed. It's coupled to HOW, not WHAT.</span>
+}
+
+<span class="comment">// Verify only the interactions that represent a real side effect the</span>
+<span class="comment">// caller depends on — not every internal step</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> createOrder_persistsAndCharges() {
+    <span class="class-name">Order</span> result = orderService.createOrder(request);
+
+    assertEquals(<span class="class-name">OrderStatus</span>.PENDING, result.getStatus());
+    verify(orderRepository).save(any(<span class="class-name">Order</span>.<span class="keyword">class</span>));   <span class="comment">// a real side effect callers rely on</span>
+    verify(paymentService).process(any());                        <span class="comment">// same</span>
+    <span class="comment">// No assertions about pricing/tax internals — those get their own</span>
+    <span class="comment">// focused unit tests on PricingService and TaxService directly.</span>
+}</code></pre>
+
+                <h3>3. La prueba de fuego del mutation testing</h3>
+                <p>Esta es la pregunta honesta que las herramientas de cobertura no pueden responder: si borraras una regla de negocio del código, ¿fallaría algún test? La cobertura solo te dice que una línea se ejecutó, no que un test se daría cuenta si la lógica de esa línea fuera errónea o faltara por completo.</p>
+
+                <pre><code><span class="keyword">public void</span> <span class="function">validateOrder</span>(<span class="class-name">Order</span> order) {
+    <span class="keyword">if</span> (order.getTotal().compareTo(<span class="class-name">BigDecimal</span>.ZERO) &lt;= <span class="number">0</span>) {
+        <span class="keyword">throw new</span> <span class="class-name">InvalidOrderException</span>(<span class="string">"Total must be positive"</span>);
+    }
+}
+<span class="comment">// If your test suite only ever exercises this method with a valid,
+// positive-total order, this line has 100% line coverage — and a test
+// suite that would pass identically if you deleted the entire if-block.</span></code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">El mutation testing (PIT) mide si tus tests se darían cuenta de verdad</div>
+                    <p><strong>PIT (pitest)</strong> modifica automáticamente tu código compilado con pequeños cambios (convierte un <code>&lt;=</code> en <code>&lt;</code>, cambia un <code>return true</code> por <code>return false</code>, elimina una llamada a un método) y vuelve a ejecutar los tests contra cada mutante. Si los tests siguen pasando con la mutación puesta, ese mutante ha <strong>sobrevivido</strong>: ningún test verifica realmente ese trozo de lógica. Un mutante que sobrevive en una regla de negocio como la de arriba es una forma precisa y automática de encontrar justo el problema de los «tests que pasan pero no prueban nada», mucho más fiable que mirar porcentajes de cobertura.</p>
+                    <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;<span class="keyword">plugin</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.pitest&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;pitest-maven&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;1.31.1&lt;/<span class="keyword">version</span>&gt;
+    &lt;<span class="keyword">dependencies</span>&gt;
+        <span class="comment">&lt;!-- Without it PIT doesn't find any JUnit Jupiter test --&gt;</span>
+        &lt;<span class="keyword">dependency</span>&gt;
+            &lt;<span class="keyword">groupId</span>&gt;org.pitest&lt;/<span class="keyword">groupId</span>&gt;
+            &lt;<span class="keyword">artifactId</span>&gt;pitest-junit5-plugin&lt;/<span class="keyword">artifactId</span>&gt;
+            &lt;<span class="keyword">version</span>&gt;1.2.3&lt;/<span class="keyword">version</span>&gt;
+        &lt;/<span class="keyword">dependency</span>&gt;
+    &lt;/<span class="keyword">dependencies</span>&gt;
+    &lt;<span class="keyword">configuration</span>&gt;
+        &lt;<span class="keyword">targetClasses</span>&gt;
+            &lt;<span class="keyword">param</span>&gt;com.javadevbible.shop.order.*&lt;/<span class="keyword">param</span>&gt;
+        &lt;/<span class="keyword">targetClasses</span>&gt;
+    &lt;/<span class="keyword">configuration</span>&gt;
+&lt;/<span class="keyword">plugin</span>&gt;</code></pre>
+                    <pre><code>mvn org.pitest:pitest-maven:mutationCoverage
+<span class="comment"># Report shows KILLED vs SURVIVED mutants per class — a surviving mutant
+# on a conditional you thought was tested is a direct signal to add a
+# test for the missing branch.</span></code></pre>
+                    <p>Ejecutar PIT sobre todo el código en cada commit suele ser demasiado lento: la mayoría de equipos lo ejecuta de forma selectiva en módulos críticos (pagos, precios, validación de pedidos) o como un job periódico de CI, no en cada push.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — REAL NETWORK CALLS LEAKING INTO TESTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Llamadas de red reales que se cuelan en tus tests</h2>
+                <p>La otra forma clásica de que los «tests» se conviertan sin hacer ruido en algo peor que inútil: un test con una URL real escrita a mano (<code>localhost:8080</code>, el sandbox de una pasarela de pago, una API de terceros) que hace una llamada de red de verdad cada vez que se ejecuta. Eso vuelve los tests lentos, inestables (fallan cuando se cae la red o el tercero, no cuando tu código está mal) y a veces peligrosos (un «test» que llama por accidente a un endpoint de producción).</p>
+
+                <pre><code><span class="comment">// BAD — a "unit" test that makes a real HTTP call on every run</span>
+<span class="annotation">@Test</span>
+<span class="keyword">void</span> <span class="function">chargePayment</span>() {
+    <span class="class-name">PaymentResponse</span> response = <span class="class-name">RestClient</span>.create().post()
+        .uri(<span class="string">"http://localhost:8080/payment-gateway/charge"</span>)   <span class="comment">// real call, real dependency, every run</span>
+        .body(request)
+        .retrieve()
+        .body(<span class="class-name">PaymentResponse</span>.<span class="keyword">class</span>);
+    assertTrue(response.isSuccessful());
+    <span class="comment">// Fails if the gateway isn't running locally. Fails differently in CI.
+    // Says nothing reliable about YOUR code's correctness.</span>
+}</code></pre>
+
+                <h3>En tests unitarios puros: usa un mock del colaborador, nunca de la red</h3>
+                <p>Si <code>PaymentService</code> es un bean de Spring que envuelve la llamada HTTP, haz un mock del propio <code>PaymentService</code> con Mockito, tal como se explica en la sección 5: no hay motivo para que un test unitario de <code>OrderService</code> sepa siquiera que hay una llamada HTTP.</p>
+
+                <h3>En tests de integración que deben ejercitar el HTTP real: usa WireMock</h3>
+                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.wiremock&lt;/groupId&gt;
+    &lt;artifactId&gt;wiremock-standalone&lt;/artifactId&gt;
+    &lt;version&gt;3.13.3&lt;/version&gt;
+    &lt;scope&gt;test&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+
+                <pre><code><span class="annotation">@SpringBootTest</span>
+<span class="keyword">class</span> <span class="class-name">PaymentServiceIntegrationTest</span> {
+
+    <span class="comment">// Starts before the tests on a random free port and resets its stubs between them</span>
+    <span class="annotation">@RegisterExtension</span>
+    <span class="keyword">static</span> <span class="class-name">WireMockExtension</span> gateway = <span class="class-name">WireMockExtension</span>.newInstance()
+        .options(wireMockConfig().dynamicPort())
+        .build();
+
+    <span class="comment">// PaymentService reads its base URL from this property: point it at WireMock</span>
+    <span class="annotation">@DynamicPropertySource</span>
+    <span class="keyword">static</span> <span class="keyword">void</span> gatewayUrl(<span class="class-name">DynamicPropertyRegistry</span> registry) {
+        registry.add(<span class="string">"payment.gateway.base-url"</span>, gateway::baseUrl);
+    }
+
+    <span class="annotation">@Autowired</span> <span class="class-name">PaymentService</span> paymentService;
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> chargePayment_gatewaySucceeds() {
+        gateway.stubFor(post(urlEqualTo(<span class="string">"/charge"</span>))
+            .willReturn(okJson(<span class="string">""</span><span class="string">"
+                {"</span>successful<span class="string">": true, "</span>transactionId<span class="string">": "</span>tx-<span class="number">123</span><span class="string">"}
+                "</span><span class="string">""</span>)));
+
+        <span class="class-name">PaymentResponse</span> response = paymentService.charge(request);
+
+        assertTrue(response.isSuccessful());
+        gateway.verify(postRequestedFor(urlEqualTo(<span class="string">"/charge"</span>)));   <span class="comment">// the real HTTP call shape, no external network</span>
+    }
+}</code></pre>
+
+                <h3>En tests de integración con base de datos: Testcontainers, nunca un servicio real en localhost</h3>
+                <p>Apuntar el datasource de un test de integración a <code>jdbc:postgresql://localhost:5432/mydb</code> significa que el test solo pasa en máquinas que casualmente tienen un Postgres local en marcha con las mismas credenciales: no es reproducible, y pasa sin avisar contra el estado del esquema en que esté esa base de datos local.</p>
+
+                <pre><code><span class="annotation">@Testcontainers</span>
+<span class="annotation">@DataJpaTest</span>
+<span class="keyword">class</span> <span class="class-name">CustomerRepositoryTest</span> {
+
+    <span class="annotation">@Container</span>
+    <span class="annotation">@ServiceConnection</span>    <span class="comment">// points the DataSource at the container: no URL or password to copy</span>
+    <span class="keyword">static</span> <span class="class-name">PostgreSQLContainer</span> postgres =   <span class="comment">// org.testcontainers.postgresql (Testcontainers 2)</span>
+        <span class="keyword">new</span> <span class="class-name">PostgreSQLContainer</span>(<span class="string">"postgres:19-alpine"</span>);   <span class="comment">// a real, disposable Postgres — same engine as production</span>
+
+    <span class="annotation">@Autowired</span>
+    <span class="keyword">private</span> <span class="class-name">CustomerRepository</span> customerRepository;
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> findByEmail_customerExists_returnsCustomer() {
+        customerRepository.save(<span class="keyword">new</span> <span class="class-name">Customer</span>(<span class="string">"jane@example.com"</span>, <span class="string">"Jane Doe"</span>));
+
+        <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; found = customerRepository.findByEmail(<span class="string">"jane@example.com"</span>);
+
+        assertTrue(found.isPresent());
+        assertEquals(<span class="string">"Jane Doe"</span>, found.get().getFullName());
+    }
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Cada ejecución recibe un contenedor nuevo y desechable: se acabó el estado de base de datos de «en mi máquina funciona»</div>
+                    <p>Testcontainers arranca un Postgres de verdad en Docker expresamente para esta clase de test y lo elimina después: la máquina de cada desarrollador y cada ejecución de CI reciben una base de datos idéntica y vacía, con exactamente la misma versión del motor que producción. Así se cierra el hueco que deja <code>@DataJpaTest</code> cuando se ejecuta contra un H2 embebido: H2 no aplica todas las restricciones ni las particularidades del dialecto SQL igual que Postgres, así que una consulta que pasa con H2 puede fallar con el motor real en producción.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — JUNIT 5 FUNDAMENTALS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Fundamentos de JUnit 6</h2>
+
+                <h3>Dependencias de Maven</h3>
+                <pre><code>&lt;dependency&gt;
+    &lt;groupId&gt;org.junit.jupiter&lt;/groupId&gt;
+    &lt;artifactId&gt;junit-jupiter&lt;/artifactId&gt;
+    &lt;version&gt;6.1.3&lt;/version&gt;  <span class="comment">&lt;!-- omit under spring-boot-starter-parent: Boot manages it --&gt;</span>
+    &lt;scope&gt;test&lt;/scope&gt;
+&lt;/dependency&gt;
+<span class="comment">&lt;!-- JUnit 6 keeps the Jupiter API (org.junit.jupiter.api.*) of JUnit 5;
+     it raises the baseline to Java 17 and versions Platform, Jupiter and
+     Vintage together under one number. --&gt;</span></code></pre>
+
+                <h3>Estructura básica de un test</h3>
+                <pre><code><span class="keyword">import</span> org.junit.jupiter.api.*;
+<span class="keyword">import static</span> org.junit.jupiter.api.Assertions.*;
+
+<span class="keyword">class</span> <span class="class-name">DiscountCalculatorTest</span> {
+
+    <span class="keyword">private</span> <span class="class-name">DiscountCalculator</span> calculator;
+
+    <span class="annotation">@BeforeEach</span>
+    <span class="keyword">void</span> <span class="function">setUp</span>() {
+        calculator = <span class="keyword">new</span> <span class="class-name">DiscountCalculator</span>();
+    }
+
+    <span class="annotation">@Test</span>
+    <span class="annotation">@DisplayName</span>(<span class="string">"Applies a 10% discount to orders over $100"</span>)
+    <span class="keyword">void</span> <span class="function">appliesDiscountAboveThreshold</span>() {
+        <span class="class-name">BigDecimal</span> result = calculator.apply(<span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"200.00"</span>));
+        assertEquals(<span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"180.00"</span>), result);
+    }
+
+    <span class="annotation">@Test</span>
+    <span class="annotation">@DisplayName</span>(<span class="string">"Rejects a negative order total"</span>)
+    <span class="keyword">void</span> <span class="function">rejectsNegativeTotal</span>() {
+        assertThrows(<span class="class-name">IllegalArgumentException</span>.<span class="keyword">class</span>,
+            () -&gt; calculator.apply(<span class="keyword">new</span> <span class="class-name">BigDecimal</span>(<span class="string">"-1"</span>)));
+    }
+}</code></pre>
+
+                <h3>Aserciones habituales</h3>
+                <pre><code>assertEquals(expected, actual);
+assertThrows(<span class="class-name">IllegalArgumentException</span>.<span class="keyword">class</span>, () -&gt; service.process(<span class="keyword">null</span>));
+assertAll(<span class="string">"Customer properties"</span>,
+    () -&gt; assertEquals(<span class="string">"Jane Doe"</span>, customer.getFullName()),
+    () -&gt; assertNotNull(customer.getEmail())
+);</code></pre>
+
+                <h3>Anotaciones del ciclo de vida</h3>
+                <pre><code><span class="annotation">@BeforeAll</span>  <span class="keyword">static void</span> <span class="function">initAll</span>() { }    <span class="comment">// once, before all tests in the class</span>
+<span class="annotation">@BeforeEach</span> <span class="keyword">void</span> <span class="function">init</span>() { }         <span class="comment">// before every test — fresh state, no leakage between tests</span>
+<span class="annotation">@AfterEach</span>  <span class="keyword">void</span> <span class="function">tearDown</span>() { }     <span class="comment">// after every test</span>
+<span class="annotation">@AfterAll</span>   <span class="keyword">static void</span> <span class="function">tearDownAll</span>() { } <span class="comment">// once, after all tests</span>
+<span class="annotation">@Disabled</span>(<span class="string">"Blocked on PAY-1421"</span>) <span class="comment">// skip with a reason, not silently</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — PARAMETERIZED TESTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Tests parametrizados</h2>
+                <pre><code><span class="annotation">@ParameterizedTest</span>
+<span class="annotation">@CsvSource</span>({
+    <span class="string">"200.00, 180.00"</span>,   <span class="comment">// well above the $100 threshold — discounted</span>
+    <span class="string">"100.00, 100.00"</span>,   <span class="comment">// exactly at the threshold — unchanged</span>
+    <span class="string">"100.01, 90.01"</span>     <span class="comment">// one cent above — discounted</span>
+})
+<span class="keyword">void</span> applyDiscount_variousTotals(<span class="class-name">BigDecimal</span> input, <span class="class-name">BigDecimal</span> expected) {
+    assertEquals(expected, calculator.apply(input));
+}
+
+<span class="annotation">@ParameterizedTest</span>
+<span class="annotation">@MethodSource</span>(<span class="string">"provideCustomers"</span>)
+<span class="keyword">void</span> isValid_variousCustomers(<span class="class-name">Customer</span> customer, <span class="keyword">boolean</span> expected) {
+    assertEquals(expected, validator.isValid(customer));
+}
+
+<span class="keyword">static</span> <span class="class-name">Stream</span>&lt;<span class="class-name">Arguments</span>&gt; provideCustomers() {
+    <span class="keyword">return</span> <span class="class-name">Stream</span>.of(
+        <span class="class-name">Arguments</span>.of(<span class="keyword">new</span> <span class="class-name">Customer</span>(<span class="string">"jane@example.com"</span>, <span class="string">"Jane Doe"</span>), <span class="keyword">true</span>),
+        <span class="class-name">Arguments</span>.of(<span class="keyword">new</span> <span class="class-name">Customer</span>(<span class="string">"invalid-email"</span>, <span class="string">"Jane Doe"</span>), <span class="keyword">false</span>)
+    );
+}</code></pre>
+                <p>Los casos límite (como las filas de <code>100.00</code> y <code>100.01</code> de arriba) importan más que añadir un cuarto valor «normal» cualquiera: es justo el tipo de caso que suele destapar un mutante superviviente de la sección 1.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — MOCKITO
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Mockito</h2>
+
+                <h3>Dependencias de Maven</h3>
+                <pre><code>&lt;dependency&gt;
+    &lt;groupId&gt;org.mockito&lt;/groupId&gt;
+    &lt;artifactId&gt;mockito-junit-jupiter&lt;/artifactId&gt;
+    &lt;version&gt;5.24.0&lt;/version&gt;
+    &lt;scope&gt;test&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+
+                <p>Con <code>spring-boot-starter-parent</code>, omite la versión: la gestiona Boot. Desde Java 21, que Mockito cargue su propio agente en ejecución imprime un aviso, y un JDK futuro lo bloqueará por defecto. Para evitarlo, arranca la JVM de los tests con Mockito como agente: <code>-javaagent:/path/to/mockito-core.jar</code> en el <code>argLine</code> del plugin Surefire.</p>
+
+                <h3>Crear mocks</h3>
+                <pre><code><span class="annotation">@ExtendWith</span>(<span class="class-name">MockitoExtension</span>.<span class="keyword">class</span>)
+<span class="keyword">class</span> <span class="class-name">CustomerServiceTest</span> {
+
+    <span class="annotation">@Mock</span>  <span class="keyword">private</span> <span class="class-name">CustomerRepository</span> customerRepository;
+    <span class="annotation">@InjectMocks</span> <span class="keyword">private</span> <span class="class-name">CustomerService</span> customerService;
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> findById_customerExists_returnsCustomer() {
+        <span class="class-name">Customer</span> stored = <span class="keyword">new</span> <span class="class-name">Customer</span>(<span class="string">"jane@example.com"</span>, <span class="string">"Jane Doe"</span>);
+        when(customerRepository.findById(<span class="number">1L</span>)).thenReturn(<span class="class-name">Optional</span>.of(stored));
+
+        <span class="class-name">Customer</span> result = customerService.findById(<span class="number">1L</span>);
+
+        assertEquals(<span class="string">"Jane Doe"</span>, result.getFullName());
+    }
+}</code></pre>
+
+                <h3>Stubbing y verificación</h3>
+                <pre><code>when(repository.findById(<span class="number">1L</span>)).thenReturn(<span class="class-name">Optional</span>.of(customer));
+when(service.process(<span class="keyword">null</span>)).thenThrow(<span class="keyword">new</span> <span class="class-name">IllegalArgumentException</span>());
+doThrow(<span class="keyword">new</span> <span class="class-name">RuntimeException</span>()).when(service).dangerousMethod();
+
+verify(repository, times(<span class="number">1</span>)).save(any());
+verify(repository, never()).delete(any());
+
+<span class="comment">// ArgumentCaptor — inspect what was actually passed, not just that it was called</span>
+<span class="class-name">ArgumentCaptor</span>&lt;<span class="class-name">Customer</span>&gt; captor = <span class="class-name">ArgumentCaptor</span>.forClass(<span class="class-name">Customer</span>.<span class="keyword">class</span>);
+verify(repository).save(captor.capture());
+assertEquals(<span class="string">"Jane Doe"</span>, captor.getValue().getFullName());</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title"><code>verifyNoMoreInteractions</code> es frágil por naturaleza: úsalo con moderación</div>
+                    <p>Afirmar que no hubo absolutamente ninguna otra interacción con un mock ata el test al conjunto exacto de llamadas que hace la implementación actual. Añadir una llamada inofensiva más a ese mismo mock, por ejemplo una lectura, rompe todas esas aserciones. Cuando la regla de negocio es que algo <em>no</em> debe ocurrir, dilo exactamente así: <code>verify(paymentService, never()).process(any())</code>, como hace <code>createOrderItemNotAvailable</code> en la sección siguiente. Nunca se debe intentar el pago si falla la comprobación de stock.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — A COMPLETE, WELL-SCOPED TEST CLASS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Una clase de test completa y bien delimitada</h2>
+                <pre><code><span class="annotation">@ExtendWith</span>(<span class="class-name">MockitoExtension</span>.<span class="keyword">class</span>)
+<span class="keyword">class</span> <span class="class-name">OrderServiceTest</span> {
+
+    <span class="annotation">@Mock</span> <span class="keyword">private</span> <span class="class-name">OrderRepository</span> orderRepository;
+    <span class="annotation">@Mock</span> <span class="keyword">private</span> <span class="class-name">PaymentService</span> paymentService;
+    <span class="annotation">@Mock</span> <span class="keyword">private</span> <span class="class-name">InventoryService</span> inventoryService;
+    <span class="annotation">@InjectMocks</span> <span class="keyword">private</span> <span class="class-name">OrderService</span> orderService;
+
+    <span class="annotation">@Nested</span>
+    <span class="annotation">@DisplayName</span>(<span class="string">"When creating an order"</span>)
+    <span class="keyword">class</span> <span class="class-name">CreateOrder</span> {
+
+        <span class="annotation">@Test</span>
+        <span class="annotation">@DisplayName</span>(<span class="string">"succeeds and persists the order with a PENDING status"</span>)
+        <span class="keyword">void</span> <span class="function">createOrderSuccess</span>() {
+            <span class="class-name">OrderRequest</span> request = <span class="keyword">new</span> <span class="class-name">OrderRequest</span>(<span class="string">"KB-104"</span>, <span class="number">2</span>);
+            when(inventoryService.checkAvailability(<span class="string">"KB-104"</span>, <span class="number">2</span>)).thenReturn(<span class="keyword">true</span>);
+            when(paymentService.process(any())).thenReturn(<span class="class-name">PaymentResult</span>.success());
+
+            <span class="class-name">Order</span> result = orderService.createOrder(request);
+
+            assertEquals(<span class="class-name">OrderStatus</span>.PENDING, result.getStatus());
+            verify(orderRepository).save(any(<span class="class-name">Order</span>.<span class="keyword">class</span>));
+        }
+
+        <span class="annotation">@Test</span>
+        <span class="annotation">@DisplayName</span>(<span class="string">"throws and never attempts payment when inventory is insufficient"</span>)
+        <span class="keyword">void</span> <span class="function">createOrderItemNotAvailable</span>() {
+            <span class="class-name">OrderRequest</span> request = <span class="keyword">new</span> <span class="class-name">OrderRequest</span>(<span class="string">"KB-104"</span>, <span class="number">100</span>);
+            when(inventoryService.checkAvailability(<span class="string">"KB-104"</span>, <span class="number">100</span>)).thenReturn(<span class="keyword">false</span>);
+
+            assertThrows(<span class="class-name">InsufficientInventoryException</span>.<span class="keyword">class</span>,
+                () -&gt; orderService.createOrder(request));
+
+            verify(paymentService, never()).process(any());   <span class="comment">// a real business rule, legitimately verified</span>
+        }
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTEGRATION TESTING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Tests de integración con Spring Boot</h2>
+                <pre><code><span class="annotation">@SpringBootTest</span>
+<span class="annotation">@AutoConfigureMockMvc</span>
+<span class="keyword">class</span> <span class="class-name">CustomerControllerIntegrationTest</span> {
+
+    <span class="annotation">@Autowired</span> <span class="keyword">private</span> <span class="class-name">MockMvc</span> mockMvc;
+    <span class="annotation">@Autowired</span> <span class="keyword">private</span> <span class="class-name">JsonMapper</span> jsonMapper;    <span class="comment">// Jackson 3; it was ObjectMapper with Boot 3</span>
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> createCustomer_validRequest_returnsCreated() <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        <span class="class-name">CreateCustomerRequest</span> request = <span class="keyword">new</span> <span class="class-name">CreateCustomerRequest</span>(<span class="string">"jane@example.com"</span>, <span class="string">"Jane Doe"</span>);
+
+        mockMvc.perform(post(<span class="string">"/api/customers"</span>)
+                .contentType(<span class="class-name">MediaType</span>.APPLICATION_JSON)
+                .content(jsonMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath(<span class="string">"$.email"</span>).value(<span class="string">"jane@example.com"</span>));
+    }
+}</code></pre>
+                <p>Consulta la sección 2 para ver cómo hacer que la base de datos y las llamadas HTTP que hay detrás de este tipo de test sean reales sin depender de la máquina, con Testcontainers y WireMock.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — TEST COVERAGE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cobertura de tests, y sus límites reales</h2>
+                <pre><code>&lt;plugin&gt;
+    &lt;groupId&gt;org.jacoco&lt;/groupId&gt;
+    &lt;artifactId&gt;jacoco-maven-plugin&lt;/artifactId&gt;
+    &lt;version&gt;0.8.16&lt;/version&gt;
+    &lt;executions&gt;
+        &lt;execution&gt;&lt;goals&gt;&lt;goal&gt;prepare-agent&lt;/goal&gt;&lt;/goals&gt;&lt;/execution&gt;
+        &lt;execution&gt;&lt;id&gt;report&lt;/id&gt;&lt;phase&gt;test&lt;/phase&gt;&lt;goals&gt;&lt;goal&gt;report&lt;/goal&gt;&lt;/goals&gt;&lt;/execution&gt;
+    &lt;/executions&gt;
+&lt;/plugin&gt;</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">La cobertura de líneas responde «¿se ha ejecutado esto?». El mutation testing responde «¿te habrías dado cuenta?».</div>
+                    <p>JaCoCo te dice que una línea se ejecutó al menos una vez durante los tests. No puede decirte si alguna aserción dependía de verdad de que la lógica de esa línea fuera correcta: ese hueco es justo el que mide la configuración de PIT de la sección 1. Considera un porcentaje alto en JaCoCo necesario, pero no suficiente.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Comprueba el resultado real del que depende quien llama (estado, total, excepción lanzada), no solo «que no sea null»</li>
+                        <li>Verifica solo las interacciones con mocks que representan un efecto secundario real, no todas las llamadas internas a colaboradores</li>
+                        <li>Ejecuta mutation testing (PIT) en los módulos críticos para encontrar aserciones que no verifican nada</li>
+                        <li>Usa WireMock/MockWebServer en las fronteras HTTP y Testcontainers en las de base de datos, nunca una URL real escrita a mano ni la instrucción «asegúrate de tener Postgres en marcha en local»</li>
+                        <li>Prueba a propósito los casos límite y de error, no solo un ejemplo en el que todo va bien</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No escribas un test cuya única aserción sea <code>assertNotNull()</code> sobre un resultado complejo</li>
+                        <li>No hagas mocks de todos los colaboradores con tanta precisión que el test solo repita el cuerpo del método: lo acopla a la implementación, no al comportamiento</li>
+                        <li>No escribas a mano <code>localhost</code> ni ningún endpoint real en un test: lo vuelve inestable, lento e imposible de reproducir en otras máquinas</li>
+                        <li>No persigas un porcentaje de cobertura como objetivo: se puede llegar al 100% de líneas y aun así no detectar que se ha borrado una regla de negocio</li>
+                        <li>No uses <code>verifyNoMoreInteractions</code> por reflejo: resérvalo para cuando «no ocurre nada más» sea la propia regla que se prueba</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 10 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué tiene de malo un test que solo llama a <code>assertNotNull(result)</code> sobre lo que devuelve un método que calcula un descuento?</summary>
+                        <p>Confirma que el método devolvió algo, pero no que ese algo sea correcto. Un método con un cálculo de descuento completamente equivocado pasaría este test con tal de devolver un valor no nulo. El test debería comprobar el valor concreto esperado.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué un test unitario de un servicio que llama a una pasarela de pago externa debe usar un mock de esa pasarela en vez de llamarla de verdad?</summary>
+                        <p>Una llamada real hace que el test dependa de la red, de la disponibilidad del tercero y del estado de un sistema que no controlas: convierte un test unitario rápido y determinista en uno lento e inestable que puede fallar por motivos que no tienen nada que ver con tu código. Usar un mock del colaborador mantiene el test centrado en tu propia lógica.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es el patrón AAA en la estructura de un test?</summary>
+                        <p>Arrange (preparar las entradas y el comportamiento de los mocks), Act (llamar al método que se prueba) y Assert (verificar el resultado). Mantener las tres fases visualmente separadas deja clara la intención del test de un vistazo.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un proyecto tiene un 95% de cobertura de líneas en JaCoCo y, aun así, una regla de negocio crítica estuvo rota durante dos versiones sin que nadie lo notara. ¿Cómo es posible y qué herramienta lo habría detectado?</summary>
+                        <p>La cobertura de líneas solo confirma que una línea se ejecutó durante los tests: no dice nada sobre si alguna aserción dependía de que el comportamiento de esa línea fuera correcto. Un test puede ejecutar una comprobación de validación y pasar igual tanto si la condición es correcta como si es errónea o se ha eliminado por completo, mientras ninguna aserción dependa de esa diferencia. El mutation testing (PIT) está hecho justo para ese hueco: introduce automáticamente pequeños fallos deliberados en el código compilado (invertir una condición booleana, cambiar un operador de comparación, eliminar una llamada a un método) y vuelve a ejecutar los tests contra cada mutante. Un mutante que sobrevive (los tests siguen pasando a pesar del fallo introducido) es una señal precisa y automática de que ningún test depende de que esa lógica sea correcta, algo que un porcentaje de cobertura por sí solo no puede revelar.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Explica de forma concreta por qué un test que llama a <code>verify()</code> sobre cada interacción con los mocks de un método es un lastre de mantenimiento, aunque parezca exhaustivo.</summary>
+                        <p>Verificar cada llamada interna a un colaborador acopla el test al conjunto exacto de llamadas de la implementación actual, y no al contrato observable del método. Cualquier refactorización que no cambie el comportamiento (unir dos llamadas en una, quitar una redundante, integrar un colaborador en el propio método) rompe el test aunque el resultado para quien llama sea idéntico. Eso invierte el propósito de los tests: en vez de dar confianza para refactorizar con libertad, un test demasiado especificado castiga la refactorización segura y acostumbra al equipo a no refactorizar o a tratar los tests rotos como ruido que callar y no como una señal que investigar, y así es como un equipo acaba ignorando sus tests por completo. La solución es verificar solo las interacciones que representan un efecto secundario real del que depende quien llama o el negocio (un pago cobrado, una fila guardada) y probar la lógica propia de los colaboradores internos en sus propios tests unitarios.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Tus tests de integración pasan en local, pero fallan de forma intermitente en CI con errores de conexión rechazada contra una base de datos. ¿Cuál es la causa probable y qué solución elimina la inestabilidad de raíz en vez de limitarse a reintentar?</summary>
+                        <p>La causa probable es que la configuración del datasource del test apunta a un host y un puerto fijos, normalmente <code>localhost</code> con un puerto conocido, dando por hecho que ahí ya hay una base de datos compatible en marcha. Funciona por casualidad en la máquina de un desarrollador que tiene una en local, y falla de forma impredecible en CI según el orden de arranque de los contenedores, la disponibilidad del puerto o si el entorno de CI proporciona siquiera ese servicio. Añadir reintentos trata el síntoma, no la causa, y no corrige que el test no sea reproducible. La solución estructural es Testcontainers: el propio test arranca una instancia real y desechable del motor de base de datos que se usa en producción, recibe del contenedor en ejecución un puerto y una URL de conexión asignados de forma dinámica, y elimina el contenedor cuando termina la clase de test. Así desaparece cualquier suposición sobre lo que ya está en marcha en la máquina: el test es autónomo y da el mismo resultado en cualquier equipo con Docker, sea el portátil de un desarrollador o un runner de CI.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="code-quality.html" class="related-link"><span class="related-icon">✅</span>Herramientas de calidad de código</a> <a href="cicd.html" class="related-link"><span class="related-icon">🔁</span>Fundamentos de CI/CD</a> <a href="../spring/boot.html" class="related-link"><span class="related-icon">🍃</span>Spring Boot</a> <a href="../../../topics/best-practices/clean-code.html" class="related-link"><span class="related-icon">🧹</span>Clean code</a> <a href="../../../topics/modern-stack/testcontainers.html" class="related-link"><span class="related-icon">🧫</span>Testcontainers con Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

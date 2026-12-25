@@ -6,6 +6,9 @@
     <title>Java Logging: SLF4J, Logback &amp; Log4Shell - JavaDev Bible</title>
     <meta name="description" content="SLF4J and Logback in practice: stdout over files in containers, trace IDs across microservices, the Log4Shell lesson, and log injection attacks.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/tools/logging.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/tools/logging.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/tools/logging.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/tools/logging.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Logging: SLF4J, Logback &amp; Log4Shell">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Logging Frameworks</h1>
             <p class="topic-subtitle">SLF4J and Logback in practice, why stdout beats files in a container, correlating logs across microservices with trace IDs, the Log4Shell lesson, and log injection — the vulnerability specific to logging itself</p>
+            <p class="reviewed-stamp">Checked against Logback 1.6 · Log4j 2.26 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#tools" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -201,27 +205,30 @@ Log4j 2         <span class="comment">// powerful, async-first via the LMAX Disr
     }
 }</code></pre>
 
-                <h3>Logback Configuration (<code>logback.xml</code>)</h3>
-                <pre><code>&lt;configuration&gt;
-    &lt;appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender"&gt;
-        &lt;encoder&gt;
-            &lt;pattern&gt;%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n&lt;/pattern&gt;
-        &lt;/encoder&gt;
-    &lt;/appender&gt;
+                <h3>Logback Configuration (<code>logback-spring.xml</code>)</h3>
+                <pre><code>&lt;!-- src/main/resources/logback-spring.xml. Spring Boot prefers this name to
+     logback.xml: it loads later, so ${...} properties and profiles work --&gt;
+&lt;<span class="keyword">configuration</span>&gt;
+    &lt;<span class="keyword">appender</span> name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender"&gt;
+        &lt;<span class="keyword">encoder</span>&gt;
+            &lt;<span class="keyword">pattern</span>&gt;%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n&lt;/<span class="keyword">pattern</span>&gt;
+        &lt;/<span class="keyword">encoder</span>&gt;
+    &lt;/<span class="keyword">appender</span>&gt;
 
-    &lt;logger name="com.shop" level="DEBUG"/&gt;
-    &lt;logger name="org.springframework" level="WARN"/&gt;
-    &lt;logger name="org.hibernate" level="WARN"/&gt;
+    &lt;<span class="keyword">logger</span> name="com.javadevbible.shop" level="DEBUG"/&gt;
+    &lt;<span class="keyword">logger</span> name="org.springframework" level="WARN"/&gt;
+    &lt;<span class="keyword">logger</span> name="org.hibernate" level="WARN"/&gt;
 
-    &lt;root level="INFO"&gt;
-        &lt;appender-ref ref="CONSOLE"/&gt;
-    &lt;/root&gt;
-&lt;/configuration&gt;</code></pre>
+    &lt;<span class="keyword">root</span> level="INFO"&gt;
+        &lt;<span class="keyword">appender-ref</span> ref="CONSOLE"/&gt;
+    &lt;/<span class="keyword">root</span>&gt;
+&lt;/<span class="keyword">configuration</span>&gt;</code></pre>
 
                 <h3>Spring Boot Configuration</h3>
+                <p>Most applications don't need the XML file: these properties cover the usual cases.</p>
                 <pre><code><span class="comment"># application.properties</span>
 logging.level.root=INFO
-logging.level.com.shop=DEBUG
+logging.level.com.javadevbible.shop=DEBUG
 logging.level.org.hibernate.SQL=DEBUG
 logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
             </section>
@@ -288,15 +295,9 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
                         collects, ships, and retains them centrally. Rolling
                         policies, retention, and compression become the log
                         collector's job, not application code's.</p>
-                    <pre><code><span class="comment"># logback.xml — container-appropriate: console only, no file appender at all</span>
-&lt;configuration&gt;
-    &lt;appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender"&gt;
-        &lt;encoder class="net.logstash.logback.encoder.LogstashEncoder"/&gt;
-    &lt;/appender&gt;
-    &lt;root level="INFO"&gt;
-        &lt;appender-ref ref="CONSOLE"/&gt;
-    &lt;/root&gt;
-&lt;/configuration&gt;</code></pre>
+                    <pre><code><span class="comment"># application.properties — container-appropriate: console only, one JSON object</span>
+<span class="comment"># per line, and no file appender at all (Spring Boot 3.4 and later)</span>
+logging.structured.format.console=logstash</code></pre>
                     <p>A <code>RollingFileAppender</code> is still the right choice
                         for a traditional on-prem deployment on a long-lived VM with
                         no external log collector — the point is to make the
@@ -317,29 +318,33 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
                     something you <code>grep</code> and hope — structured JSON
                     becomes something you query precisely by field.</p>
 
-                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
-&lt;dependency&gt;
-    &lt;groupId&gt;net.logstash.logback&lt;/groupId&gt;
-    &lt;artifactId&gt;logstash-logback-encoder&lt;/artifactId&gt;
-    &lt;version&gt;9.0&lt;/version&gt;
-&lt;/dependency&gt;</code></pre>
+                <pre><code><span class="comment"># application.properties — built into Spring Boot since 3.4, no dependency needed.</span>
+<span class="comment"># Formats: ecs (Elastic), gelf (Graylog) and logstash</span>
+logging.structured.format.console=logstash</code></pre>
 
-                <pre><code><span class="comment">&lt;!-- logback.xml --&gt;</span>
-&lt;appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender"&gt;
-    &lt;encoder class="net.logstash.logback.encoder.LogstashEncoder"/&gt;
-&lt;/appender&gt;</code></pre>
+<pre><code><span class="comment">// A value becomes its own JSON field when it is passed as a key-value pair
+// (SLF4J 2 fluent API) or stored in the MDC. Inside the message it is only text</span>
+log.atError()
+    .setCause(e)
+    .addKeyValue(<span class="string">"orderId"</span>, order.getId())
+    .addKeyValue(<span class="string">"customerId"</span>, order.getCustomer().getId())
+    .log(<span class="string">"Payment failed"</span>);</code></pre>
+                <p>Outside Spring Boot, the
+                    <code>net.logstash.logback:logstash-logback-encoder</code> library does
+                    the same through a <code>LogstashEncoder</code> in the Logback
+                    configuration.</p>
 
-                <pre><code><span class="comment">// Output — one JSON object per line, every field independently queryable</span>
+                <pre><code><span class="comment">// Output — one JSON object per line (indented here to read it better)</span>
 {
-  "@timestamp": "2026-07-10T03:14:02.123Z",
-  "level": "ERROR",
-  "logger_name": "com.javadevbible.shop.order.OrderService",
-  "message": "Payment failed for order 4471",
-  "orderId": "4471",
-  "customerId": "8821"
+  <span class="string">"@timestamp"</span>: <span class="string">"2026-07-10T03:14:02.123Z"</span>,
+  <span class="string">"level"</span>: <span class="string">"ERROR"</span>,
+  <span class="string">"logger_name"</span>: <span class="string">"com.javadevbible.shop.order.OrderService"</span>,
+  <span class="string">"message"</span>: <span class="string">"Payment failed"</span>,
+  <span class="string">"orderId"</span>: <span class="number">4471</span>,
+  <span class="string">"customerId"</span>: <span class="number">8821</span>
 }
-<span class="comment">// "show me every ERROR for customerId 8821 in the last hour" is now
-// a precise query, not a hope that the right string appears in a grep</span></code></pre>
+<span class="comment">// "show me every ERROR for customerId 8821 in the last hour" is now</span>
+<span class="comment">// a precise query, not a hope that the right string appears in a grep</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -381,15 +386,15 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
                         I have to correlate by timestamp and guesswork" into "every
                         log line for this one request, across the whole system, by
                         one ID."</p>
-                    <pre><code><span class="comment">&lt;!-- Spring Boot 3+ — Micrometer Tracing auto-populates MDC with
-     traceId/spanId on every log line, propagated automatically across
-     RestClient/WebClient calls to other services --&gt;</span>
-&lt;dependency&gt;
-    &lt;groupId&gt;io.micrometer&lt;/groupId&gt;
-    &lt;artifactId&gt;micrometer-tracing-bridge-otel&lt;/artifactId&gt;
-&lt;/dependency&gt;</code></pre>
-                    <pre><code><span class="comment">// logback.xml — include the trace/span IDs Micrometer Tracing injects into MDC</span>
-&lt;pattern&gt;%d{HH:mm:ss} [%X{traceId}/%X{spanId}] %-5level %logger{36} - %msg%n&lt;/pattern&gt;</code></pre>
+                    <pre><code>&lt;!-- Spring Boot 4 — tracing with OpenTelemetry. It puts traceId and spanId in
+     the MDC and propagates them in the calls made with RestClient or WebClient,
+     as long as you inject Boot's RestClient.Builder instead of RestClient.create() --&gt;
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-opentelemetry&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                    <pre><code><span class="comment">// Boot's default console pattern already prints both ids. In your own pattern:</span>
+&lt;pattern&gt;%d{HH:mm:ss} [%X{traceId}/%X{spanId}] %-5level %logger{<span class="number">36</span>} - %msg%n&lt;/pattern&gt;</code></pre>
                 </div>
             </section>
 
@@ -405,10 +410,17 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
                     it happened changes how you should think about logging
                     dependencies generally.</p>
 
-                <pre><code>&lt;<span class="keyword">dependency</span>&gt;
-    &lt;<span class="keyword">groupId</span>&gt;org.apache.logging.log4j&lt;/<span class="keyword">groupId</span>&gt;
-    &lt;<span class="keyword">artifactId</span>&gt;log4j-core&lt;/<span class="keyword">artifactId</span>&gt;
-    &lt;<span class="keyword">version</span>&gt;2.24.0&lt;/<span class="keyword">version</span>&gt;  <span class="comment">&lt;!-- always the latest patch — see the box below --&gt;</span>
+                <pre><code>&lt;!-- Spring Boot: exclude spring-boot-starter-logging and add this one instead.
+     Boot manages the Log4j version (2.26.1 in Boot 4.2) --&gt;
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-log4j2&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+<span class="comment">&lt;!-- Async loggers need the LMAX Disruptor on the classpath --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;com.lmax&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;disruptor&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;4.0.0&lt;/<span class="keyword">version</span>&gt;
 &lt;/<span class="keyword">dependency</span>&gt;</code></pre>
 
                 <div class="info-box important">
@@ -423,9 +435,9 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
                         application that logged unsanitized user input — a
                         <code>User-Agent</code> header, a search query, a username
                         at login — and used a vulnerable Log4j 2 version could be
-                        fully compromised by a single crafted string. The fix in
-                        2.17.0 disabled message lookups and JNDI resolution by
-                        default entirely.</p>
+                        fully compromised by a single crafted string. Version 2.15.0 was only a partial fix; 2.16.0 removed message lookups and turned JNDI
+                    off by default, and 2.17.1 closed the related vulnerabilities found
+                    in the following days.</p>
                     <p>The durable lesson isn't "avoid Log4j 2" — it's patched and
                         safe today. It's that <strong>a logging library sits
                         directly in the path of untrusted input on every request</strong>,
@@ -447,7 +459,7 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
         &lt;/Console&gt;
     &lt;/Appenders&gt;
     &lt;Loggers&gt;
-        &lt;AsyncLogger name="com.shop" level="debug"/&gt;
+        &lt;AsyncLogger name="com.javadevbible.shop" level="debug"/&gt;
         &lt;Root level="info"&gt;
             &lt;AppenderRef ref="Console"/&gt;
         &lt;/Root&gt;
@@ -480,12 +492,15 @@ logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} - %msg%n</code></pre>
                 <h2>Parameterized Logging and Exception Logging</h2>
 
                 <pre><code><span class="comment">// BAD — string concatenation always builds the message, even when DEBUG is disabled</span>
-log.debug(<span class="string">"Processing customer: "</span> + customer.getName());
+log.debug(<span class="string">"Processing customer: "</span> + customer.getId());
 
 <span class="comment">// GOOD — parameterized, the message is only built if the level is enabled</span>
-log.debug(<span class="string">"Processing customer: {}"</span>, customer.getName());
+log.debug(<span class="string">"Processing customer: {}"</span>, customer.getId());
 
-<span class="comment">// For genuinely expensive-to-build arguments, guard explicitly</span>
+<span class="comment">// The argument itself is still evaluated: toDetailedString() below would run even</span>
+<span class="comment">// with DEBUG off. For expensive arguments pass a lambda, or guard explicitly</span>
+log.atDebug().addArgument(() -&gt; order.toDetailedString()).log(<span class="string">"Order details: {}"</span>);
+
 <span class="keyword">if</span> (log.isDebugEnabled()) {
     log.debug(<span class="string">"Order details: {}"</span>, order.toDetailedString());
 }</code></pre>
@@ -509,15 +524,16 @@ log.error(<span class="string">"Failed to process order {}"</span>, orderId, e);
                         <li>Passwords and raw credentials</li>
                         <li>Full credit card numbers</li>
                         <li>API keys, tokens, session identifiers</li>
+                        <li>Personal data you don't need: log the customer id rather than the email or the name</li>
                     </ul>
                 </div>
 
                 <pre><code><span class="comment">// BAD</span>
 log.info(<span class="string">"Customer login: {} with password: {}"</span>, email, password);
 
-<span class="comment">// GOOD — mask or omit entirely</span>
-log.info(<span class="string">"Customer login attempt: {}"</span>, email);
-log.debug(<span class="string">"Payment processed for card ending in: {}"</span>, maskCardNumber(cardNumber));</code></pre>
+<span class="comment">// GOOD — an internal id instead of personal data, and nothing secret</span>
+log.info(<span class="string">"Customer {} logged in"</span>, customer.getId());
+log.debug(<span class="string">"Payment processed for card ending in: {}"</span>, lastFourDigits(cardNumber));</code></pre>
 
                 <h3>Log injection — the vulnerability specific to logging itself</h3>
                 <p>Beyond what you deliberately choose to log, unsanitized user
@@ -562,7 +578,9 @@ log.info(<span class="string">"Order placed by {}"</span>, customerName);
                         <li>Log to stdout in containers and let the platform's log collector handle rotation and retention</li>
                         <li>Propagate a trace ID across every service call so logs can be correlated across a distributed request</li>
                         <li>Keep logging dependencies patched aggressively — Log4Shell was exploited primarily through transitive dependencies nobody was tracking directly</li>
-                        <li>Use parameterized logging (<code>{}</code> placeholders) so arguments are only evaluated when the level is actually enabled</li>
+                        <li>Use parameterized logging (<code>{}</code> placeholders) so the message is only built
+                    when the level is enabled; wrap expensive arguments in a lambda,
+                    because they are evaluated either way</li>
                     </ul>
 
                     <h3>❌ Don't</h3>
@@ -601,8 +619,10 @@ log.info(<span class="string">"Order placed by {}"</span>, customerName);
                     formatted into the final string if that log level is actually
                     enabled. String concatenation (<code>"Processing: " + value</code>)
                     builds the full string unconditionally on every call, even when
-                    DEBUG logging is disabled and the result will be thrown away
-                    immediately.</p>
+                    DEBUG logging is disabled and the result will be thrown away immediately. The arguments
+                    are evaluated in both cases, so an expensive call still needs
+                    <code>isDebugEnabled()</code> or the lambda form of
+                    <code>log.atDebug()</code>.</p>
                     </details>
 
                     <details class="qa">
@@ -633,8 +653,7 @@ log.info(<span class="string">"Order placed by {}"</span>, customerName);
                     input verbatim — HTTP headers, usernames, search terms — which
                     describes an enormous fraction of production Java
                     applications, since logging request metadata is completely
-                    ordinary practice. The fix disabled JNDI lookups and message
-                    lookups by default; the broader lesson is that a logging
+                    ordinary practice. The fix (2.16.0) removed message lookups and disabled JNDI by default; the broader lesson is that a logging
                     library uniquely sits in the direct path of untrusted input on
                     nearly every request, which makes it a disproportionately
                     high-value target relative to how little scrutiny it typically

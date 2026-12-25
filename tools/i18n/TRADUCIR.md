@@ -140,6 +140,16 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | compile time / runtime (fase) | tiempo de compilación / tiempo de ejecución |
 | class file / major version / minor version | fichero de clase / versión mayor / versión menor |
 | deprecated / deprecation warning | obsoleto / aviso de obsolescencia |
+| Continuous Delivery / Deployment | entrega continua / despliegue continuo (se citan también en inglés) |
+| flaky test | test inestable (flaky) |
+| supply chain | cadena de suministro |
+| (test) suite | los tests, conjunto de tests |
+| unit / integration / parameterized test | test unitario / de integración / parametrizado |
+| false positive / suppression / baseline | falso positivo / supresión / línea base |
+| branching model | modelo de ramas |
+| structured logging | logging estructurado |
+| log injection | inyección en los logs |
+| pipeline, runner, workflow, quality gate, code smell, mock, feature flag, merge, rebase, force-push, stash, hook, breakpoint, quick fix, mutation testing, trace ID | igual (en inglés) |
 | compact object headers | cabeceras de objeto compactas |
 | strong encapsulation | encapsulación fuerte |
 | preview (feature), toolchain, text block, sealed, record pattern, multi-release, classloader | igual (en inglés) |

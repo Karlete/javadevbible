@@ -6,6 +6,9 @@
     <title>Java Static Analysis: Checkstyle, PMD, SpotBugs - JavaDev Bible</title>
     <meta name="description" content="SonarQube, Checkstyle, PMD, SpotBugs and Error Prone in practice — what static analysis cannot catch, and adopting it on a legacy codebase gradually.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/tools/code-quality.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/tools/code-quality.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/tools/code-quality.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/tools/code-quality.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Static Analysis: Checkstyle, PMD, SpotBugs">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Code Quality Tools</h1>
             <p class="topic-subtitle">SonarQube, Checkstyle, PMD, SpotBugs, and Error Prone in practice — what pattern-based analysis can never catch, and how to adopt any of these on a five-year-old codebase without blocking every PR on day one</p>
+            <p class="reviewed-stamp">Checked against SonarQube 2026 · Checkstyle 14 · SpotBugs 4.10 · Java 25 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#tools" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -122,7 +126,7 @@
 
                 <figure class="code-file is-after">
                     <figcaption><span class="code-label">After</span> <span class="code-path">invoice/InvoiceExporter.java — after SpotBugs</span></figcaption>
-                    <pre><code><span class="comment">// SpotBugs flags OBL_UNSATISFIED_OBLIGATION at build time,
+                    <pre><code><span class="comment">// SpotBugs reports OS_OPEN_STREAM at build time,
 // before a human reviewer is even involved</span>
 <span class="keyword">public void</span> <span class="function">exportInvoice</span>(<span class="class-name">Order</span> order) <span class="keyword">throws</span> <span class="class-name">IOException</span> {
     <span class="keyword">try</span> (<span class="class-name">FileOutputStream</span> fos = <span class="keyword">new</span> <span class="class-name">FileOutputStream</span>(<span class="string">"invoice.pdf"</span>)) {
@@ -161,11 +165,11 @@
                         <tr><th>Tool</th><th>Purpose</th><th>Operates on</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td><strong>SonarQube/SonarCloud</strong></td><td>Aggregated quality platform, tracked over time</td><td>Source + coverage reports</td></tr>
+                        <tr><td><strong>SonarQube (Server / Cloud)</strong></td><td>Aggregated quality platform, tracked over time</td><td>Source + coverage reports</td></tr>
                         <tr><td><strong>Checkstyle</strong></td><td>Style and naming convention enforcement</td><td>Source (AST)</td></tr>
                         <tr><td><strong>PMD</strong></td><td>Bug patterns, dead code, best practices</td><td>Source (AST)</td></tr>
                         <tr><td><strong>SpotBugs</strong></td><td>Bug detection via bytecode analysis</td><td>Compiled <code>.class</code> files</td></tr>
-                        <tr><td><strong>Error Prone</strong></td><td>Compile-time bug detection, fails the build immediately</td><td>Compiler AST, during <code>javac</code></td></tr>
+                        <tr><td><strong>Error Prone</strong></td><td>Compile-time bug detection; its error-level checks fail the compilation</td><td>Compiler AST, during <code>javac</code></td></tr>
                         <tr><td><strong>Spotless</strong></td><td>Formatting enforcement — the only one of these that auto-fixes</td><td>Source (raw text/AST)</td></tr>
                     </tbody>
                 </table>
@@ -176,22 +180,24 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>SonarQube</h2>
-                <p>SonarQube aggregates bugs, vulnerabilities, code smells, and
+                <p>SonarQube comes as <strong>SonarQube Server</strong> (self-hosted) and <strong>SonarQube
+                    Cloud</strong> (called SonarCloud until 2024). It aggregates bugs, vulnerabilities, code smells, and
                     coverage into tracked metrics over time — its distinguishing
                     value over the other tools here is the history and the
                     dashboard, not a fundamentally different detection engine.</p>
 
                 <h3>Maven Configuration</h3>
-                <pre><code>&lt;properties&gt;
+<pre><code>&lt;properties&gt;
     &lt;sonar.projectKey&gt;order-service&lt;/sonar.projectKey&gt;
     &lt;sonar.organization&gt;shop&lt;/sonar.organization&gt;
+    <span class="comment">&lt;!-- SonarQube Cloud; for a self-hosted server, its own URL --&gt;</span>
     &lt;sonar.host.url&gt;https://sonarcloud.io&lt;/sonar.host.url&gt;
-&lt;/properties&gt;
-
-mvn sonar:sonar -Dsonar.token=YOUR_TOKEN</code></pre>
+&lt;/properties&gt;</code></pre>
+                <pre><code><span class="comment"># The token comes from the SONAR_TOKEN environment variable, not the command line</span>
+mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar</code></pre>
 
                 <h3>GitHub Actions Integration</h3>
-                <pre><code>name: SonarCloud Analysis
+                <pre><code>name: SonarQube Analysis
 on: [push, pull_request]
 
 permissions:
@@ -208,21 +214,20 @@ jobs:
     - name: Build and analyze
       env:
         SONAR_TOKEN: <span class="string">${{ secrets.SONAR_TOKEN }}</span>
-      run: mvn -B verify sonar:sonar</code></pre>
+      run: mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar</code></pre>
 
                 <h3>Quality Gate — and how it stays usable on a legacy codebase</h3>
-                <pre><code><span class="comment">// Default "Sonar way" gate — applied only to NEW code by default,
-// not the entire existing codebase</span>
-New Code Coverage:          &gt; 80%
-New Duplicated Lines:       &lt; 3%
-New Maintainability Rating: A
-New Security Hotspots:      100% reviewed</code></pre>
+                <pre><code><span class="comment">// Default "Sonar way" gate — applied only to NEW code,</span>
+<span class="comment">// not the entire existing codebase</span>
+<span class="class-name">New</span> issues:                 <span class="number">0</span>
+<span class="class-name">New</span> <span class="class-name">Code</span> <span class="class-name">Coverage</span>:          &gt;= <span class="number">80</span>%
+<span class="class-name">New</span> <span class="class-name">Duplicated</span> <span class="class-name">Lines</span>:       &lt;= <span class="number">3</span>%
+<span class="class-name">New</span> <span class="class-name">Security</span> <span class="class-name">Hotspots</span>:      <span class="number">100</span>% reviewed    <span class="comment">// hotspots are being phased out into normal issues (2026)</span></code></pre>
 
                 <div class="info-box tip">
                     <div class="info-box-title">"New Code" is the built-in answer to "we can't fix 40,000 existing issues overnight"</div>
-                    <p>SonarQube's Quality Gate targets the <strong>leak
-                        period</strong> — code changed since a defined baseline —
-                        by default, not the whole repository's history. This is
+                    <p>SonarQube's Quality Gate looks at <strong>new code</strong> — code changed since a defined baseline, or relative
+                    to the target branch in a pull request — by default, not the whole repository's history. This is
                         deliberate: it lets a five-year-old codebase adopt strict
                         gates immediately for anything touched going forward,
                         without requiring every existing violation to be fixed
@@ -235,39 +240,50 @@ New Security Hotspots:      100% reviewed</code></pre>
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Checkstyle</h2>
-                <pre><code>&lt;plugin&gt;
-    &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
-    &lt;artifactId&gt;maven-checkstyle-plugin&lt;/artifactId&gt;
-    &lt;version&gt;3.6.0&lt;/version&gt;
-    &lt;configuration&gt;
-        &lt;configLocation&gt;google_checks.xml&lt;/configLocation&gt;
-        &lt;failsOnError&gt;true&lt;/failsOnError&gt;
-    &lt;/configuration&gt;
-    &lt;executions&gt;
-        &lt;execution&gt;&lt;id&gt;validate&lt;/id&gt;&lt;phase&gt;validate&lt;/phase&gt;&lt;goals&gt;&lt;goal&gt;check&lt;/goal&gt;&lt;/goals&gt;&lt;/execution&gt;
-    &lt;/executions&gt;
-&lt;/plugin&gt;</code></pre>
+                <pre><code>&lt;<span class="keyword">plugin</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.apache.maven.plugins&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;maven-checkstyle-plugin&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;3.6.0&lt;/<span class="keyword">version</span>&gt;
+    &lt;<span class="keyword">dependencies</span>&gt;
+        <span class="comment">&lt;!-- The plugin brings an old Checkstyle that can't parse recent Java syntax --&gt;</span>
+        &lt;<span class="keyword">dependency</span>&gt;
+            &lt;<span class="keyword">groupId</span>&gt;com.puppycrawl.tools&lt;/<span class="keyword">groupId</span>&gt;
+            &lt;<span class="keyword">artifactId</span>&gt;checkstyle&lt;/<span class="keyword">artifactId</span>&gt;
+            &lt;<span class="keyword">version</span>&gt;14.5.0&lt;/<span class="keyword">version</span>&gt;
+        &lt;/<span class="keyword">dependency</span>&gt;
+    &lt;/<span class="keyword">dependencies</span>&gt;
+    &lt;<span class="keyword">configuration</span>&gt;
+        &lt;<span class="keyword">configLocation</span>&gt;google_checks.xml&lt;/<span class="keyword">configLocation</span>&gt;
+        <span class="comment">&lt;!-- google_checks.xml reports warnings; without this line nothing fails the build --&gt;</span>
+        &lt;<span class="keyword">violationSeverity</span>&gt;warning&lt;/<span class="keyword">violationSeverity</span>&gt;
+    &lt;/<span class="keyword">configuration</span>&gt;
+    &lt;<span class="keyword">executions</span>&gt;
+        &lt;<span class="keyword">execution</span>&gt;&lt;<span class="keyword">id</span>&gt;validate&lt;/<span class="keyword">id</span>&gt;&lt;<span class="keyword">phase</span>&gt;validate&lt;/<span class="keyword">phase</span>&gt;&lt;<span class="keyword">goals</span>&gt;&lt;<span class="keyword">goal</span>&gt;check&lt;/<span class="keyword">goal</span>&gt;&lt;/<span class="keyword">goals</span>&gt;&lt;/<span class="keyword">execution</span>&gt;
+    &lt;/<span class="keyword">executions</span>&gt;
+&lt;/<span class="keyword">plugin</span>&gt;</code></pre>
 
                 <h3>Custom Configuration</h3>
-                <pre><code>&lt;module name="Checker"&gt;
-    &lt;module name="TreeWalker"&gt;
-        &lt;module name="AvoidStarImport"/&gt;
-        &lt;module name="UnusedImports"/&gt;
-        &lt;module name="LineLength"&gt;&lt;property name="max" value="120"/&gt;&lt;/module&gt;
-        &lt;module name="MethodLength"&gt;&lt;property name="max" value="50"/&gt;&lt;/module&gt;
-        &lt;module name="EqualsHashCode"/&gt;
-        &lt;module name="MissingSwitchDefault"/&gt;
-    &lt;/module&gt;
-&lt;/module&gt;</code></pre>
+                <pre><code>&lt;<span class="keyword">module</span> name="Checker"&gt;
+    <span class="comment">&lt;!-- LineLength works on the file, not the syntax tree: it goes here, not in TreeWalker --&gt;</span>
+    &lt;<span class="keyword">module</span> name="LineLength"&gt;&lt;<span class="keyword">property</span> name="max" value="120"/&gt;&lt;/<span class="keyword">module</span>&gt;
+    &lt;<span class="keyword">module</span> name="TreeWalker"&gt;
+        &lt;<span class="keyword">module</span> name="AvoidStarImport"/&gt;
+        &lt;<span class="keyword">module</span> name="UnusedImports"/&gt;
+        &lt;<span class="keyword">module</span> name="ConstantName"/&gt;
+        &lt;<span class="keyword">module</span> name="MethodLength"&gt;&lt;<span class="keyword">property</span> name="max" value="50"/&gt;&lt;/<span class="keyword">module</span>&gt;
+        &lt;<span class="keyword">module</span> name="EqualsHashCode"/&gt;
+        &lt;<span class="keyword">module</span> name="MissingSwitchDefault"/&gt;
+    &lt;/<span class="keyword">module</span>&gt;
+&lt;/<span class="keyword">module</span>&gt;</code></pre>
 
-                <pre><code><span class="comment">// VIOLATION — star import</span>
+                <pre><code><span class="comment">// VIOLATION — AvoidStarImport</span>
 <span class="keyword">import</span> java.util.*;
 
 <span class="comment">// CORRECT</span>
-<span class="keyword">import</span> java.util.List;
+<span class="keyword">import</span> java.util.<span class="class-name">List</span>;
 
-<span class="comment">// VIOLATION — constant naming</span>
-<span class="keyword">public static final int</span> maxItems = <span class="number">100</span>;   <span class="comment">// should be MAX_ITEMS</span></code></pre>
+<span class="comment">// VIOLATION — ConstantName</span>
+<span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">int</span> maxItems = <span class="number">100</span>;    <span class="comment">// should be MAX_ITEMS</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -310,8 +326,8 @@ New Security Hotspots:      100% reviewed</code></pre>
                 <h2>SpotBugs</h2>
                 <p>SpotBugs analyzes compiled bytecode, not source — it catches a
                     different, complementary category of bug from PMD and
-                    Checkstyle, including some the compiler itself has already
-                    optimized away in ways source-level tools can't see.</p>
+                    Checkstyle, because it follows values and resources through the methods as they were
+                    really compiled.</p>
 
                 <pre><code>&lt;plugin&gt;
     &lt;groupId&gt;com.github.spotbugs&lt;/groupId&gt;
@@ -334,16 +350,18 @@ New Security Hotspots:      100% reviewed</code></pre>
     &lt;/executions&gt;
 &lt;/plugin&gt;</code></pre>
 
-                <pre><code><span class="comment">// NP_NULL_ON_SOME_PATH — possible null pointer dereference</span>
-<span class="keyword">public void</span> <span class="function">notify</span>(<span class="class-name">Customer</span> customer) {
-    <span class="class-name">String</span> email = customer.getEmail();   <span class="comment">// customer could be null</span>
-    email.toLowerCase();
+                <pre><code><span class="comment">// NP_NULL_ON_SOME_PATH — the null check proves the author knew it could be null</span>
+<span class="keyword">public</span> <span class="keyword">void</span> notify(<span class="class-name">Customer</span> customer) {
+    <span class="keyword">if</span> (customer == <span class="keyword">null</span>) {
+        log.warn(<span class="string">"No customer to notify"</span>);    <span class="comment">// missing return</span>
+    }
+    mailer.send(customer.getEmail());    <span class="comment">// NullPointerException on that path</span>
 }
 
-<span class="comment">// OBL_UNSATISFIED_OBLIGATION — resource leak (Section 0's example)</span>
+<span class="comment">// OS_OPEN_STREAM — stream never closed (Section 0's example)</span>
 
-<span class="comment">// EQ_COMPARETO_USE_OBJECT_EQUALS — compareTo defined but equals() isn't
-// consistent with it, breaking any TreeSet/TreeMap usage silently</span></code></pre>
+<span class="comment">// EQ_COMPARETO_USE_OBJECT_EQUALS — compareTo is defined but equals() isn't,</span>
+<span class="comment">// so a TreeSet and a HashSet disagree about which elements are duplicates</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -351,9 +369,10 @@ New Security Hotspots:      100% reviewed</code></pre>
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Error Prone</h2>
-                <p>Error Prone runs as a compiler plugin — its findings fail the
-                    <code>javac</code> step itself, which is the earliest possible
-                    point in the entire pipeline to stop a known bug pattern.</p>
+                <p>Error Prone runs as a compiler plugin — the checks with error severity fail the <code>javac</code> step itself, the earliest
+                    possible point in the pipeline to stop a known bug pattern. The rest
+                    are reported as compiler warnings, and any of them can be promoted
+                    with <code>-Xep:CheckName:ERROR</code>.</p>
 
                 <pre><code>&lt;plugin&gt;
     &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
@@ -373,19 +392,19 @@ New Security Hotspots:      100% reviewed</code></pre>
             &lt;path&gt;
                 &lt;groupId&gt;com.google.errorprone&lt;/groupId&gt;
                 &lt;artifactId&gt;error_prone_core&lt;/artifactId&gt;
-                &lt;version&gt;2.53.0&lt;/version&gt;
+                &lt;version&gt;2.54.0&lt;/version&gt;
             &lt;/path&gt;
         &lt;/annotationProcessorPaths&gt;
     &lt;/configuration&gt;
 &lt;/plugin&gt;</code></pre>
 
-                <pre><code><span class="comment">// StringSplitter — split() takes a REGEX, this is a classic silent trap</span>
-<span class="string">"1.2.3"</span>.split(<span class="string">"."</span>);    <span class="comment">// "." matches ANY character — returns an empty array</span>
-<span class="string">"1.2.3"</span>.split(<span class="string">"\\."</span>);  <span class="comment">// correct — literal dot</span>
+                <pre><code><span class="comment">// BareDotMetacharacter — split() takes a REGEX, this is a classic silent trap (warning)</span>
+<span class="string">"1.2.3"</span>.split(<span class="string">"."</span>);     <span class="comment">// "." matches ANY character — returns an empty array</span>
+<span class="string">"1.2.3"</span>.split(<span class="string">"\\."</span>);   <span class="comment">// correct — literal dot</span>
 
-<span class="comment">// CollectionIncompatibleType — caught at COMPILE time, not runtime</span>
+<span class="comment">// CollectionIncompatibleType — an error: the class doesn't compile</span>
 <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; skus = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
-skus.contains(<span class="number">123</span>);   <span class="comment">// always false — comparing a List&lt;String&gt; against an Integer</span></code></pre>
+skus.contains(<span class="number">123</span>);    <span class="comment">// always false — looking for an Integer in a List&lt;String&gt;</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -413,7 +432,10 @@ skus.contains(<span class="number">123</span>);   <span class="comment">// alway
     &lt;exclude&gt;**/legacy/**/*.java&lt;/exclude&gt;
 &lt;/excludes&gt;</code></pre>
 
-                <p>SonarQube's New Code Quality Gate (Section 2) achieves the same
+                <p>Spotless has the same idea built in:
+                    <code>&lt;ratchetFrom&gt;origin/main&lt;/ratchetFrom&gt;</code>
+                    checks only the files that differ from that branch. SonarQube's New
+                    Code Quality Gate (Section 2) achieves the same
                     outcome without a maintained suppression file at all — it's
                     generally the least effort path if you're already running
                     SonarQube, since "new code only" is the default behavior, not
@@ -443,9 +465,9 @@ skus.contains(<span class="number">123</span>);   <span class="comment">// alway
                     </tbody>
                 </table>
 
-                <pre><code><span class="comment"># Run everything in one CI step, in an order that fails fast on the
-# cheapest checks first</span>
-mvn spotless:check checkstyle:check pmd:check spotbugs:check verify</code></pre>
+                <pre><code><span class="comment"># Run everything in one CI step, in an order that fails fast on the</span>
+<span class="comment"># cheapest checks first. SpotBugs reads .class files, so it goes after compile</span>
+mvn -B spotless:check checkstyle:check compile pmd:check spotbugs:check verify</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -453,9 +475,9 @@ mvn spotless:check checkstyle:check pmd:check spotbugs:check verify</code></pre>
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>IDE Integration</h2>
-                <pre><code><span class="comment">// IntelliJ IDEA — SonarLint plugin gives real-time analysis as you type,
-// synchronized against the same rules as CI, so nothing surprises you
-// only after opening a PR. See "IDEs" for more on IDE-integrated tooling.</span></code></pre>
+                <pre><code><span class="comment">// IntelliJ IDEA, Eclipse and VS Code — the SonarQube for IDE plugin (formerly</span>
+<span class="comment">// SonarLint) analyses as you type. In connected mode it uses the same rules as</span>
+<span class="comment">// CI, so nothing surprises you only after opening a PR.</span></code></pre>
                 <p>See <a href="ides.html">IDEs</a> for how static analysis
                     integrates with each IDE's underlying semantic engine.</p>
             </section>
@@ -490,12 +512,12 @@ mvn spotless:check checkstyle:check pmd:check spotbugs:check verify</code></pre>
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Suppressing False Positives — With Justification, Not Silently</h2>
-                <pre><code><span class="annotation">@SuppressFBWarnings</span>(value = <span class="string">"NP_NULL_ON_SOME_PATH"</span>,
-    justification = <span class="string">"customer is validated non-null by the @Valid annotation upstream"</span>)
-<span class="keyword">public void</span> <span class="function">notify</span>(<span class="class-name">Customer</span> customer) { }
+                <pre><code><span class="annotation">@SuppressFBWarnings</span>(value = <span class="string">"EI_EXPOSE_REP2"</span>,
+    justification = <span class="string">"Spring injects this shared bean; copying it would be wrong"</span>)
+<span class="keyword">public</span> <span class="class-name">OrderService</span>(<span class="class-name">OrderRepository</span> orderRepository) { <span class="keyword">this</span>.orderRepository = orderRepository; }
 
-<span class="annotation">@SuppressWarnings</span>(<span class="string">"PMD.AvoidDuplicateLiterals"</span>)
-<span class="keyword">public void</span> <span class="function">seedTestData</span>() { }</code></pre>
+<span class="annotation">@SuppressWarnings</span>(<span class="string">"PMD.AvoidDuplicateLiterals"</span>)    <span class="comment">// test data: repeating the SKU keeps each case readable</span>
+<span class="keyword">public</span> <span class="keyword">void</span> seedTestData() { }</code></pre>
                 <div class="info-box warning">
                     <div class="info-box-title">A suppression without a justification is just deferred debt</div>
                     <p>Requiring a written reason at the suppression site forces
@@ -556,10 +578,9 @@ mvn spotless:check checkstyle:check pmd:check spotbugs:check verify</code></pre>
                         <p>Running at compile time means a caught issue fails the build
                     at the earliest possible point — before tests run, before
                     packaging, before any other stage. It also has direct access to
-                    the compiler's own type information, letting it catch things
-                    like a fundamentally incompatible type argument to a generic
-                    collection method that a purely textual tool couldn't
-                    verify.</p>
+                    the compiler's own type information, letting it catch things like a fundamentally incompatible type argument to a generic
+                    collection method that a purely textual tool couldn't verify. Only
+                    checks with error severity stop the build; the others are warnings.</p>
                     </details>
 
                     <details class="qa">
@@ -606,8 +627,7 @@ mvn spotless:check checkstyle:check pmd:check spotbugs:check verify</code></pre>
                     that explicitly accepts the current violations in their
                     existing files (Section 7) while still enforcing the rule on
                     any new or modified file, or — if using SonarQube — relying on
-                    its New Code Quality Gate, which is scoped to a defined leak
-                    period by default rather than full history. Either approach
+                    its New Code Quality Gate, which is scoped to new code by default rather than full history. Either approach
                     lets the team start benefiting from the tool on all new work
                     immediately, while planning a separate, deliberate effort to
                     shrink the legacy exclusion list over time, instead of forcing
