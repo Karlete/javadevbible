@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kubernetes para Spring Boot: probes y despliegues - JavaDev Bible</title>
+    <meta name="description" content="Ejecutar un servicio Spring Boot en Kubernetes: Deployments, Services, health probes de Actuator, límites para la JVM, despliegues sin parada y configuración.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/kubernetes.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/kubernetes.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/kubernetes.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/kubernetes.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Kubernetes para Spring Boot: probes y despliegues">
+    <meta property="og:description" content="Ejecutar un servicio Spring Boot en Kubernetes: Deployments, Services, health probes de Actuator, límites para la JVM, despliegues sin parada y configuración.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/kubernetes.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Kubernetes para Spring Boot",
+              "name": "Kubernetes para Spring Boot: probes y despliegues",
+              "description": "Ejecutar un servicio Spring Boot en Kubernetes: Deployments, Services, health probes de Actuator, límites para la JVM, despliegues sin parada y configuración.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/kubernetes.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Stack moderno de Spring",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Stack moderno de Spring",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#modern-stack"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Kubernetes para Spring Boot",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/kubernetes.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#modern-stack">Stack moderno de Spring</a> / Kubernetes para Spring Boot
+            </nav>
+            <h1>Kubernetes para Spring Boot</h1>
+            <p class="topic-subtitle">La imagen de la tienda de la página de Docker, ejecutándose en tres réplicas que se reinician solas, reciben tráfico solo cuando están listas y despliegan una versión nueva sin perder ni una compra</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 · Kubernetes 1.37 — <time datetime="2026-11-25">noviembre de 2026</time></p>
+            <a href="../../index.html#modern-stack" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué es Kubernetes y qué trabajo te quita de las manos</h2>
+                <p><strong>Kubernetes</strong> es un orquestador de contenedores: describes el estado que quieres («tres copias de <code>shop:1.4.0</code>, cada una con 1 GiB de memoria, accesibles en el puerto 80») y un bucle de control mantiene el clúster en ese estado. Si un contenedor se cae, se reinicia; si muere un nodo, sus contenedores arrancan en otro; si cambias la etiqueta de la imagen, las copias antiguas se van sustituyendo por otras nuevas de pocas en pocas.</p>
+
+                <p>El problema que resuelve empieza donde termina la <a href="docker.html">página de Docker</a>. Una imagen se ejecuta igual en todas partes, pero alguien tiene que decidir <em>dónde</em> se ejecuta, reiniciarla cuando falla, repartir el tráfico entre varias copias y sustituirla sin parada. Sin un orquestador, ese alguien es un script:</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">deploy.sh — una VM, a mano</span></figcaption>
+                    <pre><code><span class="comment"># Stops the old container, then starts the new one: every deploy is an outage.
+# If the JVM crashes at 3 a.m., nothing restarts it. If the VM dies, the shop
+# is down until someone provisions a new one and runs this again.</span>
+ssh deploy@vm-01 <span class="string">"docker stop shop &amp;&amp; docker rm shop"</span>
+ssh deploy@vm-01 <span class="string">"docker run -d --name shop -p 80:8080 registry.example.com/shop:1.4.0"</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">k8s/deployment.yaml — estado deseado</span></figcaption>
+                    <pre><code><span class="comment"># You declare the result; Kubernetes works out the steps and keeps
+# repeating them: three replicas, on whatever nodes have room, replaced
+# one at a time when the image tag changes.</span>
+<span class="attribute">apiVersion</span>: apps/v1
+<span class="attribute">kind</span>: Deployment
+<span class="attribute">metadata</span>:
+  <span class="attribute">name</span>: shop
+<span class="attribute">spec</span>:
+  <span class="attribute">replicas</span>: 3
+  <span class="attribute">selector</span>:
+    <span class="attribute">matchLabels</span>: { <span class="attribute">app</span>: shop }
+  <span class="attribute">template</span>:
+    <span class="attribute">metadata</span>:
+      <span class="attribute">labels</span>: { <span class="attribute">app</span>: shop }
+    <span class="attribute">spec</span>:
+      <span class="attribute">containers</span>:
+        - <span class="attribute">name</span>: shop
+          <span class="attribute">image</span>: registry.example.com/shop:1.4.0
+          <span class="attribute">ports</span>:
+            - <span class="attribute">containerPort</span>: 8080</code></pre>
+                </figure>
+
+                <p>Todo Kubernetes es esa idea aplicada a más cosas: red, configuración, almacenamiento, escalado. Esta página cubre lo que tiene que hacer bien quien desarrolla la aplicación: las partes en las que un servicio Spring Boot y el clúster tienen que cooperar.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — THE OBJECTS YOU WRITE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Los cinco objetos que necesita un servicio Spring Boot</h2>
+                <p>Un clúster tiene decenas de tipos de recursos. Un servicio sin estado típico usa cinco; la base de datos y Kafka suelen ser servicios gestionados fuera del clúster, o los opera un equipo de plataforma.</p>
+
+                <table>
+                    <tr><th>Objeto</th><th>Qué es</th><th>En la tienda</th></tr>
+                    <tr><td><strong>Pod</strong></td><td>Uno o varios contenedores que se programan juntos, con una dirección IP. Desechable: nunca se repara, solo se sustituye</td><td>Una copia en marcha de <code>shop:1.4.0</code></td></tr>
+                    <tr class="row-highlight"><td><strong>Deployment</strong></td><td>Mantiene N Pods idénticos en marcha y los sustituye con cada cambio de la plantilla del Pod</td><td>Tres réplicas, desplegadas de una en una</td></tr>
+                    <tr><td><strong>Service</strong></td><td>Un nombre estable y una IP virtual delante de los Pods cuyas etiquetas coinciden, con reparto de carga entre los que están <em>listos</em></td><td><code>http://shop</code> dentro del clúster</td></tr>
+                    <tr><td><strong>ConfigMap</strong> / <strong>Secret</strong></td><td>Configuración y credenciales, inyectadas como variables de entorno o ficheros</td><td>URL del datasource, servidores bootstrap de Kafka, contraseña de la base de datos</td></tr>
+                    <tr><td><strong>Ingress</strong> (o Gateway API)</td><td>Enrutado HTTP desde fuera del clúster hacia los Services</td><td><code>https://shop.example.com/api/**</code> → <code>shop</code></td></tr>
+                </table>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/service.yaml</span></figcaption>
+                    <pre><code><span class="comment"># Other workloads call http://shop — never a Pod IP, which changes on every
+# restart. Only Pods whose readiness probe passes receive traffic.</span>
+<span class="attribute">apiVersion</span>: v1
+<span class="attribute">kind</span>: Service
+<span class="attribute">metadata</span>:
+  <span class="attribute">name</span>: shop
+<span class="attribute">spec</span>:
+  <span class="attribute">selector</span>: { <span class="attribute">app</span>: shop }
+  <span class="attribute">ports</span>:
+    - <span class="attribute">port</span>: 80
+      <span class="attribute">targetPort</span>: 8080</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — HEALTH PROBES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Health probes: liveness, readiness y startup</h2>
+                <p>Kubernetes hace a cada contenedor tres preguntas distintas, y confundirlas es la causa más habitual de que un servicio se reinicie a sí mismo hasta caerse:</p>
+
+                <table>
+                    <tr><th>Probe</th><th>Pregunta</th><th>Cuando falla</th></tr>
+                    <tr><td><strong>Startup</strong></td><td>¿Ha terminado de arrancar la aplicación?</td><td>Las demás probes esperan; pasado <code>failureThreshold × periodSeconds</code>, el contenedor se reinicia</td></tr>
+                    <tr class="row-highlight"><td><strong>Liveness</strong></td><td>¿Está este proceso roto sin remedio?</td><td>El contenedor <strong>se mata y se reinicia</strong></td></tr>
+                    <tr><td><strong>Readiness</strong></td><td>¿Debe recibir peticiones este Pod ahora mismo?</td><td>El Pod <strong>se retira del Service</strong>; no se reinicia nada</td></tr>
+                </table>
+
+                <p>Spring Boot responde a liveness y readiness sin configuración. Cuando detecta Kubernetes (por las variables de entorno <code>*_SERVICE_HOST</code> y <code>*_SERVICE_PORT</code> que recibe cada Pod), Actuator activa dos grupos de salud, <code>/actuator/health/liveness</code> y <code>/actuator/health/readiness</code>, basados en el estado de disponibilidad de la propia aplicación: viva cuando se ha refrescado el contexto, lista cuando han terminado los runners de arranque.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/deployment.yaml — probes del contenedor</span></figcaption>
+                    <pre><code>          <span class="attribute">startupProbe</span>:
+            <span class="attribute">httpGet</span>: { <span class="attribute">path</span>: /actuator/health/liveness, <span class="attribute">port</span>: 8080 }
+            <span class="attribute">periodSeconds</span>: 5
+            <span class="attribute">failureThreshold</span>: 24        <span class="comment"># up to 2 minutes to start, then liveness takes over</span>
+          <span class="attribute">livenessProbe</span>:
+            <span class="attribute">httpGet</span>: { <span class="attribute">path</span>: /actuator/health/liveness, <span class="attribute">port</span>: 8080 }
+            <span class="attribute">periodSeconds</span>: 10
+            <span class="attribute">failureThreshold</span>: 3
+          <span class="attribute">readinessProbe</span>:
+            <span class="attribute">httpGet</span>: { <span class="attribute">path</span>: /actuator/health/readiness, <span class="attribute">port</span>: 8080 }
+            <span class="attribute">periodSeconds</span>: 5
+            <span class="attribute">failureThreshold</span>: 2</code></pre>
+                </figure>
+
+                <aside class="review-note" aria-label="Comentario de code review">
+                    <p class="review-note-label">Comentario de code review</p>
+                    <pre><code><span class="line-del">management.endpoint.health.group.liveness.include: livenessState,db</span>
+<span class="line-add">management.endpoint.health.group.readiness.include: readinessState,db</span></code></pre>
+                    <p>Por favor, no metas la base de datos en liveness. Si Postgres tarda dos minutos en hacer failover, todas las réplicas fallan liveness, Kubernetes las reinicia todas y vuelven con un arranque en frío mientras la base de datos se está recuperando. Readiness, en cambio, las saca del balanceador de carga y deja que vuelvan solas.</p>
+                </aside>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Liveness solo debe comprobar el propio proceso</div>
+                    <p>Una liveness probe que falla reinicia el contenedor, así que debe fallar solo cuando reiniciar ayude: un deadlock, un estado interno roto. Una dependencia caída no se arregla reiniciando a quien la llama. La documentación de Spring Boot dice de forma explícita que liveness no debe depender de comprobaciones externas. Incluir la base de datos en readiness es una elección: con ella, un Pod que ha perdido su pool de conexiones deja de recibir compras; sin ella, una caída de la base de datos deja todos los Pods «listos» y las peticiones fallan con errores 500 en vez de rechazarse.</p>
+                </div>
+
+                <p>Por defecto las probes usan el puerto de la aplicación. Si Actuator está en un puerto de gestión aparte, al que no afectaría un servidor web roto, <code>management.endpoint.health.probes.add-additional-paths=true</code> las expone además como <code>/livez</code> y <code>/readyz</code> en el puerto principal, para que la probe compruebe el mismo servidor que atiende a los clientes.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — RESOURCES AND THE JVM
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Requests, limits y la JVM</h2>
+                <p>Cada contenedor declara lo que necesita. El planificador usa los <strong>requests</strong> para elegir un nodo; el kernel hace cumplir los <strong>limits</strong>. En la memoria el límite es estricto: a un contenedor que lo supera se le mata (<code>OOMKilled</code>, código de salida 137) sin error de Java ni heap dump. En la CPU, el límite frena: la JVM sigue funcionando, solo que más lenta, y eso se ve como picos de latencia durante la recolección de basura y la compilación JIT.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/deployment.yaml — recursos y opciones de la JVM</span></figcaption>
+                    <pre><code>          <span class="attribute">resources</span>:
+            <span class="attribute">requests</span>: { <span class="attribute">cpu</span>: <span class="string">"1"</span>, <span class="attribute">memory</span>: 1Gi }
+            <span class="attribute">limits</span>:   { <span class="attribute">memory</span>: 1Gi }      <span class="comment"># memory limit = request: no overcommit, no surprise kills</span>
+          <span class="attribute">env</span>:
+            - <span class="attribute">name</span>: JAVA_TOOL_OPTIONS
+              <span class="comment"># Heap follows the container limit, leaving room for metaspace, threads,
+              # direct buffers and the code cache, which also count against it</span>
+              <span class="attribute">value</span>: <span class="string">"-XX:MaxRAMPercentage=70"</span></code></pre>
+                </figure>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Un contenedor pequeño puede acabar con el recolector de basura equivocado sin avisar</div>
+                    <p>En Java 25 la JVM solo elige G1 en una máquina «de clase servidor»; un contenedor con menos de dos CPUs o menos de unos 1.8 GB de memoria recibe el recolector Serial, con sus pausas de un solo hilo. O das al contenedor al menos dos CPUs, o pones <code>-XX:+UseG1GC</code> de forma explícita. Java 27 convirtió G1 en el valor por defecto en todas partes, lo que elimina la trampa para la próxima LTS.</p>
+                </div>
+
+                <p>Omitir el límite de CPU, como arriba, es una decisión deliberada y habitual: el request sigue garantizando al Pod su parte, y la JVM puede usar la CPU libre del nodo durante el arranque y el GC en vez de que la frenen. Los equipos que necesitan un aislamiento estricto entre cargas ponen un límite, y generoso.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — ZERO-DOWNTIME ROLLOUTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Actualizaciones graduales sin perder ninguna compra</h2>
+                <p>Cambiar la etiqueta de la imagen inicia una actualización gradual: arrancan Pods nuevos, y los antiguos se terminan cuando los nuevos están listos. Dos cosas deciden si los clientes lo notan: cómo sustituye los Pods el Deployment y cómo se marcha un Pod que termina.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/deployment.yaml — estrategia de despliegue</span></figcaption>
+                    <pre><code><span class="attribute">spec</span>:
+  <span class="attribute">strategy</span>:
+    <span class="attribute">type</span>: RollingUpdate
+    <span class="attribute">rollingUpdate</span>:
+      <span class="attribute">maxUnavailable</span>: 0   <span class="comment"># never fewer than 3 ready Pods during the rollout</span>
+      <span class="attribute">maxSurge</span>: 1         <span class="comment"># one extra Pod at a time: needs room for a 4th replica</span></code></pre>
+                </figure>
+
+                <p>Es al terminar cuando se pierden peticiones. Cuando se borra un Pod ocurren dos cosas <em>a la vez</em>: el contenedor recibe SIGTERM y el Pod se retira de los endpoints del Service. Lo segundo se propaga a cada nodo y a cada controlador de Ingress de forma asíncrona, así que durante unos segundos sigue llegando tráfico a un Pod que ya se está parando. La secuencia que lo evita:</p>
+
+                <table>
+                    <tr><th>Paso</th><th>Qué ocurre</th><th>Tiempo</th></tr>
+                    <tr><td>1. Hook <code>preStop</code></td><td>El contenedor espera antes de recibir SIGTERM, mientras la retirada del endpoint llega a todos los balanceadores de carga</td><td>10 s</td></tr>
+                    <tr><td>2. SIGTERM → graceful shutdown</td><td>Spring Boot (que lo hace por defecto) deja de aceptar peticiones nuevas y deja terminar las que están en curso</td><td>hasta 30 s (<code>spring.lifecycle.timeout-per-shutdown-phase</code>)</td></tr>
+                    <tr class="row-highlight"><td>3. <code>terminationGracePeriodSeconds</code></td><td>Pasado este plazo, Kubernetes envía SIGKILL: tiene que cubrir los pasos 1 y 2</td><td>45 s &gt; 10 + 30</td></tr>
+                </table>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/deployment.yaml — terminación ordenada</span></figcaption>
+                    <pre><code>    <span class="attribute">spec</span>:
+      <span class="attribute">terminationGracePeriodSeconds</span>: 45
+      <span class="attribute">containers</span>:
+        - <span class="attribute">name</span>: shop
+          <span class="attribute">lifecycle</span>:
+            <span class="attribute">preStop</span>:
+              <span class="attribute">sleep</span>:
+                <span class="attribute">seconds</span>: 10   <span class="comment"># built-in sleep action (Kubernetes 1.32+): no shell needed in the image</span></code></pre>
+                </figure>
+
+                <p>En clústeres anteriores a 1.32, la misma espera es un hook <code>exec</code> que ejecuta <code>sh -c "sleep 10"</code>, y solo funciona si la imagen tiene un shell. Y nada de esto ayuda si la JVM no ve nunca SIGTERM: la imagen necesita la forma exec de <code>ENTRYPOINT</code> que se describe en la <a href="docker.html">página de Docker</a>.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — CONFIGURATION AND SECRETS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Configuración y secretos</h2>
+                <p>La misma imagen se ejecuta en todos los entornos; lo que cambia es la configuración, y Spring Boot ya la lee de los dos sitios donde Kubernetes puede ponerla. Las variables de entorno se convierten en propiedades mediante relaxed binding (<code>SPRING_DATASOURCE_URL</code> → <code>spring.datasource.url</code>); los ficheros montados desde un Secret se convierten en propiedades con <code>configtree:</code>.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/deployment.yaml + resources/application.yaml</span></figcaption>
+                    <pre><code><span class="comment"># deployment.yaml — non-secret settings as environment variables,
+# credentials as files from a Secret</span>
+          <span class="attribute">envFrom</span>:
+            - <span class="attribute">configMapRef</span>: { <span class="attribute">name</span>: shop-config }   <span class="comment"># SPRING_DATASOURCE_URL, SPRING_KAFKA_BOOTSTRAP_SERVERS</span>
+          <span class="attribute">volumeMounts</span>:
+            - { <span class="attribute">name</span>: db-credentials, <span class="attribute">mountPath</span>: /run/secrets/shop, <span class="attribute">readOnly</span>: <span class="keyword">true</span> }
+      <span class="attribute">volumes</span>:
+        - <span class="attribute">name</span>: db-credentials
+          <span class="attribute">secret</span>: { <span class="attribute">secretName</span>: shop-db }      <span class="comment"># keys: spring.datasource.username, spring.datasource.password</span>
+
+<span class="comment"># application.yaml — every file in the directory becomes a property named after it</span>
+<span class="attribute">spring</span>:
+  <span class="attribute">config</span>:
+    <span class="attribute">import</span>: configtree:/run/secrets/shop/</code></pre>
+                </figure>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Un Secret es base64, no cifrado</div>
+                    <p>Cualquiera que pueda leer el objeto Secret puede decodificarlo, y por defecto se guarda sin cifrar en la base de datos del clúster. Restringe quién puede leer Secrets, activa el cifrado en reposo y, para las credenciales de producción, mejor un almacén de secretos externo sincronizado con el clúster. Montar los secretos como ficheros en vez de variables de entorno también los deja fuera de <code>/actuator/env</code>, de los informes de fallos y de los procesos hijos.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — SCALING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Escalar la tienda en horizontal</h2>
+                <p>Un HorizontalPodAutoscaler cambia <code>replicas</code> a partir de una métrica. La habitual es la CPU; con una JVM necesita dos ajustes para comportarse bien.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">k8s/hpa.yaml</span></figcaption>
+                    <pre><code><span class="attribute">apiVersion</span>: autoscaling/v2
+<span class="attribute">kind</span>: HorizontalPodAutoscaler
+<span class="attribute">metadata</span>:
+  <span class="attribute">name</span>: shop
+<span class="attribute">spec</span>:
+  <span class="attribute">scaleTargetRef</span>: { <span class="attribute">apiVersion</span>: apps/v1, <span class="attribute">kind</span>: Deployment, <span class="attribute">name</span>: shop }
+  <span class="attribute">minReplicas</span>: 3
+  <span class="attribute">maxReplicas</span>: 10
+  <span class="attribute">metrics</span>:
+    - <span class="attribute">type</span>: Resource
+      <span class="attribute">resource</span>: { <span class="attribute">name</span>: cpu, <span class="attribute">target</span>: { <span class="attribute">type</span>: Utilization, <span class="attribute">averageUtilization</span>: 70 } }
+  <span class="attribute">behavior</span>:
+    <span class="attribute">scaleDown</span>:
+      <span class="attribute">stabilizationWindowSeconds</span>: 300   <span class="comment"># don't remove Pods on a short dip</span></code></pre>
+                </figure>
+
+                <ul>
+                    <li><strong>El arranque parece carga.</strong> Una JVM nueva gasta CPU en cargar clases y en la compilación JIT, lo que puede subir la media y provocar otro escalado. La startup probe mantiene los Pods nuevos fuera de la métrica hasta que están listos; la caché AOT de la página de Docker acorta ese intervalo.</li>
+                    <li><strong>Los consumidores de Kafka no escalan más allá de las particiones.</strong> El grupo de consumidores <code>notification</code> de la <a href="kafka.html">página de Kafka</a> solo puede tener tantos consumidores activos como particiones tiene <code>orders.placed</code>; las réplicas de más se quedan sin trabajo.</li>
+                </ul>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Usa los grupos <code>/actuator/health/liveness</code> y <code>/readiness</code> de Actuator para las probes, y añade una startup probe si el arranque es lento</li>
+                        <li>Limita liveness al propio proceso; pon las dependencias, si acaso, en readiness</li>
+                        <li>Pon el request de memoria igual al limit y dimensiona el heap con <code>-XX:MaxRAMPercentage</code></li>
+                        <li>Añade una espera en <code>preStop</code> y haz que <code>terminationGracePeriodSeconds</code> sea mayor que esa espera más el timeout de parada de Spring</li>
+                        <li>Usa <code>maxUnavailable: 0</code> en los servicios que no puedan perder capacidad durante un despliegue</li>
+                        <li>Despliega con una etiqueta de imagen inmutable o un digest, y guarda los manifiestos en Git junto al código o en un repositorio GitOps</li>
+                        <li>Monta las credenciales como ficheros desde Secrets y léelas con <code>configtree:</code></li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No compruebes la base de datos, Kafka ni otro servicio en la liveness probe: una caída en otro sitio se convierte en una tormenta de reinicios</li>
+                        <li>No uses <code>latest</code> como etiqueta de la imagen: un Pod reiniciado puede descargar una imagen distinta de la de sus compañeros</li>
+                        <li>No pongas <code>-Xmx</code> igual al límite de memoria; la memoria fuera del heap hace que el contenedor acabe OOMKilled</li>
+                        <li>No ejecutes una sola réplica de un servicio del que dependen los clientes: cada vaciado de un nodo o cada despliegue sería una caída</li>
+                        <li>No trates los Secrets como si estuvieran cifrados, y no los subas a Git, ni siquiera codificados en base64</li>
+                        <li>No ejecutes más réplicas consumidoras que particiones tiene el topic esperando más throughput</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Cuál es la diferencia entre un Pod, un Deployment y un Service?</summary>
+                        <p>Un Pod es una instancia en marcha: uno o varios contenedores con una IP compartida, que se crean y destruyen con libertad. Un Deployment mantiene en marcha un número dado de Pods idénticos y los sustituye cuando cambia su plantilla. Un Service da a esos Pods un nombre y una dirección estables y reparte la carga entre los que están listos, para que quien llama nunca trate con las IPs de los Pods.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué ocurre cuando falla una liveness probe y qué cuando falla una readiness probe?</summary>
+                        <p>Si falla la liveness probe, el contenedor se mata y se reinicia. Si falla la readiness probe, solo se retira el Pod de los endpoints del Service, así que deja de recibir tráfico hasta que la probe vuelva a pasar; no se reinicia nada.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cómo lee la configuración una aplicación Spring Boot en Kubernetes?</summary>
+                        <p>Igual que en cualquier otro sitio: de variables de entorno, que el relaxed binding convierte en propiedades (<code>SPRING_DATASOURCE_URL</code> → <code>spring.datasource.url</code>), y de ficheros, que <code>spring.config.import=configtree:/path/</code> convierte en propiedades con el nombre de cada fichero. Los ConfigMaps y los Secrets ofrecen ambas cosas.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué debe tener más de una réplica un servicio Spring Boot?</summary>
+                        <p>Porque los Pods se sustituyen de forma rutinaria: en cada despliegue, actualización de un nodo o desalojo. Con una réplica, cada uno de esos momentos es una caída; con varias, el Service envía el tráfico a las demás mientras se sustituye una.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>¿Por qué siguen fallando algunas peticiones durante una actualización gradual incluso con el graceful shutdown activado?</summary>
+                        <p>Porque SIGTERM y la retirada del Pod de los endpoints del Service ocurren en paralelo, y esa retirada llega a kube-proxy y a los controladores de Ingress de forma asíncrona. Durante unos segundos siguen llegando peticiones nuevas a un Pod cuyo servidor ya ha dejado de aceptarlas. Una espera en <code>preStop</code> retrasa SIGTERM hasta que se ha propagado el cambio de endpoints, y <code>terminationGracePeriodSeconds</code> tiene que cubrir la espera más el timeout de parada de Spring, o SIGKILL cortará las peticiones en curso.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿La base de datos debe formar parte de una health probe?</summary>
+                        <p>De liveness, nunca: cuando la base de datos se cae, fallan todas las réplicas, Kubernetes las reinicia todas y el servicio vuelve en frío en mitad de un incidente que sigue abierto. En readiness hay una contrapartida: retira los Pods que no pueden atender peticiones, pero en una caída total de la base de datos los retira todos, y el Service responde con errores de conexión en vez de con las respuestas de error de la propia aplicación. Muchos equipos dejan en readiness solo el estado de la aplicación y tratan los fallos de las dependencias con timeouts, circuit breakers y errores <code>ProblemDetail</code>.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un Pod de Spring Boot acaba OOMKilled, pero los logs no muestran ningún OutOfMemoryError. ¿Qué está pasando?</summary>
+                        <p>El contenedor superó su límite de memoria y el kernel mató el proceso; la JVM no llegó a lanzar nada. El heap es solo una parte de la memoria del proceso: encima van el metaspace, las pilas de los hilos, la caché de código, los buffers directos y las estructuras del GC. Con <code>-Xmx</code> cerca del límite, el crecimiento fuera del heap hace que el total se pase. Dimensiona el heap como porcentaje del límite (<code>MaxRAMPercentage</code> alrededor de 70–75) y usa Native Memory Tracking para ver qué es el resto.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué puede comportarse un servicio de la JVM de forma distinta en un contenedor de 1 CPU que en el portátil de quien lo desarrolla?</summary>
+                        <p>Por la ergonomía de la JVM: dimensiona los pools de hilos, el heap e incluso elige el recolector de basura según la CPU y la memoria que ve, y lo que ve son los límites del contenedor. En Java 25, por debajo de dos CPUs o de unos 1.8 GB, la JVM usa el recolector Serial; pools comunes como <code>ForkJoinPool.commonPool()</code> se reducen a un hilo; y un límite de CPU frena los hilos del GC y del JIT. Elegir el recolector de forma explícita y dar al menos dos CPUs a los servicios sensibles a la latencia evita casi todo esto. Java 27 usa G1 por defecto sea cual sea el tamaño.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué añadir réplicas no acelera un consumidor de Kafka a partir de cierto punto?</summary>
+                        <p>Dentro de un grupo de consumidores, cada partición la consume como mucho un miembro. Con seis particiones, la séptima réplica no recibe ninguna y se queda sin trabajo. Para más throughput hacen falta más particiones, y previstas de antemano, porque añadirlas después cambia a qué partición corresponde cada clave y rompe el orden por clave de las existentes.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="docker.html" class="related-link"><span class="related-icon">🐳</span>Docker para Spring Boot</a> <a href="kafka.html" class="related-link"><span class="related-icon">📨</span>Apache Kafka con Spring Boot</a> <a href="../spring/properties.html" class="related-link"><span class="related-icon">⚙️</span>application.properties y YAML</a> <a href="../spring/profiles.html" class="related-link"><span class="related-icon">🔀</span>Perfiles y entornos</a> <a href="../tools/cicd.html" class="related-link"><span class="related-icon">🔁</span>Fundamentos de CI/CD</a> <a href="../advanced/garbage-collection.html" class="related-link"><span class="related-icon">♻️</span>Recolección de basura</a> <a href="react.html" class="related-link"><span class="related-icon">⚛️</span>Frontend en React para una API de Spring Boot</a> <a href="microservices.html" class="related-link"><span class="related-icon">🧩</span>Microservicios con Spring Boot</a> <a href="resilience4j.html" class="related-link"><span class="related-icon">🛟</span>Resilience4j: tolerancia a fallos para Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

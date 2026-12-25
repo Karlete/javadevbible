@@ -169,6 +169,16 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | output escaping | escapar la salida, escapado |
 | technical debt | deuda técnica |
 | (exception) translation / cause chain | traducción (de excepciones) / cadena de causas |
+| producer / consumer / consumer group (Kafka) | productor / consumidor / grupo de consumidores |
+| partition / key / record (Kafka) | partición / clave / registro |
+| at-least-once / exactly-once | al menos una vez / exactamente una vez |
+| dual write / relay (outbox) | doble escritura / proceso de relevo |
+| rolling update / rollout | actualización gradual / despliegue |
+| fault tolerance | tolerancia a fallos |
+| trace / metric / sampling | traza / métrica / muestreo |
+| eviction (cache) / stampede | eliminación / estampida |
+| compensating action (saga) | acción de compensación |
+| topic, offset, broker, outbox, dead-letter topic, liveness/readiness/startup probe, request/limit (K8s), bulkhead, rate limiter, fallback, span, buildpack, expand and contract, proxy, signal | igual (en inglés) |
 | system prompt / user prompt | prompt de sistema / prompt de usuario |
 | structured output | salida estructurada |
 | prompt injection | inyección de prompts |

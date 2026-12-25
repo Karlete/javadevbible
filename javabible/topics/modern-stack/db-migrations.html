@@ -6,6 +6,9 @@
     <title>Database Migrations with Flyway in Spring Boot - JavaDev Bible</title>
     <meta name="description" content="Versioned database migrations for Spring Boot with Flyway: naming, the history table, expand and contract for zero-downtime changes, and Liquibase.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/db-migrations.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/db-migrations.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/db-migrations.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/db-migrations.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Database Migrations with Flyway in Spring Boot">
@@ -76,7 +79,7 @@
             </nav>
             <h1>Database Migrations: Flyway and Liquibase</h1>
             <p class="topic-subtitle">The shop's schema as versioned SQL files in Git, applied in order on every environment — and how to change a table that production is reading and writing while three Pods of two different versions run against it</p>
-            <p class="reviewed-stamp">Checked against Spring Boot 4.2 · Flyway 12 · PostgreSQL 19 — <time datetime="2026-11-25">November 2026</time></p>
+            <p class="reviewed-stamp">Checked against Spring Boot 4.2 · Flyway 12 · PostgreSQL 19 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#modern-stack" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -234,16 +237,20 @@
                 </figure>
 
                 <figure class="code-file is-after">
-                    <figcaption><span class="code-label">After</span> <span class="code-path">expand, migrate, contract — over three releases</span></figcaption>
+                    <figcaption><span class="code-label">After</span> <span class="code-path">expand, migrate, contract — over four releases</span></figcaption>
                     <pre><code><span class="comment">-- Release 1 (expand): add the new column; the code writes both, reads the old</span>
-<span class="keyword">ALTER TABLE</span> orders <span class="keyword">ADD COLUMN</span> total_amount <span class="keyword">NUMERIC</span>(<span class="number">12</span>, <span class="number">2</span>);
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">ADD</span> <span class="keyword">COLUMN</span> total_amount NUMERIC(12, 2);
 
-<span class="comment">-- Release 2 (migrate): backfill, then the code reads the new column</span>
-<span class="keyword">UPDATE</span> orders <span class="keyword">SET</span> total_amount = total <span class="keyword">WHERE</span> total_amount <span class="keyword">IS NULL</span>;
-<span class="keyword">ALTER TABLE</span> orders <span class="keyword">ALTER COLUMN</span> total_amount <span class="keyword">SET NOT NULL</span>;
+<span class="comment">-- Release 2 (migrate): backfill; the code reads the new column and still writes</span>
+<span class="comment">-- both, because release 1 is running next to it</span>
+<span class="keyword">UPDATE</span> orders <span class="keyword">SET</span> total_amount = total <span class="keyword">WHERE</span> total_amount <span class="keyword">IS</span> <span class="keyword">NULL</span>;
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">ALTER</span> <span class="keyword">COLUMN</span> total_amount <span class="keyword">SET</span> <span class="keyword">NOT</span> <span class="keyword">NULL</span>;
 
-<span class="comment">-- Release 3 (contract): no running version uses the old column any more</span>
-<span class="keyword">ALTER TABLE</span> orders <span class="keyword">DROP COLUMN</span> total;</code></pre>
+<span class="comment">-- Release 3: the code stops writing the old column, so it has to accept NULL</span>
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">ALTER</span> <span class="keyword">COLUMN</span> total <span class="keyword">DROP</span> <span class="keyword">NOT</span> <span class="keyword">NULL</span>;
+
+<span class="comment">-- Release 4 (contract): no running version uses the old column any more</span>
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">DROP</span> <span class="keyword">COLUMN</span> total;</code></pre>
                 </figure>
 
                 <div class="info-box note">
@@ -359,8 +366,7 @@
                     <details class="qa">
                         <summary>How do you rename a column without downtime in a service deployed with rolling updates?</summary>
                         <p>With expand and contract over several releases: add the new column and
-                    write to both; backfill and switch reads to the new column; and only when no
-                    running version uses the old column, drop it. Each step stays compatible with the
+                    write to both; backfill and switch reads to the new column; stop writing the old one; and only when no running version uses it, drop it. Each step stays compatible with the
                     version deployed just before it, because both run side by side during a
                     rollout.</p>
                     </details>

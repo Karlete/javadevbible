@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Testcontainers con Spring Boot: Postgres y Kafka - JavaDev Bible</title>
+    <meta name="description" content="Tests de integración con PostgreSQL y Kafka reales: Testcontainers 2 y Spring Boot, @ServiceConnection, contenedores compartidos y modo de desarrollo.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/testcontainers.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/testcontainers.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/testcontainers.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/testcontainers.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Testcontainers con Spring Boot: Postgres y Kafka">
+    <meta property="og:description" content="Tests de integración con PostgreSQL y Kafka reales: Testcontainers 2 y Spring Boot, @ServiceConnection, contenedores compartidos y modo de desarrollo.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/testcontainers.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Testcontainers con Spring Boot",
+              "name": "Testcontainers con Spring Boot: Postgres y Kafka",
+              "description": "Tests de integración con PostgreSQL y Kafka reales: Testcontainers 2 y Spring Boot, @ServiceConnection, contenedores compartidos y modo de desarrollo.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/testcontainers.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Stack moderno de Spring",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Stack moderno de Spring",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#modern-stack"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Testcontainers con Spring Boot",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/testcontainers.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#modern-stack">Stack moderno de Spring</a> / Testcontainers
+            </nav>
+            <h1>Testcontainers con Spring Boot</h1>
+            <p class="topic-subtitle">Probar la tienda con el PostgreSQL y el Kafka que usa en producción, arrancados en Docker por el propio test: por qué H2 da una confianza falsa, cómo conecta Spring Boot un contenedor con una anotación y cómo mantener rápidos los tests</p>
+            <p class="reviewed-stamp">Comprobado con Spring Boot 4.2 · Testcontainers 2.0 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#modern-stack" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué es Testcontainers y por qué H2 no es la base de datos con la que probar</h2>
+                <p><strong>Testcontainers</strong> es una librería de Java que arranca servicios reales (PostgreSQL, Kafka, Redis) en contenedores Docker mientras dura un test y los elimina después. El test habla con el mismo motor de base de datos, en la misma versión, que usa producción.</p>
+
+                <p>La alternativa habitual es una base de datos en memoria como H2. Es rápida y no hay que instalar nada, pero es otra base de datos: su dialecto SQL, sus bloqueos, sus tipos y sus códigos de error no son los de PostgreSQL. Los tests pasan con H2 y el código falla en producción, o los tests fallan en H2 con código que es correcto en PostgreSQL y alguien «arregla» el código para contentar a la base de datos de los tests.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">test/…/StockLevelRepositoryTest.java — con H2</span></figcaption>
+                    <pre><code><span class="comment">// The repository uses PostgreSQL's INSERT … ON CONFLICT to upsert a stock
+// level. H2 does not support it: this test either fails with a syntax error,
+// or someone rewrites the query into something that runs on both — and loses
+// the atomic upsert the production code depended on.</span>
+<span class="annotation">@DataJpaTest</span>   <span class="comment">// replaces the DataSource with an embedded H2</span>
+<span class="keyword">class</span> <span class="class-name">StockLevelRepositoryTest</span> {
+
+    <span class="annotation">@Autowired</span> <span class="class-name">StockLevelRepository</span> stock;
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> <span class="function">restockAddsToExistingQuantity</span>() {
+        stock.restock(<span class="number">42L</span>, <span class="number">10</span>);
+        stock.restock(<span class="number">42L</span>, <span class="number">5</span>);
+        assertThat(stock.findById(<span class="number">42L</span>)).get().extracting(<span class="class-name">StockLevel</span>::getQuantity).isEqualTo(<span class="number">15</span>);
+    }
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">test/…/StockLevelRepositoryTest.java — con PostgreSQL 19</span></figcaption>
+                    <pre><code><span class="comment">// The same test, against the real engine. @ServiceConnection tells Spring</span>
+<span class="comment">// Boot to point the DataSource at the container: no URL, user or password</span>
+<span class="comment">// to configure, and the Flyway migrations run exactly as in production.</span>
+<span class="comment">// Since Boot 3.4, @DataJpaTest keeps a DataSource that comes from a container;</span>
+<span class="comment">// before, it also needed @AutoConfigureTestDatabase(replace = Replace.NONE).</span>
+<span class="annotation">@DataJpaTest</span>
+<span class="annotation">@Testcontainers</span>
+<span class="keyword">class</span> <span class="class-name">StockLevelRepositoryTest</span> {
+
+    <span class="annotation">@Container</span>
+    <span class="annotation">@ServiceConnection</span>
+    <span class="keyword">static</span> <span class="class-name">PostgreSQLContainer</span> postgres = <span class="keyword">new</span> <span class="class-name">PostgreSQLContainer</span>(<span class="string">"postgres:19-alpine"</span>);
+
+    <span class="annotation">@Autowired</span> <span class="class-name">StockLevelRepository</span> stock;
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> restockAddsToExistingQuantity() { ... }   <span class="comment">// unchanged</span>
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — HOW IT WORKS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cómo funciona y qué cuesta</h2>
+                <p>Testcontainers habla con el daemon local de Docker (o con cualquier runtime compatible: Podman, Colima, un host Docker remoto). Descarga la imagen una vez, arranca el contenedor en un puerto libre al azar, espera a que el servicio de dentro esté listo de verdad, no solo arrancado, y da al test el host y el puerto asignados. Un pequeño contenedor auxiliar lo elimina todo cuando termina la JVM de los tests, incluso si se cae.</p>
+
+                <table>
+                    <tr><th>Enfoque</th><th>Arranque</th><th>Fidelidad</th><th>Necesita</th></tr>
+                    <tr><td>Repositorio con mock</td><td>Instantáneo</td><td>Prueba tu lógica, no tu SQL</td><td>Nada</td></tr>
+                    <tr><td>H2 en modo PostgreSQL</td><td>~1 s</td><td>Parcial: otro motor</td><td>Nada</td></tr>
+                    <tr class="row-highlight"><td>Testcontainers</td><td>Unos segundos, una vez por ejecución si se comparte</td><td>El mismo motor y la misma versión que producción</td><td>Docker en la máquina y en el runner de CI</td></tr>
+                </table>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml — dependencias de test</span></figcaption>
+                    <pre><code><span class="comment">&lt;!-- Testcontainers 2 renamed its modules with a testcontainers- prefix;
+     versions are managed by Spring Boot --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;&lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;&lt;<span class="keyword">artifactId</span>&gt;spring-boot-testcontainers&lt;/<span class="keyword">artifactId</span>&gt;&lt;<span class="keyword">scope</span>&gt;test&lt;/<span class="keyword">scope</span>&gt;&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;&lt;<span class="keyword">groupId</span>&gt;org.testcontainers&lt;/<span class="keyword">groupId</span>&gt;&lt;<span class="keyword">artifactId</span>&gt;testcontainers-junit-jupiter&lt;/<span class="keyword">artifactId</span>&gt;&lt;<span class="keyword">scope</span>&gt;test&lt;/<span class="keyword">scope</span>&gt;&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;&lt;<span class="keyword">groupId</span>&gt;org.testcontainers&lt;/<span class="keyword">groupId</span>&gt;&lt;<span class="keyword">artifactId</span>&gt;testcontainers-postgresql&lt;/<span class="keyword">artifactId</span>&gt;&lt;<span class="keyword">scope</span>&gt;test&lt;/<span class="keyword">scope</span>&gt;&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;&lt;<span class="keyword">groupId</span>&gt;org.testcontainers&lt;/<span class="keyword">groupId</span>&gt;&lt;<span class="keyword">artifactId</span>&gt;testcontainers-kafka&lt;/<span class="keyword">artifactId</span>&gt;&lt;<span class="keyword">scope</span>&gt;test&lt;/<span class="keyword">scope</span>&gt;&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — SHARED CONTAINERS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Un solo juego de contenedores para todos los tests</h2>
+                <p>Un campo <code>static @Container</code> arranca un contenedor por clase de test. Con cincuenta clases de tests de integración, son cincuenta arranques de PostgreSQL. El patrón más rápido declara los contenedores una vez, como beans en una configuración de test: todos los tests que la importan comparten el mismo contexto de Spring, que el framework de tests de Spring guarda en caché, y por tanto los mismos contenedores.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">test/…/TestcontainersConfiguration.java</span></figcaption>
+                    <pre><code><span class="comment">// Each @Bean is a container; @ServiceConnection derives the Spring Boot
+// connection properties from it (spring.datasource.*, spring.kafka.*).
+// The containers start once and stop when the cached context is closed.</span>
+<span class="annotation">@TestConfiguration</span>(proxyBeanMethods = <span class="keyword">false</span>)
+<span class="keyword">public class</span> <span class="class-name">TestcontainersConfiguration</span> {
+
+    <span class="annotation">@Bean</span>
+    <span class="annotation">@ServiceConnection</span>
+    <span class="class-name">PostgreSQLContainer</span> <span class="function">postgres</span>() {
+        <span class="keyword">return new</span> <span class="class-name">PostgreSQLContainer</span>(<span class="string">"postgres:19-alpine"</span>);
+    }
+
+    <span class="annotation">@Bean</span>
+    <span class="annotation">@ServiceConnection</span>
+    <span class="class-name">KafkaContainer</span> <span class="function">kafka</span>() {
+        <span class="keyword">return new</span> <span class="class-name">KafkaContainer</span>(<span class="string">"apache/kafka:4.4.0"</span>);
+    }
+}
+
+<span class="comment">// Any integration test</span>
+<span class="annotation">@SpringBootTest</span>
+<span class="annotation">@Import</span>(<span class="class-name">TestcontainersConfiguration</span>.<span class="keyword">class</span>)
+<span class="keyword">class</span> <span class="class-name">CheckoutIntegrationTest</span> { ... }</code></pre>
+                </figure>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">@DirtiesContext y las configuraciones distintas impiden compartir</div>
+                    <p>Los contenedores viven tanto como el contexto en caché. Una clase de test que añade <code>@DirtiesContext</code>, otro conjunto de <code>@MockitoBean</code> u otras propiedades recibe un contexto nuevo y un juego nuevo de contenedores. Mantén los tests de integración en unas pocas configuraciones idénticas y limpia los datos entre tests (con el rollback de una transacción o vaciando las tablas) en vez de tirar el contexto.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — TESTING KAFKA
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Probar el flujo de un pedido a través de Kafka</h2>
+                <p>La compra publica <code>OrderPlacedEvent</code> y el módulo de notificaciones lo consume: el flujo de la <a href="kafka.html">página de Kafka</a>. Con un Kafka real, el test ejercita a la vez la serialización, la configuración del topic y el listener. Como el consumo es asíncrono, la comprobación espera a que el efecto sea visible en vez de usar un sleep.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">test/…/OrderPlacedFlowTest.java</span></figcaption>
+                    <pre><code><span class="annotation">@SpringBootTest</span>
+<span class="annotation">@Import</span>(<span class="class-name">TestcontainersConfiguration</span>.<span class="keyword">class</span>)
+<span class="keyword">class</span> <span class="class-name">OrderPlacedFlowTest</span> {
+
+    <span class="annotation">@Autowired</span> <span class="class-name">CheckoutService</span> checkout;
+    <span class="annotation">@MockitoBean</span> <span class="class-name">ConfirmationMailer</span> mailer;   <span class="comment">// the one external effect we replace</span>
+
+    <span class="annotation">@Test</span>
+    <span class="keyword">void</span> <span class="function">placingAnOrderSendsAConfirmation</span>() {
+        <span class="class-name">Order</span> order = checkout.place(<span class="class-name">TestCarts</span>.oneKeyboardFor(<span class="string">"ana@example.com"</span>));
+
+        <span class="comment">// Polls until the consumer has run, up to 10 s; fails with the last
+        // assertion error if it never does. No Thread.sleep guessing.</span>
+        await().atMost(<span class="class-name">Duration</span>.ofSeconds(<span class="number">10</span>)).untilAsserted(() -&gt;
+                verify(mailer).sendConfirmation(<span class="string">"ana@example.com"</span>, order.getId()));
+    }
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — DEV MODE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Ejecutar la aplicación en local con los mismos contenedores</h2>
+                <p>La configuración de test también puede arrancar la aplicación entera para el desarrollo local: una pequeña clase <code>main</code> en el código de test ejecuta <code>ShopApplication</code> con los contenedores conectados. Sustituye al <a href="docker.html">fichero de Compose</a> para quien solo necesita las dependencias de la propia aplicación.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">test/…/TestShopApplication.java</span></figcaption>
+                    <pre><code><span class="comment">// Run this instead of ShopApplication: PostgreSQL and Kafka start in Docker,
+// Spring Boot connects to them, and they stop when the application stops.</span>
+<span class="keyword">public class</span> <span class="class-name">TestShopApplication</span> {
+
+    <span class="keyword">public static void</span> <span class="function">main</span>(<span class="class-name">String</span>[] args) {
+        <span class="class-name">SpringApplication</span>.from(<span class="class-name">ShopApplication</span>::main)
+                .with(<span class="class-name">TestcontainersConfiguration</span>.<span class="keyword">class</span>)
+                .run(args);
+    }
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Usa en los tests la misma imagen y versión mayor que en producción (<code>postgres:19</code>, <code>apache/kafka:4.4.0</code>), fijas, nunca <code>latest</code></li>
+                        <li>Deja que <code>@ServiceConnection</code> conecte en vez de copiar URLs en <code>@DynamicPropertySource</code></li>
+                        <li>Comparte los contenedores entre todos los tests con una única configuración y la caché de contextos de Spring</li>
+                        <li>Ejecuta las migraciones reales del esquema contra el contenedor</li>
+                        <li>Espera los efectos asíncronos con Awaitility y un timeout</li>
+                        <li>Deja los tests unitarios sin contenedores; usa Testcontainers donde la base de datos, el broker o el formato de los mensajes formen parte de lo que se prueba</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No uses H2 en lugar de PostgreSQL en tests de SQL, migraciones o bloqueos</li>
+                        <li>No uses <code>Thread.sleep()</code> para esperar a un consumidor de Kafka</li>
+                        <li>No añadas <code>@DirtiesContext</code> para limpiar datos: reinicia los contenedores</li>
+                        <li>No dependas del orden de ejecución de los tests ni de datos que haya dejado otro</li>
+                        <li>No fijes los puertos; los contenedores reciben uno libre al azar</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué hace Testcontainers?</summary>
+                        <p>Arranca servicios reales como PostgreSQL o Kafka en contenedores Docker para un test, espera a que estén listos, da al test su host y su puerto y los elimina después, de modo que los tests de integración usan el mismo software que producción.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué H2 es un mal sustituto de PostgreSQL en los tests?</summary>
+                        <p>Es otra base de datos: son distintos funciones de SQL como <code>ON CONFLICT</code>, tipos como <code>jsonb</code>, el comportamiento de los bloqueos y los códigos de error. Los tests pueden pasar en H2 mientras el código falla en PostgreSQL, u obligar a cambiar código correcto solo para contentar a H2.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué hace @ServiceConnection?</summary>
+                        <p>Le dice a Spring Boot que cree los detalles de conexión de un servicio a partir de un contenedor (la URL JDBC, el usuario y la contraseña de PostgreSQL; los servidores bootstrap de Kafka), así que la aplicación se conecta al contenedor sin definir ninguna propiedad a mano.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Los tests de integración con Testcontainers tardan quince minutos. ¿Dónde mirarías primero?</summary>
+                        <p>En cuántas veces arrancan los contenedores y el contexto de Spring. Declarar contenedores en cada clase de test, <code>@DirtiesContext</code> y muchas configuraciones de test ligeramente distintas obligan a crear contextos y contenedores nuevos. Declarar los contenedores una vez en una configuración de test compartida y mantener las clases con configuraciones idénticas suele dejarlo en un único arranque; después, mira si algunos tests podrían ser simples tests unitarios.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cómo se prueba un proceso asíncrono, como un consumidor de Kafka, sin tests inestables?</summary>
+                        <p>Lanza la acción y después comprueba una y otra vez el efecto esperado con un timeout acotado (<code>await().atMost(…).untilAsserted(…)</code> de Awaitility), en vez de dormir un tiempo fijo. El test termina en cuanto el efecto es visible, y falla con un mensaje útil si no aparece nunca. Comprueba un resultado observable (una fila en la base de datos, una interacción con un mock), no los tiempos internos.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué tests deben usar Testcontainers y cuáles no?</summary>
+                        <p>Úsalo donde el sistema externo forme parte de lo que se verifica: consultas de los repositorios, migraciones, comportamiento de transacciones y bloqueos, serialización de mensajes y configuración de listeners, flujos de extremo a extremo. Deja la lógica de negocio en tests unitarios rápidos con objetos normales o mocks; ejecutar todos los tests contra una base de datos los hace lentos sin que aporten más.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../tools/testing.html" class="related-link"><span class="related-icon">🧪</span>Testing: JUnit 6 y Mockito</a> <a href="docker.html" class="related-link"><span class="related-icon">🐳</span>Docker para Spring Boot</a> <a href="kafka.html" class="related-link"><span class="related-icon">📨</span>Apache Kafka con Spring Boot</a> <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">💾</span>Spring Data JPA</a> <a href="db-migrations.html" class="related-link"><span class="related-icon">🗃️</span>Migraciones de base de datos: Flyway y Liquibase</a> <a href="redis-caching.html" class="related-link"><span class="related-icon">⚡</span>Caché con Redis en Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resilience4j en Spring Boot: circuit breaker - JavaDev Bible</title>
+    <meta name="description" content="Tolerancia a fallos en Spring Boot: timeouts, @Retryable de Spring Framework 7, circuit breakers de Resilience4j, bulkheads, fallbacks y monitorización.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/resilience4j.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/resilience4j.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/resilience4j.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/resilience4j.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Resilience4j en Spring Boot: circuit breaker">
+    <meta property="og:description" content="Tolerancia a fallos en Spring Boot: timeouts, @Retryable de Spring Framework 7, circuit breakers de Resilience4j, bulkheads, fallbacks y monitorización.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/resilience4j.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Resilience4j: tolerancia a fallos para Spring Boot",
+              "name": "Resilience4j en Spring Boot: circuit breaker",
+              "description": "Tolerancia a fallos en Spring Boot: timeouts, @Retryable de Spring Framework 7, circuit breakers de Resilience4j, bulkheads, fallbacks y monitorización.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/resilience4j.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Stack moderno de Spring",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Stack moderno de Spring",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#modern-stack"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Resilience4j: tolerancia a fallos para Spring Boot",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/resilience4j.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#modern-stack">Stack moderno de Spring</a> / Resilience4j
+            </nav>
+            <h1>Resilience4j: tolerancia a fallos para Spring Boot</h1>
+            <p class="topic-subtitle">Qué hace la compra cuando el servicio de inventario va lento o está caído: timeouts, reintentos que se pueden repetir sin peligro, un circuit breaker que deja de insistir a un servicio que falla, y un límite a lo que una dependencia puede arrastrar consigo</p>
+            <p class="reviewed-stamp">Comprobado con Spring Boot 4.2 · Spring Framework 7.1 · Resilience4j 2.4 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#modern-stack" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué es la tolerancia a fallos y cómo un servicio lento tumba a otro</h2>
+                <p>La <strong>tolerancia a fallos</strong> es un conjunto de patrones que deciden qué hace un servicio cuando algo a lo que llama se comporta mal: rendirse pasado un plazo (timeout), volver a intentarlo (retry), dejar de llamar a algo que está claramente roto (circuit breaker) y limitar cuánto del que llama puede ocupar una dependencia (bulkhead). <strong>Resilience4j</strong> es la librería que los implementa en Java, con anotaciones y configuración para Spring Boot.</p>
+
+                <p>El problema rara vez es una dependencia <em>caída</em>, porque una conexión rechazada falla rápido. Es una <em>lenta</em>. En la <a href="microservices.html">página de microservicios</a>, la compra reserva el stock llamando al servicio de inventario. Si inventario tarda 30 segundos en responder, cada compra espera 30 segundos, las peticiones se acumulan y el servicio de pedidos se queda sin hilos o sin conexiones. El problema de inventario se ha convertido en la caída de toda la tienda.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/StockReservation.java — espera lo que tarde inventario</span></figcaption>
+                    <pre><code><span class="comment">// No timeout, no limit, no plan for failure. A slow inventory service
+// holds every caller until the requests pile up and checkout stops for
+// everyone — including customers whose items are in stock.</span>
+<span class="keyword">public</span> <span class="class-name">ReservationResponse</span> <span class="function">reserve</span>(<span class="class-name">Cart</span> cart) {
+    <span class="keyword">return</span> inventory.reserve(<span class="keyword">new</span> <span class="class-name">ReservationRequest</span>(cart.lines()));
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/StockReservation.java — acotado y con fallo rápido</span></figcaption>
+                    <pre><code><span class="comment">// The client times out after 2 s (configuration, below). After repeated
+// failures the circuit opens and calls fail immediately for 30 s, without
+// touching inventory; the fallback turns that into a clear 503 for the
+// customer instead of a page that spins for half a minute.</span>
+<span class="annotation">@CircuitBreaker</span>(name = <span class="string">"inventory"</span>, fallbackMethod = <span class="string">"inventoryUnavailable"</span>)
+<span class="keyword">public</span> <span class="class-name">ReservationResponse</span> <span class="function">reserve</span>(<span class="class-name">Cart</span> cart) {
+    <span class="keyword">return</span> inventory.reserve(<span class="keyword">new</span> <span class="class-name">ReservationRequest</span>(cart.lines()));
+}
+
+<span class="keyword">private</span> <span class="class-name">ReservationResponse</span> <span class="function">inventoryUnavailable</span>(<span class="class-name">Cart</span> cart, <span class="class-name">Throwable</span> cause) {
+    <span class="keyword">throw new</span> <span class="class-name">InventoryUnavailableException</span>(cause);   <span class="comment">// mapped to a 503 ProblemDetail</span>
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — WHICH TOOL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Spring Framework 7 o Resilience4j?</h2>
+                <p>Spring Framework 7 añadió a su núcleo una resiliencia básica: una anotación <code>@Retryable</code> y una <code>@ConcurrencyLimit</code>, que se activan con <code>@EnableResilientMethods</code>. Para muchos servicios basta con eso. Resilience4j sigue siendo la herramienta cuando necesitas un circuit breaker, un rate limiter o las métricas y los indicadores de salud que los acompañan.</p>
+
+                <table>
+                    <tr><th>Patrón</th><th>Núcleo de Spring Framework 7</th><th>Resilience4j</th></tr>
+                    <tr><td>Timeout</td><td colspan="2">Configúralo en el cliente HTTP (<code>spring.http.serviceclient.&lt;group&gt;.read-timeout</code>): el primero y el más importante</td></tr>
+                    <tr><td>Reintento con backoff</td><td><code>@Retryable</code>, <code>RetryTemplate</code></td><td><code>@Retry</code></td></tr>
+                    <tr><td>Límite de concurrencia / bulkhead</td><td><code>@ConcurrencyLimit</code></td><td><code>@Bulkhead</code> (semáforo o pool de hilos)</td></tr>
+                    <tr class="row-highlight"><td>Circuit breaker</td><td>—</td><td><code>@CircuitBreaker</code></td></tr>
+                    <tr><td>Rate limiter</td><td>—</td><td><code>@RateLimiter</code></td></tr>
+                    <tr><td>Métricas, salud, eventos</td><td>—</td><td>Métricas de Micrometer, indicadores de salud de Actuator y endpoints de eventos</td></tr>
+                </table>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml — Resilience4j en Spring Boot 4</span></figcaption>
+                    <pre><code>&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;io.github.resilience4j&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;resilience4j-spring-boot4&lt;/<span class="keyword">artifactId</span>&gt;
+    &lt;<span class="keyword">version</span>&gt;2.4.0&lt;/<span class="keyword">version</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+<span class="comment">&lt;!-- The annotations are applied by AOP. Spring Boot 4 renamed the starter:
+     spring-boot-starter-aop is now spring-boot-starter-aspectj --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-aspectj&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-actuator&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — RETRY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Retry: solo lo que se puede repetir sin peligro</h2>
+                <p>Un reintento convierte un fallo breve (una conexión cortada, un Pod que se está sustituyendo) en un éxito que quien llama no llega a notar. Solo es seguro cuando hacer la operación dos veces tiene el mismo efecto que hacerla una. Leer el estado de un pago lo es; cobrar un pago no, salvo que el proveedor elimine los duplicados con una clave de idempotencia.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">payment/PaymentStatusClient.java — Spring Framework 7</span></figcaption>
+                    <pre><code><span class="comment">// A GET is idempotent: retrying it cannot charge anyone twice. Only network</span>
+<span class="comment">// errors are retried — a 4xx means the request itself is wrong, and asking</span>
+<span class="comment">// again gives the same answer. The wait doubles each time (200, 400, 800 ms), and</span>
+<span class="comment">// the jitter varies it so that the clients don't all come back at the same moment.</span>
+<span class="annotation">@Retryable</span>(includes = <span class="class-name">ResourceAccessException</span>.<span class="keyword">class</span>,
+           maxRetries = <span class="number">3</span>, delay = <span class="number">200</span>, multiplier = <span class="number">2</span>, jitter = <span class="number">50</span>)
+<span class="keyword">public</span> <span class="class-name">PaymentStatus</span> statusOf(<span class="class-name">String</span> paymentId) {
+    <span class="keyword">return</span> payments.status(paymentId);
+}
+
+<span class="comment">// Once, in a @Configuration class</span>
+<span class="annotation">@EnableResilientMethods</span></code></pre>
+                </figure>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Los reintentos multiplican la carga justo cuando un servicio está en apuros</div>
+                    <p>Tres capas que reintentan tres veces cada una convierten una petición fallida en 64 llamadas al servicio del fondo. Reintenta en un solo sitio, normalmente el más cercano al usuario, con pocos intentos y backoff exponencial con jitter, y no reintentes nunca una llamada que ha agotado el tiempo de espera porque el otro lado está saturado.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — CIRCUIT BREAKER
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Circuit breaker: deja de llamar a lo que está roto</h2>
+                <p>Un circuit breaker observa el resultado de las llamadas recientes. Mientras la mayoría funciona, está <strong>cerrado</strong> y lo deja pasar todo. Cuando la tasa de fallos supera un umbral, <strong>se abre</strong>: las llamadas fallan de inmediato sin llegar a la dependencia, así que quien llama sigue siendo rápido y el servicio que falla tiene margen para recuperarse. Tras una espera deja pasar unas pocas llamadas de prueba (<strong>semiabierto</strong>) y se vuelve a cerrar si funcionan.</p>
+
+                <table>
+                    <tr><th>Estado</th><th>Llamadas</th><th>Pasa a</th></tr>
+                    <tr><td><strong>Cerrado</strong></td><td>Pasan todas; se anotan los resultados</td><td>Abierto, cuando la tasa de fallos de la ventana deslizante llega al umbral</td></tr>
+                    <tr class="row-highlight"><td><strong>Abierto</strong></td><td>No pasa ninguna; cada una falla de inmediato con <code>CallNotPermittedException</code></td><td>Semiabierto, pasado <code>waitDurationInOpenState</code></td></tr>
+                    <tr><td><strong>Semiabierto</strong></td><td>Unas pocas llamadas de prueba</td><td>Cerrado si funcionan, abierto otra vez si fallan</td></tr>
+                </table>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">resources/application.yaml</span></figcaption>
+                    <pre><code><span class="attribute">resilience4j</span>:
+  <span class="attribute">circuitbreaker</span>:
+    <span class="attribute">instances</span>:
+      <span class="attribute">inventory</span>:
+        <span class="attribute">slidingWindowSize</span>: 20                 <span class="comment"># judge the last 20 calls</span>
+        <span class="attribute">minimumNumberOfCalls</span>: 10              <span class="comment"># …but never on fewer than 10</span>
+        <span class="attribute">failureRateThreshold</span>: 50              <span class="comment"># open at 50% failures</span>
+        <span class="attribute">slowCallDurationThreshold</span>: 1s         <span class="comment"># a call over 1 s counts as slow…</span>
+        <span class="attribute">slowCallRateThreshold</span>: 50             <span class="comment"># …and 50% slow calls also open it</span>
+        <span class="attribute">waitDurationInOpenState</span>: 30s
+        <span class="attribute">permittedNumberOfCallsInHalfOpenState</span>: 3
+        <span class="attribute">registerHealthIndicator</span>: <span class="keyword">true</span>
+        <span class="attribute">ignoreExceptions</span>:                      <span class="comment"># a "sold out" answer is not a failure of inventory</span>
+          - com.javadevbible.shop.order.OutOfStockException</code></pre>
+                </figure>
+
+                <aside class="review-note" aria-label="Comentario de code review">
+                    <p class="review-note-label">Comentario de code review</p>
+                    <pre><code><span class="line-del"><span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">ReservationResponse</span>(<span class="keyword">true</span>);   // fallback: assume it's in stock</span>
+<span class="line-add"><span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">InventoryUnavailableException</span>(cause);</span></code></pre>
+                    <p>Un fallback que finge que la reserva funcionó vende stock que quizá no tenemos, y nadie se entera hasta que el almacén no puede enviar. Cuando no hay un valor por defecto seguro, el fallback debe fallar de forma clara: un 503 que el cliente puede reintentar es mejor que un pedido que no podemos servir.</p>
+                </aside>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — BULKHEADS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Bulkheads: cuánto puede ocupar una dependencia</h2>
+                <p>Un bulkhead limita cuántas llamadas a una dependencia puede haber en curso a la vez. Si el servicio de recomendaciones se queda colgado, como mucho 20 peticiones lo esperan; el resto falla rápido, y la compra, que no necesita recomendaciones, conserva su capacidad.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">catalog/RecommendationClient.java</span></figcaption>
+                    <pre><code><span class="comment">// Spring Framework 7: at most 20 concurrent calls; with virtual threads the
+// app no longer runs out of threads, so this limit is what protects the
+// downstream service and the connection pool instead.</span>
+<span class="annotation">@ConcurrencyLimit</span>(<span class="number">20</span>)
+<span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">ProductSummary</span>&gt; <span class="function">recommendationsFor</span>(<span class="class-name">Long</span> customerId) {
+    <span class="keyword">return</span> recommendations.forCustomer(customerId);
+}</code></pre>
+                </figure>
+
+                <p>El <code>@Bulkhead</code> de Resilience4j hace lo mismo con un semáforo, o ejecuta la llamada en su propio pool de hilos pequeño, para que una llamada colgada no pueda ocupar ni siquiera el hilo de quien llama. Cuando se combinan varios patrones, Resilience4j los aplica por defecto en un orden fijo: retry por fuera, después circuit breaker, rate limiter, time limiter, y bulkhead lo más cerca de la llamada. Así el circuit breaker cuenta cada intento.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — OBSERVING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Verlo funcionar: salud, métricas y eventos</h2>
+                <p>Un circuit breaker que se abre en silencio es media funcionalidad. Resilience4j registra métricas de Micrometer para cada instancia (<code>resilience4j.circuitbreaker.state</code>, <code>resilience4j.circuitbreaker.calls</code> por resultado) y, con <code>registerHealthIndicator: true</code> y <code>management.health.circuitbreakers.enabled: true</code>, añade el estado a <code>/actuator/health</code>. Crea una alerta para un circuit breaker que sigue abierto, no para cada llamada fallida.</p>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Deja los circuit breakers fuera de la liveness probe</div>
+                    <p>Un circuito abierto significa que falla una <em>dependencia</em>. Si su indicador de salud forma parte de liveness, Kubernetes reinicia a quien llama, que está sano; lo tienes en la <a href="kubernetes.html">página de Kubernetes</a>. Déjalo en la salida general de salud para los dashboards, o en readiness solo si un Pod de verdad no puede atender nada sin esa dependencia.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Pon un timeout de conexión y de lectura a cada llamada saliente antes de añadir nada más</li>
+                        <li>Reintenta solo operaciones idempotentes, solo con errores transitorios y pocas veces, con backoff exponencial y jitter</li>
+                        <li>Usa un circuit breaker en las llamadas a otros servicios para que una dependencia que falla lo haga rápido</li>
+                        <li>Cuenta las llamadas lentas como fallos en el circuit breaker: la lentitud es el fallo habitual</li>
+                        <li>Ignora las excepciones de negocio (sin stock, validación) en la configuración del circuit breaker</li>
+                        <li>Haz fallbacks honestos: un valor en caché o por defecto solo cuando sea aceptable de verdad; si no, un error claro</li>
+                        <li>Exporta las métricas y crea alertas para los circuitos que siguen abiertos</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No reintentes el cobro de un pago ni ninguna llamada no idempotente sin una clave de idempotencia</li>
+                        <li>No reintentes en todas las capas de una cadena de llamadas</li>
+                        <li>No escribas fallbacks que finjan que todo ha ido bien</li>
+                        <li>No pongas las anotaciones en un método que se llama desde la misma clase: como con <code>@Transactional</code>, se salta el proxy y no pasa nada</li>
+                        <li>No dejes que el circuit breaker de una dependencia decida la liveness de quien la llama</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Cuáles son los tres estados de un circuit breaker?</summary>
+                        <p>Cerrado: las llamadas pasan y se cuentan los fallos. Abierto: las llamadas fallan de inmediato sin llegar a la dependencia. Semiabierto: tras una espera pasan unas pocas llamadas de prueba; si funcionan se cierra el circuito, si fallan se abre otra vez.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué el timeout es lo primero que hay que configurar en una llamada saliente?</summary>
+                        <p>Porque sin él una dependencia lenta retiene el hilo o la conexión de quien llama todo el tiempo que quiera, y las peticiones se acumulan hasta que también falla quien llama. Los demás patrones (retry, circuit breaker) cuentan con que las llamadas terminen en un tiempo acotado.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué llamadas se pueden reintentar sin peligro?</summary>
+                        <p>Las idempotentes, cuya repetición tiene el mismo efecto que una sola llamada (las lecturas y las escrituras con una clave de idempotencia), y solo con errores transitorios como un fallo de conexión o un 503, no con un 400 ni con un error de validación.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Explica cómo un servicio dependiente lento puede causar un fallo en cascada y qué patrones lo detienen.</summary>
+                        <p>Cada petición a quien llama espera a la dependencia lenta y retiene un hilo, una conexión o memoria; siguen llegando peticiones, así que los recursos se agotan y quien llama deja de responder incluso a las que no necesitan esa dependencia. Después, quienes lo llaman a él se ralentizan de la misma forma. Los timeouts acotan cada espera, un bulkhead acota cuántas esperas puede haber, y un circuit breaker deja de hacer las llamadas cuando la tasa de fallos muestra que la dependencia no está sana.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué los reintentos pueden empeorar una caída y cómo se reintenta con responsabilidad?</summary>
+                        <p>Los reintentos añaden carga justo cuando la dependencia está saturada, y los de varias capas se multiplican: tres capas con tres reintentos hacen 64 llamadas a partir de una petición. Reintenta en un solo sitio, pocas veces, con backoff exponencial y jitter para que los clientes no reintenten a la vez, solo con errores transitorios, y combínalo con un circuit breaker para que los reintentos paren cuando la dependencia esté claramente caída.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuándo debe devolver un fallback un valor por defecto y cuándo debe fallar?</summary>
+                        <p>Devuelve un valor por defecto cuando una respuesta degradada sea aceptable de verdad: ninguna recomendación, o una lista de productos en caché. Falla cuando que el resultado sea correcto importe (una reserva de stock o un pago), porque un éxito falso crea datos inconsistentes que aparecen mucho después. En ese caso, el fallback debe lanzar un error claro ante el que el cliente pueda actuar, como un 503 con problem details.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Spring Framework 7 tiene @Retryable y @ConcurrencyLimit. ¿Por qué añadirías todavía Resilience4j?</summary>
+                        <p>Por los patrones que no ofrece el núcleo de Spring: circuit breakers, rate limiters y time limiters, más la configuración por instancia, las métricas de Micrometer, los indicadores de salud y los endpoints de eventos que permiten observarlos en producción. Un servicio que solo necesita reintentos sencillos y un tope de concurrencia puede quedarse solo con Spring.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="microservices.html" class="related-link"><span class="related-icon">🧩</span>Microservicios con Spring Boot</a> <a href="kubernetes.html" class="related-link"><span class="related-icon">☸️</span>Kubernetes para Spring Boot</a> <a href="../spring/rest.html" class="related-link"><span class="related-icon">🌐</span>Spring REST</a> <a href="../advanced/thread-pools.html" class="related-link"><span class="related-icon">🧵</span>Pools de hilos</a> <a href="observability.html" class="related-link"><span class="related-icon">🔭</span>Observabilidad para Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

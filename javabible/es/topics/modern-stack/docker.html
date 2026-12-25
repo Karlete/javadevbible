@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docker para Spring Boot: Dockerfile, capas y Compose - JavaDev Bible</title>
+    <meta name="description" content="Empaquetar una aplicación Spring Boot como imagen: un Dockerfile por capas, buildpacks, la caché AOT de Java 25, los límites de memoria de la JVM y Compose.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/docker.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/docker.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/docker.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/docker.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Docker para Spring Boot: Dockerfile, capas y Compose">
+    <meta property="og:description" content="Empaquetar una aplicación Spring Boot como imagen: un Dockerfile por capas, buildpacks, la caché AOT de Java 25, los límites de memoria de la JVM y Compose.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/docker.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Docker para Spring Boot",
+              "name": "Docker para Spring Boot: Dockerfile, capas y Compose",
+              "description": "Empaquetar una aplicación Spring Boot como imagen: un Dockerfile por capas, buildpacks, la caché AOT de Java 25, los límites de memoria de la JVM y Compose.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/docker.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Stack moderno de Spring",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Stack moderno de Spring",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#modern-stack"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Docker para Spring Boot",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/docker.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#modern-stack">Stack moderno de Spring</a> / Docker para Spring Boot
+            </nav>
+            <h1>Docker para Spring Boot</h1>
+            <p class="topic-subtitle">De un fat JAR copiado en una imagen a un build por capas que se reconstruye en segundos, más los ajustes de memoria y de parada de la JVM que suelen estar mal en los contenedores, y un fichero de Compose que levanta Postgres y Kafka junto a la tienda en cualquier máquina</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-11-27">noviembre de 2026</time></p>
+            <a href="../../index.html#modern-stack" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué es una imagen de contenedor y por qué «en mi máquina funciona» deja de ser una excusa</h2>
+                <p>Un JAR de Spring Boot no es autosuficiente. Necesita un runtime de Java concreto, las librerías adecuadas del sistema operativo, variables de entorno y, en el caso de la tienda, una base de datos PostgreSQL y un broker de Kafka. Cada máquina que lo ejecuta tiene que ofrecer todo eso, y cada una lo ofrece de forma un poco distinta.</p>
+
+                <p>Una <strong>imagen de contenedor</strong> empaqueta la aplicación junto con el runtime y el sistema de ficheros que espera: una pila de <em>capas</em> de solo lectura, cada una resultado de una instrucción de un <code>Dockerfile</code>. Un <strong>contenedor</strong> es un proceso en marcha arrancado desde una imagen y aislado por el kernel de Linux (namespaces para lo que puede ver, cgroups para cuánta CPU y memoria puede usar). La misma imagen se ejecuta en un portátil, en CI y en producción, así que la diferencia entre entornos se reduce a la configuración.</p>
+
+                <p>Escribir un Dockerfile que <em>funcione</em> son tres líneas. Lo que tiene mérito es escribir uno que construya rápido, arranque rápido, se pare limpiamente y respete los límites de memoria:</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">Dockerfile — funciona, y está mal por cinco motivos</span></figcaption>
+                    <pre><code><span class="comment"># Deprecated image, and "latest" changes under you between two builds</span>
+<span class="keyword">FROM</span> openjdk:latest
+<span class="comment"># The whole 80 MB fat JAR is ONE layer: every commit invalidates it,
+# so every deploy pushes and pulls all the dependencies again</span>
+<span class="keyword">COPY</span> target/shop.jar /app.jar
+<span class="comment"># Runs as root, and the shell form starts /bin/sh as PID 1:
+# docker stop sends SIGTERM to the shell, which does not forward it to Java</span>
+<span class="keyword">ENTRYPOINT</span> java -jar /app.jar</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">Dockerfile — por capas, con versión fija y sin root</span></figcaption>
+                    <pre><code><span class="comment"># Stage 1: split the fat JAR into layers that change at different speeds</span>
+<span class="keyword">FROM</span> eclipse-temurin:25-jre <span class="keyword">AS</span> builder
+<span class="keyword">WORKDIR</span> /builder
+<span class="keyword">COPY</span> target/shop.jar application.jar
+<span class="keyword">RUN</span> java -Djarmode=tools -jar application.jar extract --layers --destination extracted
+
+<span class="comment"># Stage 2: the runtime image. A JRE, not a JDK: no compiler in production</span>
+<span class="keyword">FROM</span> eclipse-temurin:25-jre
+<span class="keyword">RUN</span> useradd --system --uid 1001 shop
+<span class="keyword">USER</span> shop
+<span class="keyword">WORKDIR</span> /application
+<span class="comment"># Least volatile first: a code-only change rebuilds and ships just the last layer</span>
+<span class="keyword">COPY</span> --from=builder /builder/extracted/dependencies/ ./
+<span class="keyword">COPY</span> --from=builder /builder/extracted/spring-boot-loader/ ./
+<span class="keyword">COPY</span> --from=builder /builder/extracted/snapshot-dependencies/ ./
+<span class="keyword">COPY</span> --from=builder /builder/extracted/application/ ./
+<span class="comment"># Exec form: java is PID 1 and receives SIGTERM directly, so graceful shutdown works</span>
+<span class="keyword">ENTRYPOINT</span> [<span class="string">"java"</span>, <span class="string">"-jar"</span>, <span class="string">"application.jar"</span>]</code></pre>
+                </figure>
+
+                <table>
+                    <tr><th>Problema de la versión ingenua</th><th>Qué cuesta</th><th>Solución</th></tr>
+                    <tr><td>Una sola capa para todo el JAR</td><td>Cada despliegue envía ~80 MB de dependencias que no han cambiado</td><td>Extracción por capas, primero la menos cambiante</td></tr>
+                    <tr><td><code>openjdk:latest</code></td><td>Builds que no se pueden reproducir; la imagen oficial <code>openjdk</code> está obsoleta</td><td>Una imagen con mantenimiento y versión mayor fija</td></tr>
+                    <tr><td>JDK completo en ejecución</td><td>Imagen más grande y un compilador a mano de un atacante</td><td>Etapa final con JRE</td></tr>
+                    <tr><td>Ejecutar como root</td><td>Quien escape del contenedor empieza con privilegios de root</td><td><code>USER</code> con un UID fijo</td></tr>
+                    <tr><td><code>ENTRYPOINT</code> en forma shell</td><td>SIGTERM nunca llega a la JVM; SIGKILL corta los pedidos en curso</td><td>Forma exec (array JSON)</td></tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — LAYERS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Las capas y la caché de build: por qué importa el orden</h2>
+                <p>Cada instrucción que cambia el sistema de ficheros (<code>COPY</code>, <code>RUN</code>, <code>ADD</code>) produce una capa, identificada por un hash de su contenido. Docker reutiliza una capa de la caché solo si esa instrucción <em>y todas las anteriores</em> no han cambiado. En cuanto cambia una capa, se reconstruyen todas las siguientes, y cada push al registro y cada pull de un servidor transfieren solo las capas que el otro lado no tiene.</p>
+
+                <p>Por eso el orden de las instrucciones <code>COPY</code> es una decisión de rendimiento. El modo tools de Spring Boot (<code>-Djarmode=tools</code>, que sustituye al antiguo modo <code>layertools</code>) divide el fat JAR en cuatro directorios, para que puedan ser cuatro capas:</p>
+
+                <table>
+                    <tr><th>Capa</th><th>Contenido</th><th>Cambia cuando</th></tr>
+                    <tr><td><code>dependencies</code></td><td>JARs de versiones publicadas: Spring, Hibernate, el cliente de Kafka…</td><td>Actualizas una librería, unas pocas veces al mes</td></tr>
+                    <tr><td><code>spring-boot-loader</code></td><td>El lanzador que arranca la estructura extraída</td><td>Actualizas Spring Boot</td></tr>
+                    <tr><td><code>snapshot-dependencies</code></td><td>JARs <code>-SNAPSHOT</code>, por ejemplo una librería interna en desarrollo</td><td>A menudo, durante el desarrollo</td></tr>
+                    <tr class="row-highlight"><td><code>application</code></td><td>Tus clases y <code>application.yaml</code></td><td>En cada commit</td></tr>
+                </table>
+
+                <p>Con este orden, un commit que solo toca <code>OrderService</code> reconstruye y envía una capa de unos cientos de kilobytes; la capa de dependencias sigue en la caché del runner de CI, en el registro y en cada nodo que ya se descargó la versión anterior.</p>
+
+                <div class="info-box note">
+                    <div class="info-box-title">La estructura extraída también arranca más rápido</div>
+                    <p>La etapa final no ejecuta el fat JAR. Ejecuta un <code>application.jar</code> que contiene solo tu código y hace referencia a los JARs de dependencias extraídos en el sistema de ficheros. Cargar clases desde ficheros normales es más rápido que desempaquetar JARs anidados, y es la estructura que exigen la caché AOT y CDS: una caché entrenada con el fat JAR no tiene ningún efecto.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — AOT CACHE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Arranque más rápido: la caché AOT en Java 25</h2>
+                <p>Una aplicación Spring Boot pasa la mayor parte del arranque cargando, enlazando e inicializando miles de clases. La JVM puede grabar ese trabajo durante una <em>ejecución de entrenamiento</em> y guardarlo en un fichero de <strong>caché AOT</strong>; el siguiente arranque mapea la caché en vez de repetir el trabajo. Spring Boot admite la caché AOT a partir de Java 25; en versiones anteriores de Java el equivalente, con una mejora menor, es Class Data Sharing (CDS).</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-label">Corrección</span> <span class="code-path">Dockerfile — etapa final con caché AOT</span></figcaption>
+                    <pre><code><span class="keyword">COPY</span> --from=builder /builder/extracted/application/ ./
+<span class="line-add"><span class="comment"># Training run: start the context, record class loading, exit after refresh</span></span>
+<span class="line-add"><span class="keyword">RUN</span> java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh \</span>
+<span class="line-add">        -Dspring.profiles.active=training -jar application.jar</span>
+<span class="line-del"><span class="keyword">ENTRYPOINT</span> [<span class="string">"java"</span>, <span class="string">"-jar"</span>, <span class="string">"application.jar"</span>]</span>
+<span class="line-add"><span class="keyword">ENTRYPOINT</span> [<span class="string">"java"</span>, <span class="string">"-XX:AOTCache=app.aot"</span>, <span class="string">"-jar"</span>, <span class="string">"application.jar"</span>]</span></code></pre>
+                </figure>
+
+                <p>La ejecución de entrenamiento ocurre <em>durante <code>docker build</code></em> y refresca el contexto completo de la aplicación. En la tienda eso significa que Flyway quiere migrar una base de datos y Hibernate quiere leer metadatos JDBC, y dentro de un build no hay base de datos. Un perfil dedicado mantiene el entrenamiento alejado de los sistemas externos:</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">src/main/resources/application-training.yaml</span></figcaption>
+                    <pre><code><span class="comment"># Active only for the training run inside docker build</span>
+<span class="attribute">spring</span>:
+  <span class="attribute">flyway</span>:
+    <span class="attribute">enabled</span>: <span class="keyword">false</span>
+  <span class="attribute">jpa</span>:
+    <span class="attribute">properties</span>:
+      <span class="comment"># Hibernate needs the dialect up front when it may not ask the database</span>
+      <span class="attribute">hibernate.boot.allow_jdbc_metadata_access</span>: <span class="keyword">false</span>
+      <span class="attribute">hibernate.dialect</span>: org.hibernate.dialect.PostgreSQLDialect</code></pre>
+                </figure>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">La caché está ligada a un build concreto</div>
+                    <p>Una caché AOT solo vale para la aplicación exacta y la JVM exacta que la produjeron. Entrénala en el mismo Dockerfile y sobre la misma imagen base que la imagen que la usa; nunca copies un <code>app.aot</code> entre builds. Y mide: la mejora depende de cuánto del arranque es cargar clases y cuánto es, por ejemplo, esperar a un pool de conexiones.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — BUILDPACKS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Sin Dockerfile: Cloud Native Buildpacks</h2>
+                <p>Los plugins de Spring Boot para Maven y Gradle pueden construir una imagen OCI sin Dockerfile, con los buildpacks de Paketo. El plugin detecta la versión de Java del build, elige un JRE adecuado, aplica la misma división en capas y produce una imagen que no se ejecuta como root:</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">terminal</span></figcaption>
+                    <pre><code><span class="comment"># Maven — the image is named after artifactId:version by default</span>
+./mvnw spring-boot:build-image -Dspring-boot.build-image.imageName=registry.example.com/shop:1.4.0
+
+<span class="comment"># Gradle</span>
+./gradlew bootBuildImage --imageName=registry.example.com/shop:1.4.0</code></pre>
+                </figure>
+
+                <table>
+                    <tr><th></th><th>Dockerfile</th><th>Buildpacks</th></tr>
+                    <tr><td>Control</td><td>Total: imagen base, usuarios, paquetes adicionales, entrypoint</td><td>Configuración mediante variables de entorno <code>BP_*</code></td></tr>
+                    <tr><td>Mantenimiento</td><td>Tú actualizas la imagen base y mantienes el fichero al día</td><td>Al reconstruir se incorporan los JRE y paquetes del sistema corregidos</td></tr>
+                    <tr><td>Necesita</td><td>Solo Docker</td><td>Un daemon de Docker para el build; descarga imágenes builder</td></tr>
+                    <tr><td>Dónde encaja</td><td>Equipos con convenciones de plataforma o runtimes poco habituales</td><td>Equipos que quieren un valor por defecto seguro sin mantener un Dockerfile</td></tr>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Al actualizar a Spring Boot 4.2 cambia la imagen de debajo</div>
+                    <p>Spring Boot 4.2 cambió el builder por defecto a <code>paketobuildpacks/ubuntu-resolute-builder</code>, así que el mismo comando produce ahora una imagen sobre Ubuntu 26.04. Define el builder de forma explícita como <code>paketobuildpacks/builder-noble-java-tiny</code> si necesitas mantener la base anterior mientras pruebas la nueva. Si la imagen incluye Spring Cloud Bindings de Paketo, una aplicación 4.2 falla al arrancar salvo que se ponga <code>BP_SPRING_CLOUD_BINDINGS_DISABLED=true</code> al construirla.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — THE JVM INSIDE A CONTAINER
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>La JVM dentro de un contenedor: memoria y parada</h2>
+
+                <h3>Memoria: el heap por defecto es una cuarta parte del límite</h3>
+                <p>La JVM sabe que está en un contenedor: lee el límite de memoria del cgroup, no la RAM del host. Pero su heap máximo por defecto es el <strong>25% de ese límite</strong>. Un contenedor de la tienda limitado a 2 GiB obtiene un heap de 512 MiB y deja 1.5 GiB sin usar. O bien, si alguien lo «arregla» con <code>-Xmx2g</code>, el heap más el metaspace, las pilas de los hilos y los buffers directos superan el límite y el kernel mata el contenedor (código de salida 137, OOMKilled) sin ningún <code>OutOfMemoryError</code> en los logs.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">compose.yaml — servicio shop (fragmento)</span></figcaption>
+                    <pre><code>  <span class="attribute">shop</span>:
+    <span class="attribute">image</span>: registry.example.com/shop:1.4.0
+    <span class="attribute">deploy</span>:
+      <span class="attribute">resources</span>:
+        <span class="attribute">limits</span>:
+          <span class="attribute">memory</span>: 2g
+    <span class="attribute">environment</span>:
+      <span class="comment"># A percentage follows the limit when ops change it; -Xmx would not.
+      # 75% leaves room for metaspace, thread stacks and direct buffers.</span>
+      <span class="attribute">JAVA_TOOL_OPTIONS</span>: <span class="string">"-XX:MaxRAMPercentage=75"</span></code></pre>
+                </figure>
+
+                <h3>Parada: dos timeouts que tienen que concordar</h3>
+                <p><code>docker stop</code> envía SIGTERM, espera (10 segundos por defecto) y después envía SIGKILL. Desde Spring Boot 3.4, el graceful shutdown está activado por defecto: al recibir SIGTERM, el servidor embebido deja de aceptar peticiones y deja terminar las que están en curso, durante un máximo de <code>spring.lifecycle.timeout-per-shutdown-phase</code> (30 segundos por defecto). Si el plazo de Docker es más corto que el de Spring, gana Docker: una compra a medias en <code>OrderService.placeOrder()</code> se corta en mitad de la petición.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">compose.yaml + application.yaml</span></figcaption>
+                    <pre><code><span class="comment"># compose.yaml — give the container more time than Spring needs</span>
+  <span class="attribute">shop</span>:
+    <span class="attribute">stop_grace_period</span>: 40s
+
+<span class="comment"># application.yaml — the budget for finishing in-flight requests</span>
+<span class="attribute">spring</span>:
+  <span class="attribute">lifecycle</span>:
+    <span class="attribute">timeout-per-shutdown-phase</span>: 30s</code></pre>
+                </figure>
+                <p>Nada de esto funciona con un <code>ENTRYPOINT</code> en forma shell: la señal llega a <code>/bin/sh</code>, Java nunca la ve, y el contenedor siempre muere por SIGKILL al terminar el plazo.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — COMPOSE FOR LOCAL DEVELOPMENT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Docker Compose: Postgres y Kafka en la máquina de cada desarrollador</h2>
+                <p>La tienda necesita PostgreSQL para los pedidos y Kafka para los eventos <code>OrderPlaced</code> que consume el módulo de notificaciones. Instalar los dos en cada portátil, en las versiones correctas, es el clásico primer día perdido. Un <code>compose.yaml</code> en el repositorio los describe una sola vez:</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">compose.yaml</span></figcaption>
+                    <pre><code><span class="attribute">services</span>:
+  <span class="attribute">postgres</span>:
+    <span class="attribute">image</span>: postgres:19
+    <span class="attribute">environment</span>:
+      <span class="attribute">POSTGRES_DB</span>: shop
+      <span class="attribute">POSTGRES_USER</span>: shop
+      <span class="attribute">POSTGRES_PASSWORD</span>: shop      <span class="comment"># local only — never a real secret in compose.yaml</span>
+    <span class="attribute">ports</span>:
+      - <span class="string">"5432"</span>                    <span class="comment"># random host port: no clash with a local Postgres</span>
+    <span class="attribute">healthcheck</span>:
+      <span class="comment"># "Port open" is not "ready to accept queries"; pg_isready is</span>
+      <span class="attribute">test</span>: [<span class="string">"CMD-SHELL"</span>, <span class="string">"pg_isready -U shop -d shop"</span>]
+      <span class="attribute">interval</span>: 2s
+      <span class="attribute">retries</span>: 15
+
+  <span class="attribute">kafka</span>:
+    <span class="attribute">image</span>: apache/kafka:4.4.0          <span class="comment"># default config: one KRaft broker (Kafka 4 has no ZooKeeper)</span>
+    <span class="attribute">ports</span>:
+      <span class="comment"># Fixed, unlike Postgres: the broker advertises localhost:9092 to its clients,
+      # and Spring Boot's default spring.kafka.bootstrap-servers is localhost:9092</span>
+      - <span class="string">"9092:9092"</span></code></pre>
+                </figure>
+
+                <p>Añade el módulo <code>spring-boot-docker-compose</code> y Spring Boot hace el resto al arrancar: ejecuta <code>docker compose up</code>, espera a que los contenedores estén listos y crea <em>service connections</em> a partir de los que reconoce; para Postgres, la URL JDBC con el puerto asignado al azar, el usuario y la contraseña. No hay ningún <code>spring.datasource.url</code> que mantener sincronizado con el fichero de Compose. Kafka no está en esa lista para Docker Compose (Testcontainers sí lo admite), y por eso el broker mantiene un puerto fijo que coincide con el servidor bootstrap por defecto de Spring Boot.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml (fragmento)</span></figcaption>
+                    <pre><code>&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-docker-compose&lt;/<span class="keyword">artifactId</span>&gt;
+    <span class="comment">&lt;!-- optional: never packaged into the production JAR --&gt;</span>
+    &lt;<span class="keyword">optional</span>&gt;true&lt;/<span class="keyword">optional</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                </figure>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El soporte de Compose es para desarrollo, no para tests ni producción</div>
+                    <p>En los tests se omite por defecto, y en el JAR empaquetado no hace nada porque el módulo es opcional. Para los tests de integración, Testcontainers arranca contenedores desechables en cada ejecución con el mismo mecanismo de service connections; en producción, la plataforma (Kubernetes, una base de datos gestionada, un Kafka gestionado) aporta los servicios y la configuración llega del entorno.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Extrae el JAR con <code>-Djarmode=tools … extract --layers</code> y copia las capas de la menos a la más cambiante</li>
+                        <li>Fija la imagen base a una versión mayor (<code>eclipse-temurin:25-jre</code>) y reconstruye con regularidad para incorporar sus parches de seguridad</li>
+                        <li>Usa un JRE en la etapa final y ejecuta con un usuario que no sea root y tenga un UID fijo</li>
+                        <li>Usa la forma exec de <code>ENTRYPOINT</code> para que la JVM reciba SIGTERM</li>
+                        <li>Dimensiona el heap con <code>-XX:MaxRAMPercentage</code> para que siga el límite del contenedor</li>
+                        <li>Haz que el plazo de parada del orquestador sea mayor que <code>spring.lifecycle.timeout-per-shutdown-phase</code></li>
+                        <li>Mantén un <code>.dockerignore</code> (<code>target/</code> menos el JAR, <code>.git</code>, carpetas del IDE) para que el contexto de build sea pequeño</li>
+                        <li>Inyecta la configuración y los secretos en ejecución, con variables de entorno o el almacén de secretos de la plataforma</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No copies el fat JAR como una sola capa: cada despliegue vuelve a enviar todas las dependencias</li>
+                        <li>No uses <code>latest</code> ni la imagen obsoleta <code>openjdk</code></li>
+                        <li>No fijes <code>-Xmx</code> igual al límite del contenedor: la memoria fuera del heap hace que se supere y el contenedor acaba OOMKilled sin ningún error de Java</li>
+                        <li>No metas en la imagen contraseñas, claves de API ni los secretos de <code>application-prod.yaml</code>: cualquiera que pueda descargarla puede leer todas sus capas</li>
+                        <li>No construyas el JAR con Maven dentro de la imagen final: constrúyelo en CI (o en una etapa builder) y entrega solo el resultado</li>
+                        <li>No reutilices una caché AOT o un archivo CDS entre builds o versiones de la JVM</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Cuál es la diferencia entre una imagen y un contenedor?</summary>
+                        <p>Una imagen es un sistema de ficheros por capas y de solo lectura, más metadatos (el entrypoint, el entorno, los puertos expuestos). Un contenedor es un proceso en marcha arrancado desde una imagen, con una fina capa de escritura encima y su propia vista aislada de los procesos, la red y el sistema de ficheros. Una imagen puede dar lugar a tantos contenedores a la vez como quieras: tres réplicas de la tienda son tres contenedores de la misma imagen.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué copiar las dependencias y el código de la aplicación en capas separadas?</summary>
+                        <p>Docker guarda las capas en caché y reutiliza una solo si ella y todas las anteriores no han cambiado. Las dependencias cambian poco y son grandes; el código de la aplicación cambia en cada commit y es pequeño. Si se copian primero las dependencias, un cambio de código reconstruye y transfiere solo la pequeña capa de la aplicación en vez del fat JAR entero.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué aporta un build en varias etapas?</summary>
+                        <p>Una etapa builder puede contener herramientas que solo hacen falta para producir el artefacto (aquí, extraer el JAR; en otros montajes, Maven y un JDK), y la etapa final copia solo el resultado. La imagen de ejecución se queda pequeña y no contiene nada que un atacante pueda usar para compilar o descargar código.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cómo encuentra la aplicación de la tienda la base de datos que ha arrancado Docker Compose?</summary>
+                        <p>Con <code>spring-boot-docker-compose</code> en el classpath, Spring Boot arranca los servicios de <code>compose.yaml</code>, los reconoce por el nombre de la imagen o por la etiqueta <code>org.springframework.boot.service-connection</code>, y crea los detalles de conexión a partir de los contenedores en marcha, incluido el puerto del host que asignó Docker. En desarrollo local no hace falta <code>spring.datasource.url</code>.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un contenedor de Spring Boot en producción se reinicia con el código de salida 137 y no hay ningún <code>OutOfMemoryError</code> en los logs. ¿Qué ha pasado y cómo lo arreglas?</summary>
+                        <p>137 es 128 + 9: el proceso recibió SIGKILL, y si no había una petición de parada en curso, es el OOM killer del kernel haciendo cumplir el límite de memoria del cgroup. La JVM no lanzó nada porque el heap no estaba lleno: fue el <em>proceso</em> el que superó el límite, con el heap más el metaspace, las pilas de los hilos (cientos de hilos de petición), los buffers directos (Netty, el cliente de Kafka), la caché de código y el gasto del GC. La causa habitual es un <code>-Xmx</code> cercano al límite. Solución: dimensiona el heap como porcentaje (<code>-XX:MaxRAMPercentage=70–75</code>), mide el uso fuera del heap con Native Memory Tracking, limita lo que crece sin tope (pools de hilos, memoria directa) y solo entonces sube el límite, si las mediciones lo justifican.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Los despliegues pierden unas pocas peticiones de compra cada vez que se sustituye un pod o un contenedor, incluso con el graceful shutdown activado. ¿Dónde miras?</summary>
+                        <p>Primero, el entrypoint: en forma shell, <code>/bin/sh</code> es el PID 1 y se traga SIGTERM, así que la JVM siempre muere por SIGKILL al acabar el plazo. Segundo, los dos timeouts: si el plazo del orquestador (10s en Docker, 30s en Kubernetes) no es mayor que <code>spring.lifecycle.timeout-per-shutdown-phase</code>, las peticiones largas se cortan. Tercero, el enrutado del tráfico: el balanceador de carga puede seguir enviando peticiones un momento después de SIGTERM; readiness tiene que pasar antes a «no listo». Spring Boot lo hace al pararse, y en Kubernetes una breve espera en <code>preStop</code> cubre el intervalo hasta que se actualizan los endpoints.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Buildpacks o un Dockerfile escrito a mano? ¿Cómo lo decides?</summary>
+                        <p>Los buildpacks dan una imagen segura, por capas y sin root, sin ningún fichero que mantener, y al reconstruir se incorporan los JRE y paquetes del sistema corregidos: la opción por defecto correcta para equipos sin convenciones de plataforma. Un Dockerfile gana cuando necesitas control: una imagen base impuesta, un paquete adicional del sistema, un entrypoint propio, un entrenamiento AOT con un perfil concreto, o builds sin acceso a las imágenes builder. En los dos casos las propiedades importantes son las mismas: capas, un JRE, sin root, entrypoint en forma exec y versiones fijas.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>La caché AOT aceleró el arranque en local, pero en la imagen desplegada no se nota. ¿Qué puede fallar?</summary>
+                        <p>La caché solo vale para la misma aplicación y la misma JVM que la grabaron, y solo cuando la aplicación se ejecuta desde la estructura extraída. Causas habituales: se entrenó con el fat JAR o sobre otra imagen base; se copió de otro build; el entrypoint no pasa <code>-XX:AOTCache</code>; o la imagen de ejecución usa un build del JDK distinto del de la etapa de entrenamiento. Entrena dentro del mismo Dockerfile, sobre la misma imagen base y con el <code>application.jar</code> extraído.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../servers/war-jar.html" class="related-link"><span class="related-icon">📦</span>Ficheros WAR frente a JAR</a> <a href="../spring/boot.html" class="related-link"><span class="related-icon">🍃</span>Fundamentos de Spring Boot</a> <a href="../spring/profiles.html" class="related-link"><span class="related-icon">🔀</span>Perfiles y entornos</a> <a href="../tools/cicd.html" class="related-link"><span class="related-icon">🔁</span>Fundamentos de CI/CD</a> <a href="kafka.html" class="related-link"><span class="related-icon">📨</span>Apache Kafka con Spring Boot</a> <a href="kubernetes.html" class="related-link"><span class="related-icon">☸️</span>Kubernetes para Spring Boot</a> <a href="../advanced/garbage-collection.html" class="related-link"><span class="related-icon">♻️</span>Recolección de basura</a> <a href="testcontainers.html" class="related-link"><span class="related-icon">🧫</span>Testcontainers con Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

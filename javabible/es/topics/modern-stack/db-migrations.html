@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migraciones de base de datos con Flyway - JavaDev Bible</title>
+    <meta name="description" content="Migraciones versionadas para Spring Boot con Flyway: nombres, tabla de historial, expand and contract para cambios sin parada, y dónde encaja Liquibase.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/db-migrations.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/db-migrations.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/db-migrations.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/db-migrations.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Migraciones de base de datos con Flyway">
+    <meta property="og:description" content="Migraciones versionadas para Spring Boot con Flyway: nombres, tabla de historial, expand and contract para cambios sin parada, y dónde encaja Liquibase.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/db-migrations.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Migraciones de base de datos: Flyway y Liquibase",
+              "name": "Migraciones de base de datos con Flyway",
+              "description": "Migraciones versionadas para Spring Boot con Flyway: nombres, tabla de historial, expand and contract para cambios sin parada, y dónde encaja Liquibase.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/db-migrations.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Stack moderno de Spring",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Stack moderno de Spring",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#modern-stack"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Migraciones de base de datos: Flyway y Liquibase",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/db-migrations.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#modern-stack">Stack moderno de Spring</a> / Migraciones de base de datos
+            </nav>
+            <h1>Migraciones de base de datos: Flyway y Liquibase</h1>
+            <p class="topic-subtitle">El esquema de la tienda como ficheros SQL versionados en Git, aplicados en orden en todos los entornos, y cómo cambiar una tabla que producción está leyendo y escribiendo mientras la usan tres Pods de dos versiones distintas</p>
+            <p class="reviewed-stamp">Comprobado con Spring Boot 4.2 · Flyway 12 · PostgreSQL 19 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#modern-stack" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué es una migración de base de datos y por qué Hibernate no debe escribir tu esquema</h2>
+                <p>Una <strong>migración</strong> es un cambio versionado del esquema de la base de datos (una tabla nueva, una columna, un índice) guardado como un fichero en el proyecto. Una herramienta de migraciones como <strong>Flyway</strong> aplica los ficheros en orden de versión y anota cuáles ha ejecutado ya cada base de datos, así que todos los entornos, desde el portátil de quien desarrolla hasta producción, llegan al mismo esquema por los mismos pasos.</p>
+
+                <p>El problema que evita es que los esquemas diverjan: scripts SQL ejecutados a mano y olvidados en un entorno, o Hibernate creando y modificando tablas al arrancar. Esto último parece cómodo, y es como empiezan muchos proyectos.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">resources/application.yaml — el esquema es de Hibernate</span></figcaption>
+                    <pre><code><span class="attribute">spring</span>:
+  <span class="attribute">jpa</span>:
+    <span class="attribute">hibernate</span>:
+      <span class="attribute">ddl-auto</span>: update   <span class="comment"># "keep the tables in line with the entities"</span>
+<span class="comment"># It adds columns but never drops or renames them, so a renamed field leaves
+# the old column behind with NOT NULL and inserts start failing. It cannot
+# migrate data, there is no record of what changed when, and two Pods
+# starting at once both try to ALTER the same table.</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">resources/db/migration/ + application.yaml</span></figcaption>
+                    <pre><code>db/migration/
+├── V1__create_customers_and_products.sql
+├── V2__create_orders_and_order_items.sql
+├── V3__create_stock_levels.sql
+└── V4__add_placed_at_to_orders.sql      <span class="comment"># reviewed, versioned, applied once per database</span>
+
+<span class="attribute">spring</span>:
+  <span class="attribute">jpa</span>:
+    <span class="attribute">hibernate</span>:
+      <span class="attribute">ddl-auto</span>: validate   <span class="comment"># Hibernate only checks the schema matches the entities</span></code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — HOW FLYWAY WORKS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cómo funciona Flyway</h2>
+                <p>Al arrancar, antes de inicializar JPA, Spring Boot ejecuta Flyway contra el <code>DataSource</code> de la aplicación. Flyway lee la tabla <code>flyway_schema_history</code>, la compara con los ficheros de <code>classpath:db/migration</code> y aplica los que faltan en orden de versión. En PostgreSQL cada uno va en su propia transacción, así que una migración que falla no deja cambios a medias.</p>
+
+                <table>
+                    <tr><th>Fichero</th><th>Significado</th></tr>
+                    <tr class="row-highlight"><td><code>V3__create_stock_levels.sql</code></td><td>Versionada: se ejecuta exactamente una vez, en orden de versión. Nunca se edita después de haberse ejecutado en algún sitio</td></tr>
+                    <tr><td><code>V3_1__backfill_stock_levels.sql</code></td><td>Las versiones pueden tener partes: 3.1 va después de la 3 y antes de la 4</td></tr>
+                    <tr><td><code>R__order_summary_view.sql</code></td><td>Repetible: se vuelve a ejecutar cuando cambia su contenido; para vistas y funciones que se sustituyen enteras</td></tr>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Una migración aplicada es inmutable</div>
+                    <p>Flyway guarda un checksum de cada migración que ha ejecutado. Si editas <code>V3__create_stock_levels.sql</code> después de que llegue a un entorno compartido, el siguiente arranque falla en la validación, porque esa base de datos se construyó con la versión antigua. Un error en una migración aplicada se corrige con otra migración, <code>V5__fix_stock_levels_default.sql</code>.</p>
+                </div>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml</span></figcaption>
+                    <pre><code><span class="comment">&lt;!-- Spring Boot 4 has a dedicated starter; Flyway 10+ ships database support as
+     separate modules, so PostgreSQL needs its own. Versions come from Boot. --&gt;</span>
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-flyway&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;
+    &lt;<span class="keyword">groupId</span>&gt;org.flywaydb&lt;/<span class="keyword">groupId</span>&gt;
+    &lt;<span class="keyword">artifactId</span>&gt;flyway-database-postgresql&lt;/<span class="keyword">artifactId</span>&gt;
+&lt;/<span class="keyword">dependency</span>&gt;</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — THE SHOP'S MIGRATIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El esquema de la tienda como migraciones</h2>
+                <p>Las migraciones son SQL normal para la base de datos que usas, así que pueden aprovechar todo lo que ofrece PostgreSQL (restricciones, índices parciales, <code>CHECK</code>) y que un esquema generado por un ORM deja fuera.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">db/migration/V2__create_orders_and_order_items.sql</span></figcaption>
+                    <pre><code><span class="keyword">CREATE TABLE</span> orders (
+    id           <span class="keyword">BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY</span>,
+    customer_id  <span class="keyword">BIGINT NOT NULL REFERENCES</span> customers (id),
+    status       <span class="keyword">VARCHAR</span>(<span class="number">20</span>) <span class="keyword">NOT NULL CHECK</span> (status <span class="keyword">IN</span> (<span class="string">'PENDING'</span>, <span class="string">'PAID'</span>, <span class="string">'SHIPPED'</span>, <span class="string">'DELIVERED'</span>, <span class="string">'CANCELLED'</span>)),
+    total        <span class="keyword">NUMERIC</span>(<span class="number">12</span>, <span class="number">2</span>) <span class="keyword">NOT NULL</span>
+);
+
+<span class="keyword">CREATE TABLE</span> order_items (
+    id          <span class="keyword">BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY</span>,
+    order_id    <span class="keyword">BIGINT NOT NULL REFERENCES</span> orders (id),
+    product_id  <span class="keyword">BIGINT NOT NULL REFERENCES</span> products (id),
+    quantity    <span class="keyword">INT NOT NULL CHECK</span> (quantity &gt; <span class="number">0</span>),
+    unit_price  <span class="keyword">NUMERIC</span>(<span class="number">12</span>, <span class="number">2</span>) <span class="keyword">NOT NULL</span>,
+    <span class="keyword">UNIQUE</span> (order_id, product_id)
+);
+
+<span class="comment">-- Foreign keys are not indexed automatically in PostgreSQL</span>
+<span class="keyword">CREATE INDEX</span> idx_orders_customer <span class="keyword">ON</span> orders (customer_id);</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — ZERO-DOWNTIME CHANGES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cambiar el esquema sin parar el servicio: expand and contract</h2>
+                <p>Durante una <a href="kubernetes.html">actualización gradual</a>, la versión antigua y la nueva de la tienda se ejecutan a la vez contra la misma base de datos. La migración se ejecuta cuando arranca el primer Pod nuevo, así que durante varios minutos el código <em>antiguo</em> usa el esquema <em>nuevo</em>. Por eso toda migración tiene que ser compatible con la versión anterior, lo que descarta renombrar o borrar algo que el código antiguo todavía usa.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">V5__rename_total.sql — en un paso</span></figcaption>
+                    <pre><code><span class="comment">-- The new Pods expect total_amount; the old Pods, still serving traffic for
+-- the rest of the rollout, select total — and every checkout on them fails.</span>
+<span class="keyword">ALTER TABLE</span> orders <span class="keyword">RENAME COLUMN</span> total <span class="keyword">TO</span> total_amount;</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">expand, migrate, contract — en cuatro entregas</span></figcaption>
+                    <pre><code><span class="comment">-- Release 1 (expand): add the new column; the code writes both, reads the old</span>
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">ADD</span> <span class="keyword">COLUMN</span> total_amount NUMERIC(12, 2);
+
+<span class="comment">-- Release 2 (migrate): backfill; the code reads the new column and still writes</span>
+<span class="comment">-- both, because release 1 is running next to it</span>
+<span class="keyword">UPDATE</span> orders <span class="keyword">SET</span> total_amount = total <span class="keyword">WHERE</span> total_amount <span class="keyword">IS</span> <span class="keyword">NULL</span>;
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">ALTER</span> <span class="keyword">COLUMN</span> total_amount <span class="keyword">SET</span> <span class="keyword">NOT</span> <span class="keyword">NULL</span>;
+
+<span class="comment">-- Release 3: the code stops writing the old column, so it has to accept NULL</span>
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">ALTER</span> <span class="keyword">COLUMN</span> total <span class="keyword">DROP</span> <span class="keyword">NOT</span> <span class="keyword">NULL</span>;
+
+<span class="comment">-- Release 4 (contract): no running version uses the old column any more</span>
+<span class="keyword">ALTER</span> <span class="keyword">TABLE</span> orders <span class="keyword">DROP</span> <span class="keyword">COLUMN</span> total;</code></pre>
+                </figure>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Vigila los bloqueos, no solo la sintaxis</div>
+                    <p>Algunas sentencias bloquean la tabla entera mientras se ejecutan. En una tabla <code>orders</code> grande, un simple <code>CREATE INDEX</code> bloquea las escrituras, es decir, las compras, hasta que termina; <code>CREATE INDEX CONCURRENTLY</code> no, pero no puede ejecutarse dentro de una transacción, así que esa migración hay que configurarla para que vaya fuera de una. Rellenar millones de filas en un solo <code>UPDATE</code> mantiene bloqueos e hincha la tabla: hazlo por lotes. La <a href="../databases/sql.html">página de SQL</a> explica qué DDL es seguro con el servicio en marcha.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — WHERE MIGRATIONS RUN
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Dónde se ejecutan las migraciones en producción</h2>
+                <table>
+                    <tr><th>Enfoque</th><th>Cómo</th><th>Contrapartida</th></tr>
+                    <tr><td>Al arrancar la aplicación</td><td>Lo que hace Spring Boot por defecto</td><td>Lo más sencillo; Flyway toma un bloqueo en la base de datos, así que varias réplicas que arrancan a la vez aplican cada migración una sola vez. Una migración larga retrasa el arranque: da tiempo suficiente a la startup probe</td></tr>
+                    <tr class="row-highlight"><td>Como un paso aparte</td><td>Un Job de Kubernetes o un paso de CI ejecuta las migraciones y después empieza el despliegue; la aplicación pone <code>spring.flyway.enabled=false</code></td><td>Las migraciones se ejecutan una vez, con su propio timeout y sus logs, y un fallo detiene el despliegue antes de cambiar ningún Pod</td></tr>
+                </table>
+                <p>En cualquier caso, si las migraciones las aplica otro usuario con más privilegios, el usuario de base de datos con el que funciona la aplicación en producción no necesita permiso para crear o borrar tablas.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — TESTING AND LIQUIBASE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Probar las migraciones y dónde encaja Liquibase</h2>
+                <p>Ejecuta las migraciones reales en los tests, contra el motor de base de datos real. Con <a href="testcontainers.html">Testcontainers</a>, cada test de integración parte de un PostgreSQL vacío y aplica desde <code>V1</code> hasta la última, el mismo camino que sigue un entorno nuevo, y <code>ddl-auto: validate</code> hace fallar el test si una entidad y el esquema no coinciden.</p>
+
+                <table>
+                    <tr><th></th><th>Flyway</th><th>Liquibase</th></tr>
+                    <tr><td>Formato de las migraciones</td><td>SQL normal (o Java)</td><td>Changelogs en YAML, XML, JSON o SQL; los cambios se describen como «changeSets»</td></tr>
+                    <tr><td>Independencia de la base de datos</td><td>Ninguna: escribes el SQL de tu base de datos</td><td>Los tipos de cambio abstractos generan SQL para cada base de datos</td></tr>
+                    <tr><td>Rollback</td><td>Se escribe otra migración hacia delante</td><td>Bloques de rollback en cada changeSet</td></tr>
+                    <tr><td>Starter de Spring Boot</td><td><code>spring-boot-starter-flyway</code></td><td><code>spring-boot-starter-liquibase</code></td></tr>
+                    <tr class="row-highlight"><td>Dónde encaja</td><td>Una sola base de datos y equipos cómodos con SQL: la tienda</td><td>Productos que se entregan para varias bases de datos, o equipos que quieren cambios y rollbacks declarativos</td></tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Mantén el esquema en migraciones versionadas y pon <code>ddl-auto: validate</code></li>
+                        <li>Haz que cada migración sea compatible con la versión anterior de la aplicación; renombra y borra con expand and contract</li>
+                        <li>Corrige los errores con una migración nueva, nunca editando una ya aplicada</li>
+                        <li>Revisa las migraciones como el código, incluidos los bloqueos que toman en tablas grandes</li>
+                        <li>Prueba las migraciones con el motor de producción y una cantidad de datos realista antes de la entrega</li>
+                        <li>Haz una copia de seguridad antes de las migraciones que mueven o borran datos</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No uses <code>ddl-auto: update</code> ni <code>create</code> fuera de prototipos de usar y tirar</li>
+                        <li>No renombres ni borres una columna en la misma entrega que deja de usarla</li>
+                        <li>No edites ni borres una migración que ya se ha ejecutado en una base de datos compartida</li>
+                        <li>No actives <code>flyway clean</code> en nada cercano a producción: borra todos los objetos del esquema</li>
+                        <li>No ejecutes en hora punta una migración que reescriba una tabla enorme en una sola transacción</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué hace Flyway cuando arranca una aplicación Spring Boot?</summary>
+                        <p>Lee la tabla <code>flyway_schema_history</code>, busca en <code>db/migration</code> los ficheros de migración que aún no se han ejecutado, los aplica en orden de versión antes de que arranque JPA y anota cada uno en la tabla de historial.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué es mala idea ddl-auto=update en producción?</summary>
+                        <p>Hibernate solo añade lo que falta: no renombra ni borra columnas, no puede migrar datos, no deja un registro de cambios que se pueda revisar, y varias instancias pueden intentar modificar tablas a la vez. Las migraciones versionadas con <code>validate</code> dan en cambio control e historial.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué pasa si editas una migración que ya se ha aplicado?</summary>
+                        <p>Flyway detecta que su checksum ya no coincide con el anotado en la tabla de historial y la validación falla al arrancar. Lo correcto es escribir otra migración que modifique el esquema.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>¿Cómo renombras una columna sin parada en un servicio que se despliega con actualizaciones graduales?</summary>
+                        <p>Con expand and contract en varias entregas: añade la columna nueva y escribe en las dos; rellénala y pasa las lecturas a la nueva; deja de escribir en la antigua; y solo cuando ninguna versión en marcha la use, bórrala. Cada paso es compatible con la versión desplegada justo antes, porque durante un despliegue las dos se ejecutan a la vez.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Las migraciones deben ejecutarse al arrancar la aplicación o como un paso aparte del despliegue?</summary>
+                        <p>Al arrancar es lo más sencillo, y el bloqueo de Flyway protege a las réplicas concurrentes, pero una migración larga retrasa la disponibilidad y su fallo se manifiesta como Pods que se reinician en bucle. Un job aparte ejecuta las migraciones una vez, con su propio timeout y sus logs, frena el despliegue si falla y permite usar un usuario de base de datos con más privilegios que el de la aplicación. Los sistemas grandes suelen preferir el paso aparte.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué una migración con SQL correcto puede provocar igualmente una caída?</summary>
+                        <p>Por los bloqueos y el volumen. Añadir un índice sin <code>CONCURRENTLY</code>, cambiar el tipo de una columna reescribiéndola o actualizar todas las filas de una tabla grande puede bloquearla durante minutos y frenar las escrituras de la aplicación. Esos cambios necesitan variantes que funcionen con el servicio en marcha, dividirse en lotes y probarse con un volumen de datos como el de producción.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../databases/sql.html" class="related-link"><span class="related-icon">🗄️</span>SQL para desarrolladores Java</a> <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">💾</span>Spring Data JPA</a> <a href="testcontainers.html" class="related-link"><span class="related-icon">🧫</span>Testcontainers con Spring Boot</a> <a href="kubernetes.html" class="related-link"><span class="related-icon">☸️</span>Kubernetes para Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

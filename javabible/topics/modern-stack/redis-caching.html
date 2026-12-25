@@ -6,6 +6,9 @@
     <title>Redis Caching in Spring Boot: @Cacheable &amp; TTL - JavaDev Bible</title>
     <meta name="description" content="Caching a Spring Boot service with Redis: @Cacheable and @CacheEvict, JSON instead of Java serialization, TTLs, invalidation across replicas, and pitfalls.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/redis-caching.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/redis-caching.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/redis-caching.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/redis-caching.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Redis Caching in Spring Boot: @Cacheable &amp; TTL">
@@ -76,7 +79,7 @@
             </nav>
             <h1>Caching with Redis in Spring Boot</h1>
             <p class="topic-subtitle">The product page is read thousands of times for every time a product changes. Caching it in Redis takes that load off PostgreSQL — and brings the two hard questions with it: when does a cached product stop being true, and how do three replicas agree on it</p>
-            <p class="reviewed-stamp">Checked against Spring Boot 4.2 · Spring Data Redis 4.2 · Redis 8 — <time datetime="2026-11-25">November 2026</time></p>
+            <p class="reviewed-stamp">Checked against Spring Boot 4.2 · Spring Data Redis 4.2 · Redis 8 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#modern-stack" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -183,8 +186,7 @@
                     That requires every cached class to implement <code>Serializable</code>, ties the
                     stored bytes to the exact class version — so a deployment that adds a field
                     can fail to read what the previous version cached — and the Spring Data Redis
-                    documentation warns that Java deserialization of untrusted data can lead to
-                    remote code execution. JSON avoids all three.</p>
+                    documentation warns that Java deserialization of untrusted data can lead to remote code execution. JSON solves the first two. For the third you have to choose which classes may be created: a generic JSON serializer writes the class name next to the value, and the ready-made <code>RedisSerializer.json()</code> accepts any class it reads back.</p>
 
                 <figure class="code-file">
                     <figcaption><span class="code-path">config/CacheConfig.java</span></figcaption>
@@ -192,19 +194,29 @@
 <span class="annotation">@EnableCaching</span>
 <span class="keyword">class</span> <span class="class-name">CacheConfig</span> {
 
-    <span class="comment">// Replaces the default configuration Spring Boot would use: values as JSON
-    // with type information (so a ProductDetails record comes back as one),
-    // still with the TTL from spring.cache.redis.time-to-live unless set here.</span>
+    <span class="comment">// Values as JSON with type information, so a ProductDetails record comes back</span>
+    <span class="comment">// as one. With this bean, Spring Boot ignores the spring.cache.redis.*</span>
+    <span class="comment">// properties: the TTL has to be set here.</span>
     <span class="annotation">@Bean</span>
-    <span class="class-name">RedisCacheConfiguration</span> <span class="function">redisCacheConfiguration</span>() {
+    <span class="class-name">RedisCacheConfiguration</span> redisCacheConfiguration() {
+        <span class="comment">// Only these packages can be created from what Redis returns</span>
+        <span class="keyword">var</span> allowedTypes = <span class="class-name">BasicPolymorphicTypeValidator</span>.builder()
+                .allowIfSubType(<span class="string">"com.javadevbible.shop."</span>)
+                .allowIfSubType(<span class="string">"java.util."</span>)
+                .allowIfSubType(<span class="string">"java.math."</span>)
+                .build();
+        <span class="keyword">var</span> json = <span class="class-name">GenericJacksonJsonRedisSerializer</span>.create(serializer -&gt; serializer
+                .enableSpringCacheNullValueSupport()
+                .enableDefaultTyping(allowedTypes));
+
         <span class="keyword">return</span> <span class="class-name">RedisCacheConfiguration</span>.defaultCacheConfig()
                 .entryTtl(<span class="class-name">Duration</span>.ofMinutes(<span class="number">10</span>))
-                .serializeValuesWith(<span class="class-name">SerializationPair</span>.fromSerializer(<span class="class-name">RedisSerializer</span>.json()));
+                .serializeValuesWith(<span class="class-name">SerializationPair</span>.fromSerializer(json));
     }
 
     <span class="comment">// Different data, different staleness: categories change rarely</span>
     <span class="annotation">@Bean</span>
-    <span class="class-name">RedisCacheManagerBuilderCustomizer</span> <span class="function">perCacheTtl</span>(<span class="class-name">RedisCacheConfiguration</span> base) {
+    <span class="class-name">RedisCacheManagerBuilderCustomizer</span> perCacheTtl(<span class="class-name">RedisCacheConfiguration</span> base) {
         <span class="keyword">return</span> builder -&gt; builder.withCacheConfiguration(<span class="string">"categories"</span>, base.entryTtl(<span class="class-name">Duration</span>.ofHours(<span class="number">6</span>)));
     }
 }</code></pre>
@@ -358,8 +370,7 @@
                         <p>It forces cached classes to be <code>Serializable</code>, breaks when a class
                     changes between deployments so the new version cannot read the old entries, is
                     opaque when inspecting Redis, and Java deserialization of data an attacker can
-                    influence is a known remote-code-execution vector. JSON with explicit types
-                    avoids all of these.</p>
+                    influence is a known remote-code-execution vector. JSON that only accepts your own classes avoids all of these.</p>
                     </details>
                 </div>
             </section>

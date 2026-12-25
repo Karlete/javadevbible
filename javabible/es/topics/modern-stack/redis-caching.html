@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Caché con Redis en Spring Boot: @Cacheable y TTL - JavaDev Bible</title>
+    <meta name="description" content="Caché con Redis en un servicio Spring Boot: @Cacheable y @CacheEvict, JSON en vez de serialización Java, TTLs, invalidación entre réplicas y errores comunes.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/redis-caching.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/redis-caching.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/redis-caching.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/modern-stack/redis-caching.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Caché con Redis en Spring Boot: @Cacheable y TTL">
+    <meta property="og:description" content="Caché con Redis en un servicio Spring Boot: @Cacheable y @CacheEvict, JSON en vez de serialización Java, TTLs, invalidación entre réplicas y errores comunes.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/redis-caching.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Caché con Redis en Spring Boot",
+              "name": "Caché con Redis en Spring Boot: @Cacheable y TTL",
+              "description": "Caché con Redis en un servicio Spring Boot: @Cacheable y @CacheEvict, JSON en vez de serialización Java, TTLs, invalidación entre réplicas y errores comunes.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/redis-caching.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Stack moderno de Spring",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Stack moderno de Spring",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#modern-stack"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Caché con Redis en Spring Boot",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/modern-stack/redis-caching.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#modern-stack">Stack moderno de Spring</a> / Caché con Redis
+            </nav>
+            <h1>Caché con Redis en Spring Boot</h1>
+            <p class="topic-subtitle">La página de un producto se lee miles de veces por cada vez que cambia. Guardarla en caché en Redis quita esa carga a PostgreSQL, y trae las dos preguntas difíciles: cuándo deja de ser cierto un producto en caché y cómo se ponen de acuerdo tres réplicas</p>
+            <p class="reviewed-stamp">Comprobado con Spring Boot 4.2 · Spring Data Redis 4.2 · Redis 8 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#modern-stack" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué es una caché y por qué la tienda necesita una compartida</h2>
+                <p>Una <strong>caché</strong> guarda el resultado de una operación costosa para que la siguiente petición lo reutilice en vez de repetir el trabajo. <strong>Redis</strong> es un almacén clave-valor en memoria, accesible por la red, que pueden compartir todas las réplicas de la tienda. La <strong>abstracción de caché</strong> de Spring permite que un método diga «guarda mi resultado en caché» con una anotación, y Spring Boot conecta Redis por detrás.</p>
+
+                <p>El problema que resuelve es el trabajo repetido sobre datos que cambian con mucha menos frecuencia de la que se leen: detalles de productos, listados de categorías, precios. El primer intento habitual es un mapa dentro del servicio, que funciona con una instancia y se rompe sin avisar con tres.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">catalog/ProductService.java — un mapa en cada Pod</span></figcaption>
+                    <pre><code><span class="comment">// Each of the three replicas has its own copy. A price change evicts it on
+// the replica that handled the update; the other two keep serving the old
+// price until they restart. The map also grows forever — no size limit,
+// no expiry.</span>
+<span class="keyword">private final</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">ProductDetails</span>&gt; cache = <span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;();
+
+<span class="keyword">public</span> <span class="class-name">ProductDetails</span> <span class="function">details</span>(<span class="class-name">String</span> sku) {
+    <span class="keyword">return</span> cache.computeIfAbsent(sku, <span class="keyword">this</span>::loadFromDatabase);
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">catalog/ProductService.java — una caché compartida con caducidad</span></figcaption>
+                    <pre><code><span class="comment">// All replicas read and evict the same Redis entries, which expire on their
+// own after the configured TTL. The method body only runs on a miss.</span>
+<span class="annotation">@Cacheable</span>(cacheNames = <span class="string">"products"</span>, key = <span class="string">"#sku"</span>)
+<span class="keyword">public</span> <span class="class-name">ProductDetails</span> <span class="function">details</span>(<span class="class-name">String</span> sku) {
+    <span class="keyword">return</span> loadFromDatabase(sku);
+}
+
+<span class="annotation">@CacheEvict</span>(cacheNames = <span class="string">"products"</span>, key = <span class="string">"#product.sku()"</span>)
+<span class="keyword">public void</span> <span class="function">update</span>(<span class="class-name">ProductDetails</span> product) {
+    save(product);   <span class="comment">// the next read on any replica loads the new version</span>
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — SETUP
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Configurar la caché</h2>
+                <p>Dos starters y una anotación: <code>@EnableCaching</code> activa la abstracción, y con Redis en el classpath Spring Boot autoconfigura un <code>RedisCacheManager</code> como la caché que hay detrás.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">pom.xml + resources/application.yaml</span></figcaption>
+                    <pre><code>&lt;<span class="keyword">dependency</span>&gt;&lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;&lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-cache&lt;/<span class="keyword">artifactId</span>&gt;&lt;/<span class="keyword">dependency</span>&gt;
+&lt;<span class="keyword">dependency</span>&gt;&lt;<span class="keyword">groupId</span>&gt;org.springframework.boot&lt;/<span class="keyword">groupId</span>&gt;&lt;<span class="keyword">artifactId</span>&gt;spring-boot-starter-data-redis&lt;/<span class="keyword">artifactId</span>&gt;&lt;/<span class="keyword">dependency</span>&gt;
+
+<span class="attribute">spring</span>:
+  <span class="attribute">data</span>:
+    <span class="attribute">redis</span>:
+      <span class="attribute">host</span>: redis
+      <span class="attribute">port</span>: 6379
+  <span class="attribute">cache</span>:
+    <span class="attribute">cache-names</span>: products,categories
+    <span class="attribute">redis</span>:
+      <span class="attribute">time-to-live</span>: 10m       <span class="comment"># every entry expires; without this, entries live forever</span></code></pre>
+                </figure>
+
+                <p>Para el desarrollo local, añade Redis al <a href="docker.html">fichero de Compose</a> (<code>redis:8.12</code>); para los tests, arráncalo con <a href="testcontainers.html">Testcontainers</a> y <code>@ServiceConnection</code>, igual que PostgreSQL. Valkey, el fork de código abierto de Redis, habla el mismo protocolo y funciona con el mismo cliente.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — SERIALISATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Guarda JSON, no serialización Java</h2>
+                <p>Por defecto, la caché de Redis guarda los valores con la serialización propia de Java. Eso obliga a que cada clase en caché implemente <code>Serializable</code>, liga los bytes guardados a la versión exacta de la clase (así que un despliegue que añade un campo puede no ser capaz de leer lo que guardó la versión anterior), y la documentación de Spring Data Redis avisa de que deserializar con Java datos no fiables puede llevar a la ejecución remota de código. JSON resuelve las dos primeras cosas. Para la tercera tienes que elegir qué clases se pueden crear: un serializador JSON genérico escribe el nombre de la clase junto al valor, y el <code>RedisSerializer.json()</code> que viene hecho acepta cualquier clase que lea.</p>
+
+                <figure class="code-file">
+                    <figcaption><span class="code-path">config/CacheConfig.java</span></figcaption>
+                    <pre><code><span class="annotation">@Configuration</span>
+<span class="annotation">@EnableCaching</span>
+<span class="keyword">class</span> <span class="class-name">CacheConfig</span> {
+
+    <span class="comment">// Values as JSON with type information, so a ProductDetails record comes back</span>
+    <span class="comment">// as one. With this bean, Spring Boot ignores the spring.cache.redis.*</span>
+    <span class="comment">// properties: the TTL has to be set here.</span>
+    <span class="annotation">@Bean</span>
+    <span class="class-name">RedisCacheConfiguration</span> redisCacheConfiguration() {
+        <span class="comment">// Only these packages can be created from what Redis returns</span>
+        <span class="keyword">var</span> allowedTypes = <span class="class-name">BasicPolymorphicTypeValidator</span>.builder()
+                .allowIfSubType(<span class="string">"com.javadevbible.shop."</span>)
+                .allowIfSubType(<span class="string">"java.util."</span>)
+                .allowIfSubType(<span class="string">"java.math."</span>)
+                .build();
+        <span class="keyword">var</span> json = <span class="class-name">GenericJacksonJsonRedisSerializer</span>.create(serializer -&gt; serializer
+                .enableSpringCacheNullValueSupport()
+                .enableDefaultTyping(allowedTypes));
+
+        <span class="keyword">return</span> <span class="class-name">RedisCacheConfiguration</span>.defaultCacheConfig()
+                .entryTtl(<span class="class-name">Duration</span>.ofMinutes(<span class="number">10</span>))
+                .serializeValuesWith(<span class="class-name">SerializationPair</span>.fromSerializer(json));
+    }
+
+    <span class="comment">// Different data, different staleness: categories change rarely</span>
+    <span class="annotation">@Bean</span>
+    <span class="class-name">RedisCacheManagerBuilderCustomizer</span> perCacheTtl(<span class="class-name">RedisCacheConfiguration</span> base) {
+        <span class="keyword">return</span> builder -&gt; builder.withCacheConfiguration(<span class="string">"categories"</span>, base.entryTtl(<span class="class-name">Duration</span>.ofHours(<span class="number">6</span>)));
+    }
+}</code></pre>
+                </figure>
+
+                <aside class="review-note" aria-label="Comentario de code review">
+                    <p class="review-note-label">Comentario de code review</p>
+                    <pre><code><span class="line-del">@Cacheable(cacheNames = "products", key = "#sku")</span>
+<span class="line-del">public Product findEntity(String sku) { ... }</span>
+<span class="line-add">@Cacheable(cacheNames = "products", key = "#sku")</span>
+<span class="line-add">public ProductDetails details(String sku) { ... }</span></code></pre>
+                    <p>Mejor no cachear la entidad JPA. Arrastra proxies de Hibernate y colecciones lazy al serializador, y lo que vuelve de la caché es un objeto desconectado que parece gestionado. Cachea el record que devuelve la API: es más pequeño, inmutable y justo lo que necesita el siguiente que lo pida.</p>
+                </aside>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — INVALIDATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Mantener la caché al día</h2>
+                <p>Toda caché responde a una pregunta: ¿cuánto pueden llegar a envejecer estos datos? Un TTL pone un límite máximo; eliminar la entrada cuando hay un cambio mantiene fresco el caso habitual. Se complementan: el TTL cubre los cambios que se saltaron la eliminación, como una corrección con SQL directamente en la base de datos.</p>
+
+                <table>
+                    <tr><th>Strategy</th><th>Cómo</th><th>Antigüedad de los datos</th></tr>
+                    <tr><td>Solo TTL</td><td><code>time-to-live</code></td><td>Hasta el TTL después de cada cambio</td></tr>
+                    <tr class="row-highlight"><td>Eliminar al escribir + TTL</td><td><code>@CacheEvict</code> donde cambian los datos</td><td>Casi cero para los cambios hechos a través del servicio; el TTL, como red de seguridad</td></tr>
+                    <tr><td>Eliminar con un evento</td><td>Otro servicio publica <code>ProductUpdated</code>; el dueño de la caché elimina la entrada</td><td>Lo que tarde en entregarse el evento: la opción cuando el cambio ocurre en otro servicio</td></tr>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Elimina la entrada después del commit de la base de datos</div>
+                    <p><code>@CacheEvict</code> se ejecuta cuando el método termina y, dentro de un método <code>@Transactional</code>, eso es antes del commit. Una lectura en otra réplica en ese intervalo no encuentra la entrada, carga la fila <em>antigua</em> de la base de datos y la vuelve a guardar en caché durante todo el TTL. Haz que el método que elimina sea quien llama al que abre la transacción, o elimina desde un listener que se ejecute después del commit (<code>@TransactionalEventListener</code>), o deja que el decorador de caché transaccional de Spring retrase la eliminación hasta el commit.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — WHAT NOT TO CACHE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué guardar en caché y qué no guardar nunca</h2>
+                <table>
+                    <tr><th>Datos</th><th>¿Guardarlo en caché?</th><th>Por qué</th></tr>
+                    <tr><td>Detalles de productos, categorías</td><td>Sí</td><td>Se leen constantemente, cambian poco, y unos segundos de retraso son inofensivos</td></tr>
+                    <tr><td>Precios</td><td>Para mostrarlos, con un TTL corto</td><td>La compra los recalcula desde la base de datos: el precio que se cobra nunca sale de la caché</td></tr>
+                    <tr class="row-highlight"><td>Niveles de stock</td><td>No</td><td>Que sea correcto depende del valor actual; un «quedan 3» en caché vende artículos que ya no están</td></tr>
+                    <tr><td>Datos de cada cliente (carrito, direcciones)</td><td>Rara vez</td><td>Se reutilizan poco; la clave tiene que incluir al cliente, o uno verá los datos de otro</td></tr>
+                </table>
+
+                <p>Hay dos modos de fallo que prever: una <strong>estampida</strong>, cuando caduca una entrada popular y cientos de peticiones la recargan a la vez (<code>@Cacheable(sync = true)</code> deja que la cargue solo una por instancia), y que el propio Redis <strong>no esté disponible</strong>: la tienda debe recurrir a la base de datos, más lenta, en vez de fallar, y eso se consigue con un <code>CacheErrorHandler</code> propio.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Mide primero: usa caché donde las lecturas sean frecuentes, los datos cambien poco y la carga sea real</li>
+                        <li>Da a cada caché un TTL acorde con lo que pueden envejecer sus datos</li>
+                        <li>Guarda los valores como JSON, y guarda records de respuesta, no entidades</li>
+                        <li>Elimina donde cambian los datos, después del commit de la transacción</li>
+                        <li>Construye las claves con todas las entradas que cambian el resultado (sku, idioma, moneda)</li>
+                        <li>Vigila la tasa de aciertos; una caché con pocos aciertos solo añade latencia y memoria</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No guardes en caché datos que solo son correctos si están al día: stock, saldos, estado de un pago</li>
+                        <li>No uses mapas en cada instancia como caché de datos que sirven varias réplicas</li>
+                        <li>No dependas de la serialización Java para los valores en caché</li>
+                        <li>No llames a un método <code>@Cacheable</code> desde la misma clase: se salta el proxy y no se guarda nada en caché</li>
+                        <li>No dejes que una caída de Redis tumbe la tienda</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué hacen @Cacheable y @CacheEvict?</summary>
+                        <p><code>@Cacheable</code> devuelve el resultado en caché para la clave del método si existe, y solo ejecuta el método cuando no está, guardando su resultado. <code>@CacheEvict</code> elimina una entrada, normalmente desde el método que cambia los datos de origen, para que la siguiente lectura cargue la versión nueva.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué usar Redis en vez de un mapa en memoria cuando la aplicación tiene varias réplicas?</summary>
+                        <p>El mapa de cada réplica es independiente: eliminar una entrada en una deja a las demás sirviendo datos antiguos, y cada una llena su propia memoria. Redis es una única caché compartida que leen y limpian todas las réplicas, con caducidad y límites de memoria incluidos.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es un TTL y por qué debe tener uno toda caché?</summary>
+                        <p>Time to live: cuánto se conserva una entrada antes de caducar. Limita cuánto pueden envejecer los datos en caché aunque falte una eliminación, y evita que la caché conserve entradas que ya no lee nadie.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>¿Por qué puede dejar datos antiguos en la caché un @CacheEvict en un método @Transactional?</summary>
+                        <p>La eliminación ocurre cuando el método termina, antes del commit de la transacción. Una lectura concurrente en ese intervalo no encuentra la entrada, lee la fila antigua ya confirmada y la vuelve a guardar durante todo el TTL. Eliminar después del commit (con un listener de eventos transaccional, una caché que conozca la transacción o desde un método que llama fuera de ella) cierra el hueco.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es una estampida de caché y cómo se evita?</summary>
+                        <p>Cuando caduca una entrada popular, muchas peticiones concurrentes se quedan sin ella a la vez y todas van a la base de datos a reconstruirla. Para mitigarlo: <code>@Cacheable(sync = true)</code>, para que una petición por instancia la cargue mientras las demás esperan; TTLs con algo de azar, para que las entradas no caduquen juntas; y refrescar las entradas más usadas antes de que caduquen.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué la serialización Java, que es la opción por defecto, no conviene en una caché de Redis?</summary>
+                        <p>Obliga a que las clases en caché sean <code>Serializable</code>, se rompe cuando una clase cambia entre despliegues y la versión nueva no puede leer las entradas antiguas, no se entiende al inspeccionar Redis, y deserializar con Java datos en los que pueda influir un atacante es una vía conocida de ejecución remota de código. Un JSON que solo acepta tus propias clases evita todo eso.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="../spring/data-jpa.html" class="related-link"><span class="related-icon">💾</span>Spring Data JPA</a> <a href="../best-practices/performance-optimization.html" class="related-link"><span class="related-icon">⚡</span>Optimización del rendimiento</a> <a href="testcontainers.html" class="related-link"><span class="related-icon">🧫</span>Testcontainers con Spring Boot</a> <a href="kubernetes.html" class="related-link"><span class="related-icon">☸️</span>Kubernetes para Spring Boot</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
