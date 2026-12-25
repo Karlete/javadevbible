@@ -6,6 +6,9 @@
     <title>CORS Explained for Spring Boot Developers - JavaDev Bible</title>
     <meta name="description" content="A browser security mechanism your server configures but cannot enforce — and the exact configurations that cause the most production incidents">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/cors.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/cors.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/cors.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/cors.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="CORS Explained for Spring Boot Developers">
@@ -76,6 +79,7 @@
             </nav>
             <h1>CORS (Cross-Origin Resource Sharing)</h1>
             <p class="topic-subtitle">A browser security mechanism your server configures but cannot enforce — and the exact configurations that cause the most production incidents</p>
+            <p class="reviewed-stamp">Checked against Spring Security 7.2 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#web-concepts" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -109,30 +113,29 @@
 
                 <p>The threat the Same-Origin Policy defends against is concrete:</p>
 
-                <pre><code><span class="comment">// The attack CORS prevents at the browser level</span>
+                <pre><code><span class="comment">// The attack the Same-Origin Policy prevents</span>
 <span class="comment">// 1. You are logged into https://mybank.com — your session cookie is in the browser</span>
 <span class="comment">// 2. You open a new tab and visit https://evil.example.com</span>
 <span class="comment">// 3. evil.example.com's JavaScript runs this:</span>
 
-fetch(<span class="string">'https://mybank.com/api/transfer'</span>, {
-    method: <span class="string">'POST'</span>,
-    credentials: <span class="string">'include'</span>,   <span class="comment">// sends YOUR session cookie to the bank</span>
-    body: JSON.stringify({ to: <span class="string">'attacker-account'</span>, amount: <span class="number">10000</span> })
+<span class="keyword">const</span> response = <span class="keyword">await</span> fetch(<span class="string">'https://mybank.com/api/accounts'</span>, {
+    credentials: <span class="string">'include'</span>   <span class="comment">// asks the browser to attach YOUR session cookie</span>
 });
+<span class="keyword">const</span> accounts = <span class="keyword">await</span> response.json();   <span class="comment">// ...and now it wants to read your data</span>
 
-<span class="comment">// Without Same-Origin Policy: the bank receives a valid authenticated request</span>
-<span class="comment">// and processes the transfer — you never clicked anything.</span>
-<span class="comment">// With Same-Origin Policy: the browser blocks evil.example.com from reading</span>
-<span class="comment">// the bank's response. The request MAY still be sent (this is where CSRF</span>
-<span class="comment">// protection comes in — covered in Sessions & Cookies), but reading</span>
-<span class="comment">// account data cross-origin is prevented entirely.</span></code></pre>
+<span class="comment">// Without the Same-Origin Policy: evil.example.com reads your balance and</span>
+<span class="comment">// your movements, and sends them wherever it likes.</span>
+<span class="comment">// With it: the browser blocks the read. The request MAY still have been sent, so</span>
+<span class="comment">// this doesn't stop an attack that only needs to cause an action, such as a</span>
+<span class="comment">// transfer. That is CSRF, covered in Sessions &amp; Cookies.</span></code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">The fact most developers miss until production</div>
                     <p>CORS is enforced by the <strong>browser</strong>, not the server.
-                        The server doesn't block anything — it tells the browser what it
-                        permits, and the browser decides whether to hand the response to
-                        JavaScript. When you test with <code>curl</code> or Postman, you
+                        The server tells the browser what it permits, and the browser
+                        decides whether to hand the response to JavaScript. (Spring also
+                        answers 403 "Invalid CORS request" to an origin that isn't on the
+                        list, but only browsers send a trustworthy <code>Origin</code>.) When you test with <code>curl</code> or Postman, you
                         never see a CORS error because neither tool implements the
                         Same-Origin Policy. CORS errors are exclusively a browser
                         phenomenon. The request very often <em>does</em> reach your
@@ -162,6 +165,7 @@ res.setHeader(<span class="string">"Access-Control-Allow-Credentials"</span>, <s
     <span class="class-name">CorsConfiguration</span> config = <span class="keyword">new</span> <span class="class-name">CorsConfiguration</span>();
     config.setAllowedOrigins(<span class="class-name">List</span>.of(<span class="string">"https://shop.example.com"</span>));
     config.setAllowedMethods(<span class="class-name">List</span>.of(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"DELETE"</span>));
+    config.setAllowedHeaders(<span class="class-name">List</span>.of(<span class="string">"Content-Type"</span>));   <span class="comment">// none is allowed by default: JSON would fail</span>
     config.setAllowCredentials(<span class="keyword">true</span>);
 
     <span class="class-name">UrlBasedCorsConfigurationSource</span> source = <span class="keyword">new</span> <span class="class-name">UrlBasedCorsConfigurationSource</span>();
@@ -265,10 +269,11 @@ Authorization: Bearer eyJ...
                 <div class="info-box note">
                     <div class="info-box-title"><code>Access-Control-Max-Age</code> is a free performance win</div>
                     <p>Setting <code>Max-Age</code> tells the browser to cache the
-                        preflight result — subsequent requests to the same origin use
+                        preflight result: repeating a request to the same URL uses
                         the cached answer instead of sending another <code>OPTIONS</code>
-                        round trip. The browser maximum is 7200 seconds (Chrome/Firefox);
-                        3600 is a common production value. Without it, every
+                        round trip. Each browser has its own maximum (7200 seconds in Chrome,
+                        86400 in Firefox); 3600 is a common production value. Without the
+                        header, the answer is only cached for 5 seconds, so almost every
                         authenticated API call sends two HTTP requests instead of one.
                         On a mobile connection with 150ms RTT, that's 150ms of latency
                         paid before every single request that carries a custom header.</p>
@@ -287,7 +292,7 @@ Authorization: Bearer eyJ...
                     <tr><td><code>Access-Control-Allow-Origin</code></td><td>Response</td><td>Which origin(s) may read the response. Either a specific origin or <code>*</code></td></tr>
                     <tr><td><code>Access-Control-Allow-Methods</code></td><td>Preflight response</td><td>Which HTTP methods are allowed</td></tr>
                     <tr><td><code>Access-Control-Allow-Headers</code></td><td>Preflight response</td><td>Which request headers are allowed</td></tr>
-                    <tr><td><code>Access-Control-Allow-Credentials</code></td><td>Response</td><td>Whether cookies/auth may be sent. <code>*</code> for origin is forbidden when this is <code>true</code></td></tr>
+                    <tr><td><code>Access-Control-Allow-Credentials</code></td><td>Response</td><td>Whether JavaScript may read the response to a request sent with cookies. <code>*</code> for origin is forbidden when this is <code>true</code></td></tr>
                     <tr><td><code>Access-Control-Expose-Headers</code></td><td>Response</td><td>Which response headers JavaScript is allowed to read. Default: only the "safe" headers</td></tr>
                     <tr><td><code>Access-Control-Max-Age</code></td><td>Preflight response</td><td>How long to cache the preflight result in seconds</td></tr>
                     <tr><td><code>Access-Control-Request-Method</code></td><td>Preflight request</td><td>The method the browser is asking permission for</td></tr>
@@ -315,9 +320,9 @@ Authorization: Bearer eyJ...
             <section class="content-section">
                 <h2>Configuring CORS in Spring Boot — Which Method, When</h2>
 
-                <p>Spring offers four configuration surfaces for CORS. The choice matters
+                <p>Spring offers three ways to configure CORS. The choice matters
                     — using the wrong one in combination with Spring Security is one of
-                    the most common sources of intermittent CORS failures in production.</p>
+                    the most common sources of CORS failures in production.</p>
 
                 <h3>Option 1: <code>@CrossOrigin</code> — Controller or Method Level</h3>
                 <p>Use this for one-off exceptions to your global policy, or in simple
@@ -352,25 +357,29 @@ Authorization: Bearer eyJ...
                     One place, all endpoints, no duplication.</p>
 
                 <pre><code><span class="annotation">@Configuration</span>
-<span class="keyword">public class</span> <span class="class-name">CorsConfig</span> <span class="keyword">implements</span> <span class="class-name">WebMvcConfigurer</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CorsConfig</span> <span class="keyword">implements</span> <span class="class-name">WebMvcConfigurer</span> {
 
-    <span class="annotation">@Value</span>(<span class="string">"${cors.allowed-origins}"</span>)
-    <span class="keyword">private</span> <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; allowedOrigins;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">String</span>[] allowedOrigins;
+
+    <span class="keyword">public</span> <span class="class-name">CorsConfig</span>(<span class="annotation">@Value</span>(<span class="string">"${cors.allowed-origins}"</span>) <span class="class-name">String</span>[] allowedOrigins) {
+        <span class="keyword">this</span>.allowedOrigins = allowedOrigins;
+    }
 
     <span class="annotation">@Override</span>
-    <span class="keyword">public void</span> <span class="function">addCorsMappings</span>(<span class="class-name">CorsRegistry</span> registry) {
+    <span class="keyword">public</span> <span class="keyword">void</span> addCorsMappings(<span class="class-name">CorsRegistry</span> registry) {
+        <span class="comment">// Order matters: the first pattern that matches wins, so the specific one goes first.</span>
+        <span class="comment">// Public read-only endpoints — wider permission, no credentials</span>
+        registry.addMapping(<span class="string">"/api/public/**"</span>)
+            .allowedOrigins(<span class="string">"*"</span>)
+            .allowedMethods(<span class="string">"GET"</span>)
+            .maxAge(<span class="number">3600</span>);
+
         registry.addMapping(<span class="string">"/api/**"</span>)
-            .allowedOrigins(allowedOrigins.toArray(<span class="keyword">new</span> String[<span class="number">0</span>]))
+            .allowedOrigins(allowedOrigins)
             .allowedMethods(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"PATCH"</span>, <span class="string">"DELETE"</span>)
             .allowedHeaders(<span class="string">"Content-Type"</span>, <span class="string">"Authorization"</span>)
             .exposedHeaders(<span class="string">"X-Total-Count"</span>, <span class="string">"Location"</span>)
             .allowCredentials(<span class="keyword">true</span>)
-            .maxAge(<span class="number">3600</span>);
-
-        <span class="comment">// Public read-only endpoints — wider permission</span>
-        registry.addMapping(<span class="string">"/api/public/**"</span>)
-            .allowedOriginPatterns(<span class="string">"*"</span>)
-            .allowedMethods(<span class="string">"GET"</span>)
             .maxAge(<span class="number">3600</span>);
     }
 }</code></pre>
@@ -382,16 +391,19 @@ cors.allowed-origins=http://localhost:3000,http://localhost:5173
 cors.allowed-origins=https://shop.example.com,https://admin.example.com</code></pre>
 
                 <h3>Option 3: <code>CorsConfigurationSource</code> Bean — With Spring Security</h3>
-                <p>This is the <strong>only correct approach when Spring Security is in
+                <p>This is the <strong>recommended approach when Spring Security is in
                     the classpath</strong>. Spring Security's filter chain runs
-                    <em>before</em> DispatcherServlet, which means Spring MVC's
-                    <code>WebMvcConfigurer</code> CORS configuration never executes for
-                    requests that Spring Security intercepts first. If you use
-                    <code>WebMvcConfigurer</code> with Spring Security, OPTIONS preflight
-                    requests are blocked at the security filter before your CORS config
-                    ever runs — the browser sees a 401 or 403 on the preflight, the
-                    actual request never fires, and you spend an hour debugging a "CORS
-                    error" that is really an authentication misconfiguration.</p>
+                    <em>before</em> DispatcherServlet, so a policy that only lives in
+                    Spring MVC arrives too late: the OPTIONS preflight carries no
+                    credentials, the security filter rejects it, the browser sees a 401 or
+                    403, the actual request never fires, and you spend an hour debugging a
+                    "CORS error" that is really an authentication misconfiguration. What
+                    solves it is <code>http.cors(...)</code>, which answers the preflight
+                    before authentication. It can also reuse your
+                    <code>WebMvcConfigurer</code> policy, but then a request rejected with
+                    a 401 goes out without CORS headers, and the frontend sees a CORS error
+                    instead of the 401. With a <code>CorsConfigurationSource</code> the
+                    headers are on every response.</p>
 
                 <pre><code><span class="annotation">@Configuration</span>
 <span class="annotation">@EnableWebSecurity</span>
@@ -408,9 +420,9 @@ cors.allowed-origins=https://shop.example.com,https://admin.example.com</code></
         http
             <span class="comment">// Point Spring Security at our CorsConfigurationSource bean below.</span>
             <span class="comment">// This handles OPTIONS preflights BEFORE authentication runs —</span>
-            <span class="comment">// if you omit this line, preflights get a 401 and nothing works.</span>
-            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-            .csrf(csrf -> csrf.disable())   <span class="comment">// stateless JWT API — no session, no CSRF needed</span>
+            <span class="comment">// without it, preflights get a 401 and nothing works.</span>
+            .cors(cors -&gt; cors.configurationSource(corsConfigurationSource()))
+            .csrf(csrf -&gt; csrf.disable())   <span class="comment">// only because the token travels in the Authorization header, not in a cookie</span>
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(<span class="string">"/api/public/**"</span>).permitAll()
                 .anyRequest().authenticated()
@@ -422,7 +434,7 @@ cors.allowed-origins=https://shop.example.com,https://admin.example.com</code></
     <span class="keyword">public</span> <span class="class-name">CorsConfigurationSource</span> <span class="function">corsConfigurationSource</span>() {
         <span class="class-name">CorsConfiguration</span> config = <span class="keyword">new</span> <span class="class-name">CorsConfiguration</span>();
         config.setAllowedOrigins(allowedOrigins);
-        config.setAllowedMethods(<span class="class-name">List</span>.of(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"PATCH"</span>, <span class="string">"DELETE"</span>, <span class="string">"OPTIONS"</span>));
+        config.setAllowedMethods(<span class="class-name">List</span>.of(<span class="string">"GET"</span>, <span class="string">"POST"</span>, <span class="string">"PUT"</span>, <span class="string">"PATCH"</span>, <span class="string">"DELETE"</span>));   <span class="comment">// OPTIONS is not needed: Spring answers it</span>
         config.setAllowedHeaders(<span class="class-name">List</span>.of(<span class="string">"Content-Type"</span>, <span class="string">"Authorization"</span>));
         config.setExposedHeaders(<span class="class-name">List</span>.of(<span class="string">"X-Total-Count"</span>, <span class="string">"Location"</span>));
         config.setAllowCredentials(<span class="keyword">true</span>);
@@ -439,7 +451,10 @@ cors.allowed-origins=https://shop.example.com,https://admin.example.com</code></
                     <tr><th>Situation</th><th>Use</th></tr>
                     <tr><td>No Spring Security, simple project</td><td><code>WebMvcConfigurer.addCorsMappings()</code></td></tr>
                     <tr><td>Spring Security in the classpath</td><td><code>CorsConfigurationSource</code> bean + <code>http.cors(cors -> cors.configurationSource(...))</code></td></tr>
-                    <tr><td>One endpoint needs a different policy from the rest</td><td><code>@CrossOrigin</code> on that method only, overriding the global policy</td></tr>
+                    <tr><td>One endpoint needs a different policy from the
+                    rest</td><td><code>@CrossOrigin</code> on that method (it is
+                    combined with the global MVC policy), or its own path in the
+                    <code>CorsConfigurationSource</code></td></tr>
                     <tr><td>Testing / local only</td><td>Profile-specific properties, not hardcoded <code>*</code> in code</td></tr>
                 </table>
             </section>
@@ -449,11 +464,13 @@ cors.allowed-origins=https://shop.example.com,https://admin.example.com</code></
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Credentials and the Wildcard Constraint</h2>
-                <p>When the frontend needs to send cookies or an <code>Authorization</code>
-                    header in a cross-origin request, both sides must opt in, and the
-                    combination of <code>allowCredentials=true</code> with
+                <p>When the frontend needs to send cookies in a cross-origin request,
+                    both sides must opt in, and the combination of
+                    <code>allowCredentials=true</code> with
                     <code>allowedOrigins=["*"]</code> is explicitly forbidden by the
-                    spec.</p>
+                    spec. An <code>Authorization</code> header that your own JavaScript adds
+                    doesn't need any of this: it only has to be in
+                    <code>allowedHeaders</code>.</p>
 
                 <pre><code><span class="comment">// Frontend — must set credentials: 'include' explicitly</span>
 fetch(<span class="string">'https://api.shop.example.com/api/profile'</span>, {
@@ -461,9 +478,9 @@ fetch(<span class="string">'https://api.shop.example.com/api/profile'</span>, {
 });
 
 <span class="comment">// Backend — the two rules that BOTH must hold simultaneously</span>
-<span class="comment">// WRONG — browser rejects this combination</span>
+<span class="comment">// WRONG — the spec forbids it, and Spring throws an IllegalArgumentException on the first request</span>
 config.setAllowedOrigins(<span class="class-name">List</span>.of(<span class="string">"*"</span>));
-config.setAllowCredentials(<span class="keyword">true</span>);   <span class="comment">// ✗ spec-forbidden, browser ignores Allow-Credentials</span>
+config.setAllowCredentials(<span class="keyword">true</span>);   <span class="comment">// ✗</span>
 
 <span class="comment">// CORRECT — explicit origin required when credentials are in play</span>
 config.setAllowedOrigins(<span class="class-name">List</span>.of(<span class="string">"https://shop.example.com"</span>));
@@ -526,7 +543,7 @@ config.setAllowCredentials(<span class="keyword">true</span>);   <span class="co
 
                 <h3>3. "The value of Allow-Origin must not be '*' when credentials mode is 'include'"</h3>
                 <pre><code><span class="comment">// Cause: allowedOrigins("*") combined with allowCredentials(true)</span>
-<span class="comment">// This is spec-forbidden — the browser enforces it regardless of server config.</span>
+<span class="comment">// Spring rejects that combination at runtime; other servers and hand-written filters may send it.</span>
 config.setAllowedOrigins(<span class="class-name">List</span>.of(<span class="string">"https://shop.example.com"</span>));  <span class="comment">// specify exactly</span>
 config.setAllowCredentials(<span class="keyword">true</span>);</code></pre>
 
@@ -592,9 +609,9 @@ curl -v -X OPTIONS \
      -H <span class="string">"Access-Control-Request-Headers: Content-Type, Authorization"</span> \
      https://api.shop.example.com/api/orders
 
-<span class="comment"># Expected: 204 No Content with Access-Control-Allow-* headers</span>
-<span class="comment"># 401/403: Spring Security is intercepting before CORS runs → use CorsConfigurationSource</span>
-<span class="comment"># 404:     Your OPTIONS endpoint isn't mapped → add OPTIONS to allowedMethods</span>
+<span class="comment"># Expected: 200 with Access-Control-Allow-* headers (Spring answers 200; other servers use 204)</span>
+<span class="comment"># 401, or 403 with any other body: Spring Security is intercepting before CORS runs → add http.cors(...)</span>
+<span class="comment"># 403 "Invalid CORS request": CORS does run, but that origin, method or header is not on the list</span>
 <span class="comment"># 200 without headers: CORS config not applied → check which config method you're using</span></code></pre>
 
                 <div class="info-box note">
@@ -617,8 +634,11 @@ curl -v -X OPTIONS \
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Use <code>CorsConfigurationSource</code> bean + <code>http.cors(cors -> cors.configurationSource(...))</code> the moment Spring Security is in the classpath — nothing else works reliably</li>
-                        <li>Set <code>maxAge</code> to at least 600 seconds (Chrome's minimum for the cache to take effect) — every API call without it costs an extra round trip</li>
+                        <li>Use <code>CorsConfigurationSource</code> bean + <code>http.cors(cors -> cors.configurationSource(...))</code> the moment Spring Security is in the classpath — it answers preflights before
+                    authentication and adds the headers to error responses too</li>
+                        <li>Set <code>maxAge</code> explicitly (3600 seconds, for example) — without the header the
+                    browser only caches the preflight for 5 seconds, and almost every
+                    API call costs an extra round trip</li>
                         <li>Expose headers your frontend reads via <code>setExposedHeaders</code> — <code>Location</code>, pagination headers, rate-limit headers are all invisible by default</li>
                         <li>Drive allowed origins from environment-specific properties — never hardcode production origins in code that also runs in development</li>
                         <li>Use <code>allowedOriginPatterns</code> for wildcard subdomain needs, not <code>allowedOrigins("*")</code>, so it remains compatible with credentials</li>
@@ -626,10 +646,13 @@ curl -v -X OPTIONS \
 
                     <h3>❌ Don't</h3>
                     <ul>
-                        <li>Don't use <code>WebMvcConfigurer.addCorsMappings()</code> with Spring Security — preflights get 401 before your config runs</li>
-                        <li>Don't combine <code>allowedOrigins("*")</code> with <code>allowCredentials(true)</code> — it's spec-forbidden and the browser will refuse it regardless of what the server sends</li>
+                        <li>Don't rely on <code>WebMvcConfigurer.addCorsMappings()</code> alone with Spring Security
+                    — without <code>http.cors(...)</code>, preflights get 401 before
+                    your config runs</li>
+                        <li>Don't combine <code>allowedOrigins("*")</code> with <code>allowCredentials(true)</code> — it's spec-forbidden, and Spring throws an exception when the first cross-origin request arrives</li>
                         <li>Don't think a CORS error means the request didn't reach the server — it usually did; CORS only controls whether JavaScript can read the response</li>
-                        <li>Don't use <code>allowedOrigins("*")</code> in production for any endpoint that handles user data — it allows any JavaScript on any page to read your responses</li>
+                        <li>Don't use <code>allowedOrigins("*")</code> in production for any endpoint that handles user data — it allows any JavaScript on any page to read every response that doesn't require
+                    credentials, including those of an internal network</li>
                         <li>Don't confuse CORS (reading cross-origin responses) with CSRF (forged cross-origin requests) — they're different threats, different defenses, both necessary</li>
                     </ul>
                 </div>
@@ -684,8 +707,8 @@ curl -v -X OPTIONS \
                     before Spring MVC's CORS configuration ever executes. The preflight
                     has no authentication credentials (it's an automated browser probe,
                     not a user request), so it fails the security check and returns
-                    401. The fix is to configure CORS at the Spring Security layer via
-                    a <code>CorsConfigurationSource</code> bean and
+                    401. What is missing is <code>http.cors(...)</code>. The recommended fix is to configure CORS at the Spring Security layer via
+                            a <code>CorsConfigurationSource</code> bean and
                     <code>http.cors(cors -> cors.configurationSource(...))</code>. This
                     makes Spring Security handle CORS before authentication, so
                     preflights are permitted without credentials, and only the actual
@@ -695,12 +718,13 @@ curl -v -X OPTIONS \
                     <details class="qa">
                         <summary>A developer sets <code>allowedOrigins("*")</code> and <code>allowCredentials(true)</code> to fix a CORS error with cookies. The browser still rejects it. Why, and what is the correct fix?</summary>
                         <p>The combination is explicitly forbidden by the CORS specification.
-                    When credentials are involved (cookies, auth headers), the
-                    browser requires <code>Access-Control-Allow-Origin</code> to
+                    When a request goes out with cookies, the
+                            browser requires <code>Access-Control-Allow-Origin</code> to
                     contain the exact requesting origin, not a wildcard — otherwise
                     any site on the internet could make authenticated requests using
-                    the visitor's cookies. The browser enforces this regardless of
-                    what the server sends. The correct fix is to list the allowed
+                    the visitor's cookies and read the answers. The browser enforces this
+                            regardless of what the server sends, and Spring doesn't even get that
+                            far: it throws an <code>IllegalArgumentException</code>. The correct fix is to list the allowed
                     origins explicitly: <code>allowedOrigins("https://shop.example.com")</code>.
                     If multiple origins need to be supported with credentials,
                     use <code>allowedOriginPatterns</code> (which resolves to a specific
@@ -716,8 +740,9 @@ curl -v -X OPTIONS \
                     <code>Content-Type</code>, <code>Expires</code>,
                     <code>Last-Modified</code>, and <code>Pragma</code>. The
                     <code>Location</code> header is not in this list. In local
-                    development, if both the frontend and API run on the same origin,
-                    CORS doesn't apply and all headers are visible. In production,
+                    development, the frontend's development server usually proxies
+                            <code>/api</code>, so the browser sees a single origin,
+                            CORS doesn't apply and all headers are visible. In production,
                     with separated origins, JavaScript can't read <code>Location</code>
                     unless the server explicitly includes it in
                     <code>Access-Control-Expose-Headers</code>. Fix:

@@ -118,6 +118,15 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | resource server / authorization server | servidor de recursos / servidor de autorización |
 | claim, scope, grant, payload, salt, pepper, passkey, handshake, bearer token, access token, refresh token, ID token | igual (en inglés) |
 | plain HTTP | HTTP sin cifrar |
+| client-server / two-tier / three-tier | cliente-servidor / dos capas / tres capas |
+| stateless / stateful | sin estado / con estado |
+| request / response / header / body | petición / respuesta / cabecera / cuerpo |
+| idempotent / safe (method) | idempotente / seguro |
+| cross-site / same-site | desde otro sitio / del mismo sitio |
+| broadcast | difusión |
+| trust boundary | frontera de confianza |
+| trade-off | contrapartida |
+| preflight, Same-Origin Policy, head-of-line blocking, stream, heartbeat, backoff, circuit breaker, polling, full-duplex | igual (en inglés) |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 

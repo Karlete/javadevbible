@@ -6,6 +6,9 @@
     <title>REST API Design Principles &amp; Best Practices - JavaDev Bible</title>
     <meta name="description" content="REST is an architectural style, not a spec — understanding what that means in practice is what separates APIs that age well from those that become liabilities">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/rest-principles.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/rest-principles.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/rest-principles.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/rest-principles.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="REST API Design Principles &amp; Best Practices">
@@ -76,6 +79,7 @@
             </nav>
             <h1>RESTful API Principles</h1>
             <p class="topic-subtitle">REST is an architectural style, not a spec — understanding what that means in practice is what separates APIs that age well from those that become liabilities</p>
+            <p class="reviewed-stamp">Checked against Spring Framework 7.1 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#web-concepts" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -107,10 +111,11 @@
                     with specific properties: scalability, independent evolution of client
                     and server, and uniform discoverability of behavior.</p>
 
-                <p>The practical problem REST solved was the state of web services circa
-                    2000: SOAP APIs required bespoke XML schemas, WSDL files, specialized
+                <p>Fielding was describing the architecture of the Web itself. It became
+                    popular for APIs as the alternative to the web services of the time:
+                    SOAP required bespoke XML schemas, WSDL files, specialized
                     client tooling, and encoded every operation as a POST body — the HTTP
-                    method, status code, and URL were all ignored as semantics. REST said:
+                    method and URL were ignored as semantics. The REST answer:
                     HTTP already has verbs, status codes, caching, and redirection — use
                     them instead of reinventing them inside the payload.</p>
 
@@ -130,8 +135,9 @@ Content-Type: text/xml
     &lt;/GetOrderRequest&gt;
   &lt;/soap:Body&gt;
 &lt;/soap:Envelope&gt;
-<span class="comment">// Status code is always 200 — even errors return 200 with a fault envelope.</span>
-<span class="comment">// Caching is impossible: every call is a POST.</span>
+<span class="comment">// The method says nothing: reading an order and cancelling it are both a POST.</span>
+<span class="comment">// An error is a generic 500 with a fault envelope: "not found" is only in the XML.</span>
+<span class="comment">// HTTP caches can't help: every call is a POST.</span>
 <span class="comment">// Any client needs the WSDL to understand what to send.</span></code></pre>
                 </figure>
 
@@ -144,12 +150,13 @@ GET /api/v1/orders/9001 HTTP/1.1
 Accept: application/json
 
 HTTP/1.1 200 OK
-Cache-Control: max-age=60
+Cache-Control: private, max-age=60
 Content-Type: application/json
 
 {"id": 9001, "status": "SHIPPED", "total": 129.90}
-<span class="comment">// Any HTTP client understands GET is safe to cache and retry.</span>
-<span class="comment">// 200 means success. 404 means not found. No schema needed.</span></code></pre>
+<span class="comment">// Any HTTP client understands GET is safe to retry; "private" lets the customer's</span>
+<span class="comment">// browser cache the order, but not a CDN shared by everybody.</span>
+<span class="comment">// 200 means success. 404 means not found. No WSDL needed.</span></code></pre>
                 </figure>
             </section>
 
@@ -212,7 +219,7 @@ Content-Type: application/json
 <span class="annotation">@GetMapping</span>(<span class="string">"/api/stock/{productId}"</span>)
 <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">StockResponse</span>&gt; <span class="function">getStock</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> productId) {
     <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok()
-        .cacheControl(<span class="class-name">CacheControl</span>.noCache())   <span class="comment">// stock changes too fast to cache</span>
+        .cacheControl(<span class="class-name">CacheControl</span>.noStore())   <span class="comment">// stock changes too fast to cache. noCache() would allow storing it, but revalidating each time</span>
         .body(stockService.findByProduct(productId));
 }</code></pre>
 
@@ -292,16 +299,19 @@ POST /api/v1/customers/42/password-resets     <span class="comment">// trigger p
 GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=20
 
 <span class="annotation">@GetMapping</span>
-<span class="keyword">public</span> <span class="class-name">Page</span>&lt;<span class="class-name">OrderResponse</span>&gt; <span class="function">getOrders</span>(
+<span class="keyword">public</span> <span class="class-name">PagedModel</span>&lt;<span class="class-name">OrderResponse</span>&gt; getOrders(
         <span class="annotation">@RequestParam</span>(required = <span class="keyword">false</span>) <span class="class-name">OrderStatus</span> status,
         <span class="annotation">@RequestParam</span>(required = <span class="keyword">false</span>) <span class="class-name">Long</span> customerId,
         <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"createdAt,desc"</span>) <span class="class-name">String</span> sort,
         <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"0"</span>) <span class="keyword">int</span> page,
         <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"20"</span>) <span class="keyword">int</span> size) {
 
-    <span class="class-name">Pageable</span> pageable = <span class="class-name">PageRequest</span>.of(page, size, <span class="class-name">Sort</span>.by(parseSortParam(sort)));
-    <span class="keyword">return</span> orderService.findAll(status, customerId, pageable);
-}</code></pre>
+    <span class="comment">// parseSortParam only accepts a known list of fields: the client must not be able to</span>
+    <span class="comment">// sort by any column. Limit "size" too, or somebody will ask for a million rows.</span>
+    <span class="class-name">Pageable</span> pageable = <span class="class-name">PageRequest</span>.of(page, <span class="class-name">Math</span>.min(size, <span class="number">100</span>), <span class="class-name">Sort</span>.by(parseSortParam(sort)));
+    <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">PagedModel</span>&lt;&gt;(orderService.findAll(status, customerId, pageable));
+}
+<span class="comment">// PagedModel (Spring Data 3.3+) has a stable JSON shape. Page doesn't guarantee one.</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -326,11 +336,11 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
     }
 
     <span class="annotation">@GetMapping</span>
-    <span class="keyword">public</span> <span class="class-name">Page</span>&lt;<span class="class-name">OrderSummary</span>&gt; <span class="function">listOrders</span>(
+    <span class="keyword">public</span> <span class="class-name">PagedModel</span>&lt;<span class="class-name">OrderSummary</span>&gt; listOrders(
             <span class="annotation">@RequestParam</span>(required = <span class="keyword">false</span>) <span class="class-name">OrderStatus</span> status,
             <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"0"</span>) <span class="keyword">int</span> page,
             <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"20"</span>) <span class="keyword">int</span> size) {
-        <span class="keyword">return</span> orderService.findAll(status, <span class="class-name">PageRequest</span>.of(page, size));
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="class-name">PagedModel</span>&lt;&gt;(orderService.findAll(status, <span class="class-name">PageRequest</span>.of(page, <span class="class-name">Math</span>.min(size, <span class="number">100</span>))));
     }
 
     <span class="annotation">@GetMapping</span>(<span class="string">"/{id}"</span>)
@@ -340,8 +350,7 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
     }
 
     <span class="annotation">@PostMapping</span>
-    <span class="annotation">@ResponseStatus</span>(<span class="class-name">HttpStatus</span>.CREATED)
-    <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">OrderDetail</span>&gt; <span class="function">createOrder</span>(<span class="annotation">@Valid</span> <span class="annotation">@RequestBody</span> <span class="class-name">CreateOrderRequest</span> request) {
+    <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">OrderDetail</span>&gt; createOrder(<span class="annotation">@Valid</span> <span class="annotation">@RequestBody</span> <span class="class-name">CreateOrderRequest</span> request) {
         <span class="class-name">OrderDetail</span> created = orderService.create(request);
         <span class="class-name">URI</span> location = <span class="class-name">URI</span>.create(<span class="string">"/api/v1/orders/"</span> + created.id());
         <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.created(location).body(created);
@@ -365,7 +374,7 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
     }
 
     <span class="annotation">@GetMapping</span>(<span class="string">"/{id}/items"</span>)
-    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItem</span>&gt; <span class="function">getItems</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="keyword">public</span> <span class="class-name">List</span>&lt;<span class="class-name">OrderItemResponse</span>&gt; getItems(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
         <span class="keyword">return</span> orderService.findItems(id);
     }
 }
@@ -373,7 +382,8 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
 <span class="comment">// Record DTOs — immutable, compact, no serialization surprises</span>
 <span class="keyword">public record</span> <span class="class-name">CreateOrderRequest</span>(<span class="annotation">@NotNull</span> <span class="class-name">Long</span> productId, <span class="annotation">@Positive</span> <span class="keyword">int</span> quantity) {}
 <span class="keyword">public record</span> <span class="class-name">CancellationRequest</span>(<span class="annotation">@NotBlank</span> <span class="class-name">String</span> reason) {}
-<span class="keyword">public record</span> <span class="class-name">OrderDetail</span>(<span class="class-name">Long</span> id, <span class="class-name">OrderStatus</span> status, <span class="class-name">BigDecimal</span> total, <span class="class-name">Instant</span> createdAt) {}</code></pre>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">OrderDetail</span>(<span class="class-name">Long</span> id, <span class="class-name">OrderStatus</span> status, <span class="class-name">BigDecimal</span> total, <span class="class-name">Instant</span> createdAt) {}
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">OrderItemResponse</span>(<span class="class-name">Long</span> productId, <span class="keyword">int</span> quantity, <span class="class-name">BigDecimal</span> unitPrice) {}</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -416,12 +426,12 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
     }
 }
 
-<span class="comment">// Wire format — Content-Type: application/problem+json</span>
+<span class="comment">// Wire format — Content-Type: application/problem+json (no "type" means "about:blank")</span>
 <span class="comment">// {</span>
-<span class="comment">//   "type":   "about:blank",</span>
 <span class="comment">//   "title":  "Order not found",</span>
 <span class="comment">//   "status": 404,</span>
 <span class="comment">//   "detail": "No order with id 9001",</span>
+<span class="comment">//   "instance": "/api/v1/orders/9001",</span>
 <span class="comment">//   "orderId": 9001</span>
 <span class="comment">// }</span></code></pre>
             </section>
@@ -451,21 +461,29 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
                         deviate with a concrete reason.</p>
                 </div>
 
-                <pre><code><span class="comment">// URL path versioning — separate controller classes, cleanest isolation</span>
+                <pre><code><span class="comment">// Since Spring Framework 7, versioning is built in: "version" is one more mapping condition.</span>
+<span class="comment">// application.properties, for a version in the path:</span>
+<span class="comment">//   spring.mvc.apiversion.use.path-segment=1      (/api/v1/orders → segment 1, counting from 0)</span>
+<span class="comment">//   spring.mvc.apiversion.use.header=X-API-Version, .query-parameter=... for the other strategies</span>
+<span class="annotation">@RestController</span>
+<span class="annotation">@RequestMapping</span>(<span class="string">"/api/{version}/orders"</span>)
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderController</span> {
+
+    <span class="annotation">@GetMapping</span>(value = <span class="string">"/{id}"</span>, version = <span class="string">"1"</span>)
+    <span class="keyword">public</span> <span class="class-name">OrderV1</span> getOrderV1(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { <span class="keyword">return</span> orderService.findV1(id); }
+
+    <span class="annotation">@GetMapping</span>(value = <span class="string">"/{id}"</span>, version = <span class="string">"2+"</span>)   <span class="comment">// 2 and later, until a higher one is declared</span>
+    <span class="keyword">public</span> <span class="class-name">OrderV2</span> getOrderV2(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { <span class="keyword">return</span> orderService.findV2(id); }
+}
+
+<span class="comment">// Before Spring Framework 7 — one controller class per version, which still works</span>
 <span class="annotation">@RestController</span>
 <span class="annotation">@RequestMapping</span>(<span class="string">"/api/v1/orders"</span>)
-<span class="keyword">public class</span> <span class="class-name">OrderControllerV1</span> { <span class="comment">/* returns OrderV1 response shape */</span> }
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderControllerV1</span> { <span class="comment">/* returns OrderV1 response shape */</span> }
 
 <span class="annotation">@RestController</span>
 <span class="annotation">@RequestMapping</span>(<span class="string">"/api/v2/orders"</span>)
-<span class="keyword">public class</span> <span class="class-name">OrderControllerV2</span> { <span class="comment">/* returns OrderV2 response shape — new fields, different structure */</span> }
-
-<span class="comment">// Accept header versioning — one controller, multiple produces values</span>
-<span class="annotation">@GetMapping</span>(value = <span class="string">"/{id}"</span>, produces = <span class="string">"application/vnd.shop.v1+json"</span>)
-<span class="keyword">public</span> <span class="class-name">OrderV1</span> <span class="function">getOrderV1</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { <span class="keyword">return</span> orderService.findV1(id); }
-
-<span class="annotation">@GetMapping</span>(value = <span class="string">"/{id}"</span>, produces = <span class="string">"application/vnd.shop.v2+json"</span>)
-<span class="keyword">public</span> <span class="class-name">OrderV2</span> <span class="function">getOrderV2</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) { <span class="keyword">return</span> orderService.findV2(id); }</code></pre>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OrderControllerV2</span> { <span class="comment">/* returns OrderV2 response shape — new fields, different structure */</span> }</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -494,7 +512,7 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
     "_links": {
         "self":         { "href": "/api/v1/orders/9001" },
         "items":        { "href": "/api/v1/orders/9001/items" },
-        "cancellation": { "href": "/api/v1/orders/9001/cancellation", "method": "POST" }
+        "cancellation": { "href": "/api/v1/orders/9001/cancellation" }
     }
 }</code></pre>
 
@@ -504,11 +522,15 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
     <span class="class-name">OrderDetail</span> order = orderService.findById(id)
         .orElseThrow(() -> <span class="keyword">new</span> <span class="class-name">OrderNotFoundException</span>(id));
 
-    <span class="keyword">return</span> <span class="class-name">EntityModel</span>.of(order,
+    <span class="class-name">EntityModel</span>&lt;<span class="class-name">OrderDetail</span>&gt; model = <span class="class-name">EntityModel</span>.of(order,
         linkTo(methodOn(<span class="class-name">OrderController</span>.<span class="keyword">class</span>).getOrder(id)).withSelfRel(),
-        linkTo(methodOn(<span class="class-name">OrderController</span>.<span class="keyword">class</span>).getItems(id)).withRel(<span class="string">"items"</span>),
-        linkTo(methodOn(<span class="class-name">OrderController</span>.<span class="keyword">class</span>).cancelOrder(id, <span class="keyword">null</span>)).withRel(<span class="string">"cancellation"</span>)
-    );
+        linkTo(methodOn(<span class="class-name">OrderController</span>.<span class="keyword">class</span>).getItems(id)).withRel(<span class="string">"items"</span>));
+
+    <span class="comment">// The link only appears while the action is possible: that is the point of HATEOAS</span>
+    <span class="keyword">if</span> (order.status() == <span class="class-name">OrderStatus</span>.PENDING || order.status() == <span class="class-name">OrderStatus</span>.PAID) {
+        model.add(linkTo(methodOn(<span class="class-name">OrderController</span>.<span class="keyword">class</span>).cancelOrder(id, <span class="keyword">null</span>)).withRel(<span class="string">"cancellation"</span>));
+    }
+    <span class="keyword">return</span> model;
 }</code></pre>
 
                 <div class="info-box note">
@@ -570,7 +592,7 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
                     <ul>
                         <li>Model URLs as nouns (resources), use HTTP methods as the verbs — keep verbs out of URLs</li>
                         <li>Return <code>201 Created</code> with a <code>Location</code> header on successful POST — don't make clients guess the new resource's URL</li>
-                        <li>Use <code>ProblemDetail</code> (RFC 9457) for all error responses — it's in Spring Boot since 3.0 with zero setup and is the actual standard</li>
+                        <li>Use <code>ProblemDetail</code> (RFC 9457) for all error responses — it's in Spring Boot since 3.0 with no extra dependency and is the actual standard</li>
                         <li>Version your API from day one — adding versioning after the first breaking change is reactive and painful</li>
                         <li>Use action sub-resources (<code>POST /orders/9001/cancellation</code>) for state transitions that don't map to CRUD</li>
                         <li>Declare caching intent explicitly — <code>Cache-Control: max-age</code> for stable reads, <code>no-cache</code> for volatile data</li>
@@ -579,8 +601,9 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
                     <h3>❌ Don't</h3>
                     <ul>
                         <li>Don't invent a custom error body class — <code>ProblemDetail</code> exists and is standard; any deviation is accidental complexity</li>
-                        <li>Don't return <code>200 OK</code> for a failed creation — if it failed, the status code must say so; a 200 with an error in the body is the SOAP anti-pattern REST was created to escape</li>
-                        <li>Don't expose database IDs in URLs if they're sequential integers on sensitive resources — they enable enumeration attacks; use UUIDs or opaque IDs</li>
+                        <li>Don't return <code>200 OK</code> for a failed creation — if it failed, the status code must say so; a 200 with an error in the body hides the failure from every cache, monitor and client</li>
+                        <li>Don't expose database IDs in URLs if they're sequential integers on sensitive resources — they enable enumeration attacks; use UUIDs or opaque IDs. It is an extra layer: the
+                    server still has to check that the caller may see that resource</li>
                         <li>Don't implement HATEOAS by default on internal APIs between services you control — the overhead is real and the benefit is only meaningful when the API consumer evolves independently of the API</li>
                         <li>Don't choose gRPC for a public HTTP API unless you have a solid plan for browser access — the developer experience friction for external consumers is significant</li>
                     </ul>
@@ -647,8 +670,8 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
                     is to signal success or failure at the protocol level so that HTTP
                     infrastructure (caches, load balancers, monitoring tools, log
                     aggregators) can act on it without understanding the payload. A 200
-                    with a failure body will be cached by CDNs as a success, counted as
-                    green by availability monitors, and require custom error-detection
+                    with a failure body can be cached by CDNs as a success, is counted as
+                    green by availability monitors, and requires custom error-detection
                     logic in every client. It also violates REST's Uniform Interface
                     constraint — self-descriptive messages mean the HTTP response itself
                     carries its outcome, not a buried JSON field. Fix: return 404 (with
@@ -666,10 +689,12 @@ GET /api/v1/orders?status=PENDING&customerId=42&sort=createdAt,desc&page=0&size=
                     .proto files, eliminating an entire class of contract drift bugs.
                     What it costs: browser support is near-zero without grpc-web and a
                     proxy layer, dev experience for ad-hoc testing requires specialized
-                    tools (grpcurl, BloomRPC) instead of curl, and debugging on-wire
+                    tools (grpcurl, Postman) instead of curl, and debugging on-wire
                     traffic is harder because it's binary. For a public HTTP API
-                    intended to be consumed by browsers or third-party developers, REST
-                    is still the overwhelmingly better default.</p>
+                    intended to be consumed by browsers or third-party developers, REST is still the better
+                    default. In Spring, Boot has starters for gRPC servers and clients
+                    (<code>spring-boot-starter-grpc-server</code> and
+                    <code>-client</code>).</p>
                     </details>
                 </div>
             </section>

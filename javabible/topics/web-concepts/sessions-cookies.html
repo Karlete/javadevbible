@@ -6,6 +6,9 @@
     <title>Sessions &amp; Cookies in Java Web Apps - JavaDev Bible</title>
     <meta name="description" content="HTTP is stateless by design; cookies and sessions add memory back. How each works, its security surface, and the pitfalls of scaling sessions out.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/sessions-cookies.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/sessions-cookies.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/sessions-cookies.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/sessions-cookies.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Sessions &amp; Cookies in Java Web Apps">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Sessions &amp; Cookies</h1>
             <p class="topic-subtitle">HTTP is stateless by design — cookies and sessions are the mechanisms that add memory back, each with a different security surface and a different set of production pitfalls</p>
+            <p class="reviewed-stamp">Checked against Spring Security 7.2 · Spring Session 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#web-concepts" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -160,8 +164,11 @@ Response 2: 200 OK  [{id: 9001, status: "SHIPPED"}, ...]   <span class="comment"
                     <tr><td><code>HttpOnly</code></td><td>JavaScript cannot read this cookie at all — <code>document.cookie</code> does not include it</td><td>Always, for any auth-related cookie</td></tr>
                     <tr><td><code>Secure</code></td><td>Browser only sends this cookie over HTTPS, never plain HTTP</td><td>Always in production</td></tr>
                     <tr><td><code>SameSite=Strict</code></td><td>Cookie is never sent with cross-site requests — not even navigating from another domain</td><td>Auth cookies where you don't need cross-site links to work</td></tr>
-                    <tr><td><code>SameSite=Lax</code></td><td>Cookie is sent with top-level navigation (clicking a link) but not embedded cross-site requests (forms, iframes, XHR)</td><td>The safer default for most apps — more usable than Strict</td></tr>
-                    <tr><td><code>SameSite=None; Secure</code></td><td>Always sent cross-site — required for embeds, iframes, OAuth redirects</td><td>Only when you genuinely need cross-site cookie sending; <code>Secure</code> is then mandatory</td></tr>
+                    <tr><td><code>SameSite=Lax</code></td><td>Sent when the user follows a link from another site (a top-level GET), but not with
+                    cross-site POST forms, iframes, images or <code>fetch</code></td><td>The safer default for most apps — more usable than Strict</td></tr>
+                    <tr><td><code>SameSite=None; Secure</code></td><td>Always sent cross-site — required for embeds, iframes and logins that return with a
+                    cross-site POST. Browsers that block third-party cookies may ignore
+                    it anyway</td><td>Only when you genuinely need cross-site cookie sending; <code>Secure</code> is then mandatory</td></tr>
                     <tr><td><code>Max-Age</code></td><td>Lifetime in seconds from now; takes precedence over <code>Expires</code> when both are present</td><td>Prefer <code>Max-Age</code> over <code>Expires</code> — it's relative, not an absolute date</td></tr>
                     <tr><td><code>Path</code></td><td>URL path scope — cookie is only sent to matching paths</td><td><code>/</code> for session cookies; narrower for per-feature cookies</td></tr>
                 </table>
@@ -174,15 +181,16 @@ Response 2: 200 OK  [{id: 9001, status: "SHIPPED"}, ...]   <span class="comment"
                         <code>SameSite=Lax</code>. Any application that relied on
                         cross-site cookie sending without explicitly setting
                         <code>SameSite=None; Secure</code> silently broke — embedded
-                        iframes stopped receiving auth cookies, OAuth flows broke on
-                        redirect, and third-party integrations stopped authenticating.
-                        Always set <code>SameSite</code> explicitly. Never rely on the
+                        iframes stopped receiving auth cookies, logins that return with a
+                        cross-site POST broke, and third-party integrations stopped
+                        authenticating. Not every browser applies that default. Always set <code>SameSite</code> explicitly. Never rely on the
                         browser default.</p>
                 </div>
 
                 <h3>Setting and Reading Cookies in Spring</h3>
-                <pre><code><span class="comment">// Setting — always prefer ResponseCookie over the legacy Cookie API</span>
-<span class="comment">// The legacy Cookie class predates SameSite support and can't set it.</span>
+                <pre><code><span class="comment">// Setting — prefer ResponseCookie over the servlet Cookie class, which has no method</span>
+<span class="comment">// for SameSite (since Servlet 6.0 you can use setAttribute("SameSite", "Lax")).</span>
+<span class="comment">// This shows how cookies work. For a real login, use Spring Security.</span>
 <span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
 <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">login</span>(<span class="annotation">@Valid</span> <span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
     <span class="class-name">String</span> sessionId = authService.authenticate(request);   <span class="comment">// throws on bad credentials</span>
@@ -235,9 +243,10 @@ Response 2: 200 OK  [{id: 9001, status: "SHIPPED"}, ...]   <span class="comment"
                 <p>A session stores data on the server keyed by a cryptographically
                     random session ID. The browser holds only that ID — the actual data
                     (user identity, cart contents, permissions) never leaves the server.
-                    This is the key security property: even if someone intercepts or
-                    steals the session ID cookie, they get a meaningless opaque string
-                    unless they can also reach the server's session store.</p>
+                    Two consequences follow. The cookie reveals nothing about the
+                    customer, and the server can end the session whenever it wants. But the
+                    ID works like a key: whoever steals it is inside the account until the
+                    session ends, which is why the flags above matter so much.</p>
 
                 <pre><code><span class="comment">// Spring MVC — HttpSession is injected directly</span>
 <span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
@@ -245,9 +254,10 @@ Response 2: 200 OK  [{id: 9001, status: "SHIPPED"}, ...]   <span class="comment"
                                     <span class="class-name">HttpServletRequest</span> httpRequest) {
     <span class="class-name">Customer</span> customer = authService.authenticate(request);   <span class="comment">// throws UnauthorizedException on failure</span>
 
-    <span class="comment">// Session fixation prevention: invalidate any pre-login session,</span>
-    <span class="comment">// then create a fresh one with a new ID. Without this, an attacker</span>
-    <span class="comment">// who knows a victim's pre-login session ID can hijack it post-login.</span>
+    <span class="comment">// Session fixation prevention: discard any pre-login session and create a</span>
+    <span class="comment">// fresh one with a new ID. Without this, an attacker who knows a victim's</span>
+    <span class="comment">// pre-login session ID can hijack it post-login. It also discards the</span>
+    <span class="comment">// anonymous cart: httpRequest.changeSessionId() changes the ID and keeps the data.</span>
     <span class="class-name">HttpSession</span> old = httpRequest.getSession(<span class="keyword">false</span>);
     <span class="keyword">if</span> (old != <span class="keyword">null</span>) old.invalidate();
 
@@ -304,17 +314,13 @@ Response 2: 200 OK  [{id: 9001, status: "SHIPPED"}, ...]   <span class="comment"
 
 <span class="comment">&lt;!-- pom.xml --&gt;</span>
 &lt;dependency&gt;
-    &lt;groupId&gt;org.springframework.session&lt;/groupId&gt;
-    &lt;artifactId&gt;spring-session-data-redis&lt;/artifactId&gt;
-&lt;/dependency&gt;
-&lt;dependency&gt;
     &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
-    &lt;artifactId&gt;spring-boot-starter-data-redis&lt;/artifactId&gt;
+    &lt;artifactId&gt;spring-boot-starter-session-data-redis&lt;/artifactId&gt;   &lt;!-- Spring Boot 4; brings the Redis client --&gt;
 &lt;/dependency&gt;</code></pre>
 
-                <pre><code><span class="comment"># application.properties
-# No spring.session.store-type: that property was removed in Boot 3.0.
-# Boot picks the store from the classpath — spring-session-data-redis here.</span>
+                <pre><code><span class="comment"># application.properties</span>
+<span class="comment"># No spring.session.store-type: that property was removed in Boot 3.0.</span>
+<span class="comment"># Boot picks the store from the classpath — Redis here.</span>
 spring.session.timeout=30m
 spring.data.redis.host=${REDIS_HOST}
 spring.data.redis.port=6379</code></pre>
@@ -334,7 +340,7 @@ spring.data.redis.port=6379</code></pre>
                 <div class="info-box note">
                     <div class="info-box-title">JDBC sessions are a valid alternative when you already have a relational DB</div>
                     <p>If Redis isn't in your stack and you already have a database,
-                        swapping <code>spring-session-data-redis</code> for <code>spring-session-jdbc</code>
+                        swapping the starter for <code>spring-boot-starter-session-jdbc</code>
                         works the same way — Spring Boot detects the store from the classpath. It's slower than Redis for session lookups
                         at high volume, but eliminates the operational overhead of a
                         separate Redis cluster for teams that don't yet need that scale.</p>
@@ -367,10 +373,11 @@ server.servlet.session.cookie.same-site=lax</code></pre>
 <span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
     <span class="annotation">@Bean</span>
     <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
-        http.sessionManagement(session -> session
-            .sessionFixation().newSession()   <span class="comment">// new ID, preserves attributes (the safe default)</span>
-            <span class="comment">// .sessionFixation().migrateSession() — same, older name, equivalent</span>
-            <span class="comment">// .sessionFixation().changeSessionId() — cheapest: changes ID only, no copy needed</span>
+        http.sessionManagement(session -&gt; session
+            .sessionFixation(fixation -&gt; fixation.changeSessionId())
+            <span class="comment">// changeSessionId(): the default. Same session and attributes, new ID</span>
+            <span class="comment">// migrateSession():  new session, attributes copied</span>
+            <span class="comment">// newSession():      new, empty session: the anonymous cart is lost</span>
         );
         <span class="keyword">return</span> http.build();
     }
@@ -402,16 +409,19 @@ server.servlet.session.cookie.same-site=lax</code></pre>
                     targeting your API. The victim's browser — being helpful — includes
                     the session cookie automatically. Without a defense, the server has
                     no way to tell whether the request was initiated by your application
-                    or by a malicious third-party page. Two defenses exist, and in 2026
-                    <code>SameSite=Lax</code> alone handles the common case without
-                    additional complexity.</p>
+                    or by a malicious third-party page. Two defenses exist, and they
+                    work best together: <code>SameSite=Lax</code> stops the common case in the
+                    browser, and the CSRF token covers what it leaves out.</p>
 
-                <pre><code><span class="comment">// Defense 1: SameSite=Lax (the modern default, sufficient for most apps)</span>
-<span class="comment">// Lax blocks embedded cross-site requests (forms, XHR, fetch) but allows</span>
-<span class="comment">// top-level GET navigations (clicking a link into your site).</span>
-<span class="comment">// It does NOT block a cross-site POST form — that's why Strict exists.</span>
+                <pre><code><span class="comment">// Defense 1: SameSite=Lax, set explicitly</span>
+<span class="comment">// Lax blocks cross-site POST forms, XHR, fetch, iframes and images, but allows</span>
+<span class="comment">// top-level GET navigations (clicking a link into your site). What it leaves out:</span>
+<span class="comment">//   - a GET that changes something: never write one</span>
+<span class="comment">//   - other subdomains of your own domain: they count as the same site</span>
+<span class="comment">//   - cookies without the attribute: Chrome sends them with a cross-site POST</span>
+<span class="comment">//     during their first two minutes</span>
 
-<span class="comment">// Defense 2: CSRF token — the classic defense, still needed for SameSite=None</span>
+<span class="comment">// Defense 2: CSRF token — essential with SameSite=None, and a second barrier with Lax</span>
 <span class="annotation">@Configuration</span>
 <span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
     <span class="annotation">@Bean</span>
@@ -528,10 +538,14 @@ Client ──── Authorization: Bearer eyJhbGci... ────▶ Server
                     <p>If the <code>remember_me_tokens</code> table is leaked in a data
                         breach, storing raw tokens means every token becomes immediately
                         usable for account takeover. Hash the token with
-                        <code>BCrypt</code> or <code>SHA-256</code> before persisting it,
-                        and compare on lookup. Spring Security's built-in
-                        <code>PersistentTokenBasedRememberMeServices</code> does this
-                        correctly out of the box — use it rather than rolling your own.</p>
+                        <code>SHA-256</code> before persisting it, and look it up by that hash.
+                        A fast hash is enough here because the token is long and random, unlike a
+                        password. Spring Security's built-in
+                        <code>PersistentTokenBasedRememberMeServices</code> saves you from
+                        writing the flow, rotates the token on each use and detects a stolen one,
+                        but its <code>JdbcTokenRepositoryImpl</code> stores the token
+                        unhashed: provide your own <code>PersistentTokenRepository</code>
+                        if you need that protection.</p>
                 </div>
             </section>
 
@@ -554,9 +568,9 @@ Client ──── Authorization: Bearer eyJhbGci... ────▶ Server
                     <h3>❌ Don't</h3>
                     <ul>
                         <li>Don't store sensitive data in cookies that are readable by JavaScript — any auth cookie without <code>HttpOnly</code> is one XSS exploit away from being stolen</li>
-                        <li>Don't rely on <code>SameSite</code> browser defaults — they changed in 2020 and differ between browser versions; always set it explicitly</li>
+                        <li>Don't rely on <code>SameSite</code> browser defaults — Chrome changed its own in 2020 and other browsers apply a different one; always set it explicitly</li>
                         <li>Don't store passwords or plaintext credentials anywhere in a session or cookie — ever, under any circumstances</li>
-                        <li>Don't skip invalidating the session on logout — an invalidated but not-server-side-deleted session can be replayed by anyone who captured it</li>
+                        <li>Don't skip invalidating the session on logout — if you only delete the cookie, anyone who captured the ID can keep using the session</li>
                         <li>Don't assume JWT is always better than sessions because it's "stateless" — if you add a blocklist for revocation, you now have a stateful JWT solution that's more complex than sessions</li>
                     </ul>
                 </div>
@@ -586,7 +600,7 @@ Client ──── Authorization: Bearer eyJhbGci... ────▶ Server
                     <code>document.cookie</code>. This means a successful XSS attack
                     that executes JavaScript in your page cannot read and exfiltrate the
                     session token. Without <code>HttpOnly</code>, one injected script
-                    line is enough to steal every authenticated user's session.</p>
+                    line is enough to steal the session of every user who loads that page.</p>
                     </details>
 
                     <details class="qa">
@@ -608,8 +622,8 @@ Client ──── Authorization: Bearer eyJhbGci... ────▶ Server
                     When the load balancer routes a request to a different instance than
                     the one that created the session, that instance has no record of it
                     and the user appears unauthenticated. The correct fix is to
-                    externalise session storage with Spring Session — <code>spring-session-data-redis</code>
-                    for high-volume production, <code>spring-session-jdbc</code> if Redis
+                    externalise session storage with Spring Session — with Redis
+                            for high-volume production, with JDBC if Redis
                     isn't available. All instances then read and write the same session
                     store, so any instance can serve any request. The wrong fix — sticky
                     sessions — pins a user to one instance; it "works" in the steady
@@ -643,17 +657,18 @@ Client ──── Authorization: Bearer eyJhbGci... ────▶ Server
                     <details class="qa">
                         <summary>What does <code>SameSite=Lax</code> actually protect against, and what does it not protect against?</summary>
                         <p><code>SameSite=Lax</code> blocks cookies from being sent on
-                    embedded cross-site subresource requests — XHR, fetch, iframes, and
-                    image loads from a different origin — which covers the classic CSRF
-                    attack scenario where a malicious page loads a resource on your
-                    server. It does <em>not</em> block a cross-site top-level POST form
-                    submission — a crafted form on a malicious page submitted via
-                    JavaScript can still carry the cookie under Lax on some browser
-                    versions depending on whether it's treated as a top-level navigation.
-                    For state-changing endpoints, the belt-and-suspenders posture is
-                    <code>SameSite=Lax</code> (or <code>Strict</code>) plus explicit
-                    CSRF tokens for any form submission or mutating API call — not
-                    <code>SameSite</code> alone as a complete CSRF defense.</p>
+                    cross-site requests — POST forms, XHR, fetch, iframes, and image
+                            loads from another site — which covers the classic CSRF attack, a
+                            hidden form that submits itself. It does <em>not</em> block top-level
+                            GET navigations, so an endpoint that changes data with a GET is still
+                            exposed. It doesn't protect against your own subdomains either, because
+                            "site" is the registrable domain: a compromised
+                            <code>blog.example.com</code> can send requests to
+                            <code>shop.example.com</code> with the cookie. And if the attribute is
+                            missing, Chrome applies Lax but still sends the cookie with a
+                            cross-site POST during its first two minutes. For state-changing
+                            endpoints, combine <code>SameSite=Lax</code> (or <code>Strict</code>)
+                            with CSRF tokens instead of relying on <code>SameSite</code> alone.</p>
                     </details>
                 </div>
             </section>

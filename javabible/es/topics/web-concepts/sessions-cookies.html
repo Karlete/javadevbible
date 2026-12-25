@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sesiones y cookies en aplicaciones web Java - JavaDev Bible</title>
+    <meta name="description" content="HTTP no tiene estado por diseño; las cookies y las sesiones le devuelven la memoria. Cómo funciona cada una, sus riesgos y los problemas al escalar sesiones.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/sessions-cookies.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/sessions-cookies.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/sessions-cookies.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/sessions-cookies.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Sesiones y cookies en aplicaciones web Java">
+    <meta property="og:description" content="HTTP no tiene estado por diseño; las cookies y las sesiones le devuelven la memoria. Cómo funciona cada una, sus riesgos y los problemas al escalar sesiones.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/sessions-cookies.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Sesiones y cookies",
+              "name": "Sesiones y cookies en aplicaciones web Java",
+              "description": "HTTP no tiene estado por diseño; las cookies y las sesiones le devuelven la memoria. Cómo funciona cada una, sus riesgos y los problemas al escalar sesiones.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/sessions-cookies.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Conceptos web",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Conceptos web",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#web-concepts"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Sesiones y cookies",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/sessions-cookies.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#web-concepts">Conceptos web</a> / Sesiones y cookies
+            </nav>
+            <h1>Sesiones y cookies</h1>
+            <p class="topic-subtitle">HTTP no tiene estado por diseño: las cookies y las sesiones son los mecanismos que le devuelven la memoria, cada uno con su propia superficie de ataque y sus propios problemas en producción</p>
+            <p class="reviewed-stamp">Comprobado con Spring Security 7.2 · Spring Session 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#web-concepts" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THE PROBLEM AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El problema: HTTP no tiene memoria, y las dos formas de añadírsela</h2>
+                <p>HTTP no tiene estado: cada petición es independiente. El servidor recibe una petición, la procesa, envía una respuesta y olvida de inmediato que la conexión existió. Es una decisión de diseño deliberada que hace que HTTP sea escalable y sencillo, pero significa que, sin mecanismos adicionales, un usuario tendría que autenticarse en cada petición.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">dos peticiones, sin estado</span></figcaption>
+                    <pre><code><span class="comment">// Without any state mechanism — the server forgets instantly</span>
+Request 1:  POST /login  {email: "ana@example.com", password: "..."}
+Response 1: 200 OK  "Welcome Ana"
+
+Request 2:  GET /api/orders
+Response 2: 401 Unauthorized  "Who are you?"   <span class="comment">// server has no memory</span></code></pre>
+                </figure>
+
+                <p>Hay dos mecanismos para resolverlo, y lo resuelven de forma distinta:</p>
+
+                <table>
+                    <tr><th>Mecanismo</th><th>Dónde vive el estado</th><th>Qué viaja por la red</th><th>Uso típico</th></tr>
+                    <tr><td><strong>Cookie</strong></td><td>El navegador (cliente)</td><td>El propio valor de los datos, en cada petición</td><td>Preferencias, estado no sensible de la interfaz, tokens de autenticación</td></tr>
+                    <tr><td><strong>Sesión</strong></td><td>Servidor</td><td>Solo un ID de sesión corto y opaco</td><td>Datos del usuario autenticado, carritos de la compra, procesos de varios pasos</td></tr>
+                </table>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">dos peticiones, una sesión</span></figcaption>
+                    <pre><code><span class="comment">// With session-based authentication — the server remembers via a shared key</span>
+Request 1:  POST /login  {email: "ana@example.com", password: "..."}
+Response 1: 200 OK
+            Set-Cookie: JSESSIONID=f3a9b12c...  <span class="comment">// server creates session, sends back the ID</span>
+
+Request 2:  GET /api/orders
+            Cookie: JSESSIONID=f3a9b12c...       <span class="comment">// browser sends it automatically</span>
+Response 2: 200 OK  [{id: 9001, status: "SHIPPED"}, ...]   <span class="comment">// session ID → customer → orders</span></code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — COOKIES IN DEPTH
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cookies: anatomía y atributos de seguridad</h2>
+                <p>Una cookie es una pareja nombre/valor que el servidor establece con <code>Set-Cookie</code> y que el navegador envía en cada petición posterior al dominio y la ruta que coincidan. Los atributos que siguen al valor controlan su superficie de ataque: configurarlos mal es el origen de la mayoría de las vulnerabilidades reales con cookies.</p>
+
+                <pre><code>Set-Cookie: auth_token=eyJhbGciOi...;
+            Path=/;
+            Max-Age=3600;
+            Secure;
+            HttpOnly;
+            SameSite=Strict</code></pre>
+
+                <table>
+                    <tr><th>Atributo</th><th>Qué hace</th><th>¿Por defecto en producción?</th></tr>
+                    <tr><td><code>HttpOnly</code></td><td>JavaScript no puede leer esta cookie de ninguna forma: <code>document.cookie</code> no la incluye</td><td>Siempre, en cualquier cookie relacionada con la autenticación</td></tr>
+                    <tr><td><code>Secure</code></td><td>El navegador solo envía esta cookie por HTTPS, nunca por HTTP sin cifrar</td><td>Siempre en producción</td></tr>
+                    <tr><td><code>SameSite=Strict</code></td><td>La cookie nunca se envía en peticiones desde otros sitios, ni siquiera al navegar desde otro dominio</td><td>Cookies de autenticación cuando no necesitas que funcionen los enlaces desde otros sitios</td></tr>
+                    <tr><td><code>SameSite=Lax</code></td><td>Se envía cuando el usuario sigue un enlace desde otro sitio (un GET principal), pero no con formularios POST, iframes, imágenes ni <code>fetch</code> desde otros sitios</td><td>La opción segura por defecto para la mayoría de las aplicaciones: más usable que Strict</td></tr>
+                    <tr><td><code>SameSite=None; Secure</code></td><td>Siempre se envía desde otros sitios: necesaria para contenido incrustado, iframes e inicios de sesión que vuelven con un POST desde otro sitio. Los navegadores que bloquean cookies de terceros pueden ignorarla de todos modos</td><td>Solo cuando de verdad necesites enviar cookies desde otros sitios; entonces <code>Secure</code> es obligatorio</td></tr>
+                    <tr><td><code>Max-Age</code></td><td>Duración en segundos a partir de ahora; tiene prioridad sobre <code>Expires</code> cuando están los dos</td><td>Prefiere <code>Max-Age</code> a <code>Expires</code>: es relativo, no una fecha absoluta</td></tr>
+                    <tr><td><code>Path</code></td><td>Alcance de la ruta: la cookie solo se envía a las rutas que coinciden</td><td><code>/</code> para las cookies de sesión; más limitada para cookies de una funcionalidad concreta</td></tr>
+                </table>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Los tres valores de SameSite, y el cambio incompatible y silencioso que afectó a todos</div>
+                    <p>Hasta 2020, los navegadores trataban por defecto las cookies sin atributo <code>SameSite</code> como <code>SameSite=None</code>. Chrome 80 (febrero de 2020) cambió el valor por defecto a <code>SameSite=Lax</code>. Cualquier aplicación que dependiera de enviar cookies desde otros sitios sin poner explícitamente <code>SameSite=None; Secure</code> dejó de funcionar sin avisar: los iframes incrustados dejaron de recibir las cookies de autenticación, los inicios de sesión que vuelven con un POST desde otro sitio se rompieron y las integraciones de terceros dejaron de autenticarse. No todos los navegadores aplican ese valor por defecto. Pon siempre <code>SameSite</code> explícitamente. Nunca dependas del valor por defecto del navegador.</p>
+                </div>
+
+                <h3>Establecer y leer cookies en Spring</h3>
+                <pre><code><span class="comment">// Setting — prefer ResponseCookie over the servlet Cookie class, which has no method</span>
+<span class="comment">// for SameSite (since Servlet 6.0 you can use setAttribute("SameSite", "Lax")).</span>
+<span class="comment">// This shows how cookies work. For a real login, use Spring Security.</span>
+<span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">login</span>(<span class="annotation">@Valid</span> <span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request) {
+    <span class="class-name">String</span> sessionId = authService.authenticate(request);   <span class="comment">// throws on bad credentials</span>
+
+    <span class="class-name">ResponseCookie</span> cookie = <span class="class-name">ResponseCookie</span>.from(<span class="string">"session_id"</span>, sessionId)
+        .httpOnly(<span class="keyword">true</span>)
+        .secure(<span class="keyword">true</span>)
+        .sameSite(<span class="string">"Lax"</span>)
+        .path(<span class="string">"/"</span>)
+        .maxAge(<span class="class-name">Duration</span>.ofHours(<span class="number">8</span>))
+        .build();
+
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok()
+        .header(<span class="class-name">HttpHeaders</span>.SET_COOKIE, cookie.toString())
+        .build();
+}
+
+<span class="comment">// Reading — @CookieValue is cleaner than scanning request.getCookies()</span>
+<span class="annotation">@GetMapping</span>(<span class="string">"/profile"</span>)
+<span class="keyword">public</span> <span class="class-name">CustomerResponse</span> <span class="function">getProfile</span>(
+        <span class="annotation">@CookieValue</span>(name = <span class="string">"session_id"</span>, required = <span class="keyword">false</span>) <span class="class-name">String</span> sessionId) {
+    <span class="keyword">if</span> (sessionId == <span class="keyword">null</span>) {
+        <span class="keyword">throw new</span> <span class="class-name">UnauthorizedException</span>(<span class="string">"No session"</span>);
+    }
+    <span class="keyword">return</span> sessionService.currentCustomer(sessionId);
+}
+
+<span class="comment">// Deleting — set Max-Age to 0 with the same path as when it was created</span>
+<span class="annotation">@PostMapping</span>(<span class="string">"/logout"</span>)
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">logout</span>() {
+    <span class="class-name">ResponseCookie</span> expired = <span class="class-name">ResponseCookie</span>.from(<span class="string">"session_id"</span>, <span class="string">""</span>)
+        .httpOnly(<span class="keyword">true</span>)
+        .secure(<span class="keyword">true</span>)
+        .sameSite(<span class="string">"Lax"</span>)
+        .path(<span class="string">"/"</span>)
+        .maxAge(<span class="number">0</span>)   <span class="comment">// instructs browser to delete immediately</span>
+        .build();
+
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.noContent()
+        .header(<span class="class-name">HttpHeaders</span>.SET_COOKIE, expired.toString())
+        .build();
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — SESSIONS IN DEPTH
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Sesiones en el servidor: HttpSession y el problema del escalado</h2>
+                <p>Una sesión guarda datos en el servidor, indexados por un ID de sesión criptográficamente aleatorio. El navegador solo tiene ese ID: los datos reales (la identidad del usuario, el contenido del carrito, los permisos) nunca salen del servidor. De ahí se derivan dos cosas. La cookie no revela nada sobre el cliente, y el servidor puede terminar la sesión cuando quiera. Pero el ID funciona como una llave: quien lo roba está dentro de la cuenta hasta que termine la sesión, y por eso importan tanto los atributos de arriba.</p>
+
+                <pre><code><span class="comment">// Spring MVC — HttpSession is injected directly</span>
+<span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">login</span>(<span class="annotation">@Valid</span> <span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request,
+                                    <span class="class-name">HttpServletRequest</span> httpRequest) {
+    <span class="class-name">Customer</span> customer = authService.authenticate(request);   <span class="comment">// throws UnauthorizedException on failure</span>
+
+    <span class="comment">// Session fixation prevention: discard any pre-login session and create a</span>
+    <span class="comment">// fresh one with a new ID. Without this, an attacker who knows a victim's</span>
+    <span class="comment">// pre-login session ID can hijack it post-login. It also discards the</span>
+    <span class="comment">// anonymous cart: httpRequest.changeSessionId() changes the ID and keeps the data.</span>
+    <span class="class-name">HttpSession</span> old = httpRequest.getSession(<span class="keyword">false</span>);
+    <span class="keyword">if</span> (old != <span class="keyword">null</span>) old.invalidate();
+
+    <span class="class-name">HttpSession</span> session = httpRequest.getSession(<span class="keyword">true</span>);
+    session.setAttribute(<span class="string">"customerId"</span>, customer.getId());   <span class="comment">// the ID, not the whole entity</span>
+    session.setMaxInactiveInterval(<span class="number">30</span> * <span class="number">60</span>);              <span class="comment">// 30 min inactivity timeout</span>
+
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok().build();
+}
+
+<span class="annotation">@GetMapping</span>(<span class="string">"/account"</span>)
+<span class="keyword">public</span> <span class="class-name">AccountOverview</span> <span class="function">getAccount</span>(<span class="class-name">HttpSession</span> session) {
+    <span class="class-name">Long</span> customerId = (<span class="class-name">Long</span>) session.getAttribute(<span class="string">"customerId"</span>);
+    <span class="keyword">if</span> (customerId == <span class="keyword">null</span>) {
+        <span class="keyword">throw new</span> <span class="class-name">UnauthorizedException</span>(<span class="string">"No active session"</span>);
+    }
+    <span class="keyword">return</span> accountService.overviewFor(customerId);   <span class="comment">// recent orders, addresses — read fresh</span>
+}
+
+<span class="annotation">@PostMapping</span>(<span class="string">"/logout"</span>)
+<span class="annotation">@ResponseStatus</span>(<span class="class-name">HttpStatus</span>.NO_CONTENT)
+<span class="keyword">public void</span> <span class="function">logout</span>(<span class="class-name">HttpSession</span> session) {
+    session.invalidate();   <span class="comment">// destroys the server-side data; the cookie becomes orphaned</span>
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Guarda en la sesión solo el ID del cliente, nunca la entidad entera</div>
+                    <p>Guardar una entidad JPA <code>Customer</code> completa en la sesión significa que se serializa una foto del cliente en el momento de iniciar sesión. Si cambia su correo o se bloquea la cuenta, la sesión sigue teniendo la foto antigua y, salvo que se invalide explícitamente, el cliente sigue operando con datos obsoletos. Guarda solo el <code>customerId</code> y carga una entidad actualizada desde la base de datos cuando necesites el cliente completo.</p>
+                </div>
+
+                <h3>El problema del escalado horizontal y su solución</h3>
+                <p>Por defecto, las sesiones viven en el heap de la JVM de cada instancia:</p>
+                <table>
+                    <thead>
+                        <tr><th>Petición</th><th>El balanceador la envía a</th><th>Sesión <code>abc123</code></th><th>Resultado</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>1 — inicio de sesión</td><td>Instancia A</td><td>Creada en el heap de A</td><td>Sesión iniciada</td></tr>
+                        <tr><td>2 — ver el carrito</td><td>Instancia B</td><td>No existe en B</td><td><strong>El cliente aparece sin sesión</strong></td></tr>
+                    </tbody>
+                </table>
+                <p>Por eso existen las sesiones fijas o sticky (atar a un cliente a una instancia), pero son un apaño, no una solución. Hacen frágiles los despliegues y los cambios por caída: reinicia la instancia A y todas sus sesiones desaparecen.</p>
+
+                <pre><code><span class="comment">// FIX: Spring Session externalises session storage transparently</span>
+<span class="comment">// The application code doesn't change — only the dependency and one property line.</span>
+
+<span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-session-data-redis&lt;/artifactId&gt;   &lt;!-- Spring Boot 4; brings the Redis client --&gt;
+&lt;/dependency&gt;</code></pre>
+
+                <pre><code><span class="comment"># application.properties</span>
+<span class="comment"># No spring.session.store-type: that property was removed in Boot 3.0.</span>
+<span class="comment"># Boot picks the store from the classpath — Redis here.</span>
+spring.session.timeout=30m
+spring.data.redis.host=${REDIS_HOST}
+spring.data.redis.port=6379</code></pre>
+
+                <table>
+                    <thead>
+                        <tr><th>Petición</th><th>El balanceador la envía a</th><th>Sesión <code>abc123</code></th><th>Resultado</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>1 — inicio de sesión</td><td>Instancia A</td><td>Escrita en Redis</td><td>Sesión iniciada</td></tr>
+                        <tr><td>2 — ver el carrito</td><td>Instancia B</td><td>Leída de Redis</td><td>La sesión sigue iniciada</td></tr>
+                    </tbody>
+                </table>
+                <p>Todas las instancias leen y escriben en el mismo almacén externo, así que cualquier petición puede ir a cualquier instancia, y una instancia se puede reiniciar sin cerrar la sesión de nadie.</p>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Las sesiones en JDBC son una alternativa válida si ya tienes una BD relacional</div>
+                    <p>Si Redis no está en tu stack y ya tienes una base de datos, cambiar el starter por <code>spring-boot-starter-session-jdbc</code> funciona igual: Spring Boot detecta el almacén en el classpath. Es más lento que Redis al consultar sesiones con mucho volumen, pero evita la carga operativa de un clúster de Redis aparte a los equipos que aún no necesitan esa escala.</p>
+                </div>
+
+                <h3>Propiedades de sesión de Spring Boot</h3>
+                <pre><code><span class="comment"># application.properties — one place to configure all session cookie behaviour</span>
+server.servlet.session.timeout=30m
+server.servlet.session.cookie.name=SESSION
+server.servlet.session.cookie.http-only=true
+server.servlet.session.cookie.secure=true
+server.servlet.session.cookie.same-site=lax</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — SECURITY: SESSION FIXATION, XSS, CSRF
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Los tres ataques de los que tienes que defenderte</h2>
+
+                <h3>1. Fijación de sesión</h3>
+                <p>Un atacante que pueda fijar el ID de sesión de una víctima antes de que inicie sesión (con un parámetro en la URL, una red conocida o un ordenador compartido) puede secuestrar la sesión en cuanto la víctima se autentique. La solución es siempre la misma: invalidar la sesión previa a la autenticación y crear otra con un ID nuevo cuando el inicio de sesión sea correcto.</p>
+
+                <pre><code><span class="comment">// Spring Security handles this automatically — explicit config shown for clarity</span>
+<span class="annotation">@Configuration</span>
+<span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        http.sessionManagement(session -&gt; session
+            .sessionFixation(fixation -&gt; fixation.changeSessionId())
+            <span class="comment">// changeSessionId(): the default. Same session and attributes, new ID</span>
+            <span class="comment">// migrateSession():  new session, attributes copied</span>
+            <span class="comment">// newSession():      new, empty session: the anonymous cart is lost</span>
+        );
+        <span class="keyword">return</span> http.build();
+    }
+}</code></pre>
+
+                <h3>2. XSS (Cross-Site Scripting) y robo de cookies</h3>
+                <p>Si un atacante puede inyectar JavaScript que se ejecute en tu página y tu cookie de sesión se puede leer con <code>document.cookie</code>, el ataque es trivial: una línea de JavaScript envía el ID de sesión a un servidor del atacante. <code>HttpOnly</code> deja la cookie totalmente fuera del alcance de JavaScript: el script no puede leer un valor que no aparece en <code>document.cookie</code>. No es opcional en ninguna cookie de autenticación.</p>
+
+                <div class="info-box warning">
+                    <div class="info-box-title"><code>HttpOnly</code> no evita el XSS: solo le quita un vector de ataque</div>
+                    <p>Un atacante que logre ejecutar un XSS puede seguir haciendo peticiones autenticadas en nombre del usuario (su navegador enviará la cookie <code>HttpOnly</code> automáticamente en cualquier petición que inicie). <code>HttpOnly</code> impide que se extraiga el propio token de sesión y se use en otro sitio. Las dos protecciones importan: <code>HttpOnly</code> para proteger el valor del token y <code>SameSite</code> para restringir a qué peticiones lo adjunta el navegador.</p>
+                </div>
+
+                <h3>3. CSRF (Cross-Site Request Forgery)</h3>
+                <p>Una página maliciosa de otro dominio carga una imagen o envía un formulario dirigido a tu API. El navegador de la víctima, servicial, incluye la cookie de sesión automáticamente. Sin una defensa, el servidor no tiene forma de saber si la petición la inició tu aplicación o una página maliciosa de terceros. Hay dos defensas, y funcionan mejor juntas: <code>SameSite=Lax</code> detiene el caso común en el navegador, y el token CSRF cubre lo que deja fuera.</p>
+
+                <pre><code><span class="comment">// Defense 1: SameSite=Lax, set explicitly</span>
+<span class="comment">// Lax blocks cross-site POST forms, XHR, fetch, iframes and images, but allows</span>
+<span class="comment">// top-level GET navigations (clicking a link into your site). What it leaves out:</span>
+<span class="comment">//   - a GET that changes something: never write one</span>
+<span class="comment">//   - other subdomains of your own domain: they count as the same site</span>
+<span class="comment">//   - cookies without the attribute: Chrome sends them with a cross-site POST</span>
+<span class="comment">//     during their first two minutes</span>
+
+<span class="comment">// Defense 2: CSRF token — essential with SameSite=None, and a second barrier with Lax</span>
+<span class="annotation">@Configuration</span>
+<span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        http
+            <span class="comment">// Spring Security enables CSRF protection by default for stateful apps.</span>
+            <span class="comment">// It generates a token that must be sent in a header or form field —</span>
+            <span class="comment">// a cross-site page cannot read this token, so it can't forge the request.</span>
+            .csrf(<span class="class-name">Customizer</span>.withDefaults())
+
+            <span class="comment">// For pure REST APIs that use stateless JWT, not sessions, CSRF is</span>
+            <span class="comment">// typically disabled — there's no cookie for a cross-site page to exploit:</span>
+            <span class="comment">// .csrf(csrf -> csrf.disable())</span>
+            ;
+        <span class="keyword">return</span> http.build();
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — SESSIONS vs JWT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Sesiones frente a JWT: las contrapartidas reales</h2>
+                <p>Las sesiones y los JWT (JSON Web Tokens) no son intercambiables. Resuelven el mismo problema ("¿cómo sabe el servidor de quién es esta petición?") con propiedades fundamentalmente distintas, y elegir mal para un contexto dado crea problemas operativos reales.</p>
+
+                <pre><code><span class="comment">// Session-based flow</span>
+Browser ──── Cookie: JSESSIONID=abc123 ────▶ Server
+                                              └─▶ Redis: look up "abc123"
+                                              └─▶ Returns: {customerId: 42, roles: ["CUSTOMER"]}
+<span class="comment">// One network hop to Redis per request under the session path.</span>
+<span class="comment">// Revocation: delete the key from Redis → session is dead immediately.</span>
+
+<span class="comment">// JWT-based flow</span>
+Client ──── Authorization: Bearer eyJhbGci... ────▶ Server
+                                                    └─▶ Verifies cryptographic signature (local)
+                                                    └─▶ Reads: {customerId: 42, roles: ["CUSTOMER"], exp: ...}
+<span class="comment">// Zero network hops for verification — just CPU (signature check).</span>
+<span class="comment">// Revocation: the token is valid until its exp claim, period.</span>
+<span class="comment">// If you need to revoke before expiry, you need a blocklist — which means</span>
+<span class="comment">// a network hop to check it, collapsing the "no database lookup" advantage.</span></code></pre>
+
+                <table>
+                    <tr><th>Aspecto</th><th>Sesión en el servidor</th><th>JWT</th></tr>
+                    <tr><td>Dónde está el estado</td><td>En el servidor (Redis, JDBC, memoria)</td><td>Dentro del token: lo tiene todo el cliente</td></tr>
+                    <tr><td>Escalado horizontal</td><td>Requiere un almacén compartido</td><td>Sin estado: cualquier instancia puede verificar</td></tr>
+                    <tr><td>Revocación instantánea</td><td>Borras el registro de la sesión y listo</td><td>Requiere una lista de bloqueo, o caducidad corta + refresh token</td></tr>
+                    <tr><td>Tamaño del token</td><td>~30 bytes (ID de sesión)</td><td>~200-500 bytes (contenido firmado)</td></tr>
+                    <tr><td>Datos obsoletos</td><td>Siempre actualizados: los datos están en el servidor</td><td>El contenido es una foto; los cambios de rol no se reflejan hasta que caduca el token</td></tr>
+                    <tr><td>Soporte en navegadores</td><td>Automático, con cookies</td><td>Manual: el cliente debe guardar y enviar la cabecera</td></tr>
+                    <tr><td>Dónde encaja mejor</td><td>Aplicaciones web tradicionales, paneles de administración, aplicaciones que necesitan revocación instantánea</td><td>API REST sin estado, microservicios, aplicaciones móviles, autenticación entre dominios</td></tr>
+                </table>
+
+                <div class="info-box important">
+                    <div class="info-box-title">La revocación de JWT es el problema que no mencionan los tutoriales</div>
+                    <p>Todos los tutoriales de JWT muestran cómo generar y verificar tokens. Casi ninguno muestra la revocación: como los JWT están pensados para verificarse por sí solos, no hay ninguna forma incorporada de invalidar uno antes de que caduque. "Usa una caducidad corta + refresh tokens" es la respuesta estándar, pero cambia un problema (la revocación) por otro (guardar los refresh tokens, que a menudo es una sesión con otro nombre). Si tu aplicación necesita invalidar un token al instante cuando se cierra sesión, cambia un rol o se suspende una cuenta, necesitas una lista de bloqueo (que reintroduce un almacén compartido) o sesiones en el servidor. La elección no es "sesiones o JWT", sino "qué contrapartidas encajan con mis requisitos".</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — REMEMBER ME PATTERN
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El patrón "Recuérdame"</h2>
+                <p>Los timeouts de sesión cortos (30 minutos) son correctos para la seguridad, pero frustrantes para los usuarios en sus dispositivos personales. El patrón "recuérdame" ofrece un token persistente de larga duración separado de la sesión, de modo que la sesión puede caducar mientras el usuario sigue dentro en su propio dispositivo, sin debilitar la seguridad de forma permanente.</p>
+
+                <pre><code><span class="annotation">@PostMapping</span>(<span class="string">"/login"</span>)
+<span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">Void</span>&gt; <span class="function">login</span>(
+        <span class="annotation">@Valid</span> <span class="annotation">@RequestBody</span> <span class="class-name">LoginRequest</span> request,
+        <span class="annotation">@RequestParam</span>(defaultValue = <span class="string">"false"</span>) <span class="keyword">boolean</span> rememberMe,
+        <span class="class-name">HttpServletRequest</span> httpRequest,
+        <span class="class-name">HttpServletResponse</span> httpResponse) {
+
+    <span class="class-name">Customer</span> customer = authService.authenticate(request);
+
+    <span class="class-name">HttpSession</span> old = httpRequest.getSession(<span class="keyword">false</span>);
+    <span class="keyword">if</span> (old != <span class="keyword">null</span>) old.invalidate();   <span class="comment">// session fixation prevention</span>
+    httpRequest.getSession(<span class="keyword">true</span>).setAttribute(<span class="string">"customerId"</span>, customer.getId());
+
+    <span class="keyword">if</span> (rememberMe) {
+        <span class="class-name">String</span> token = rememberMeService.createToken(customer);   <span class="comment">// stored hashed in DB</span>
+        <span class="class-name">ResponseCookie</span> persistent = <span class="class-name">ResponseCookie</span>.from(<span class="string">"remember_me"</span>, token)
+            .httpOnly(<span class="keyword">true</span>)
+            .secure(<span class="keyword">true</span>)
+            .sameSite(<span class="string">"Lax"</span>)
+            .path(<span class="string">"/"</span>)
+            .maxAge(<span class="class-name">Duration</span>.ofDays(<span class="number">30</span>))
+            .build();
+        httpResponse.addHeader(<span class="class-name">HttpHeaders</span>.SET_COOKIE, persistent.toString());
+    }
+
+    <span class="keyword">return</span> <span class="class-name">ResponseEntity</span>.ok().build();
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Nunca guardes directamente el token de "recuérdame": guarda un hash</div>
+                    <p>Si la tabla <code>remember_me_tokens</code> se filtra en una intrusión, guardar los tokens tal cual significa que todos sirven de inmediato para apoderarse de cuentas. Calcula el hash del token con <code>SHA-256</code> antes de guardarlo, y búscalo por ese hash. Aquí basta un hash rápido porque el token es largo y aleatorio, a diferencia de una contraseña. El <code>PersistentTokenBasedRememberMeServices</code> incluido en Spring Security te ahorra escribir el flujo, rota el token en cada uso y detecta uno robado, pero su <code>JdbcTokenRepositoryImpl</code> guarda el token sin hash: aporta tu propio <code>PersistentTokenRepository</code> si necesitas esa protección.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Pon <code>HttpOnly</code>, <code>Secure</code> y un <code>SameSite</code> explícito en todas las cookies relacionadas con la autenticación: nunca dejes ninguno de los tres sin poner</li>
+                        <li>Invalida la sesión previa y crea otra nueva cuando la autenticación sea correcta: la fijación de sesión es explotable y la solución son dos líneas</li>
+                        <li>Guarda en la sesión solo el <code>customerId</code> (y la información de roles mínima): nunca una entidad JPA completa ni un objeto serializado que pueda quedar obsoleto</li>
+                        <li>Usa Spring Session (Redis o JDBC) en cuanto tengas más de una instancia: las sesiones fijas son una fragilidad en los despliegues, no una estrategia de escalado</li>
+                        <li>Elige sesiones en lugar de JWT cuando necesites revocación instantánea: que "cerrar sesión" signifique cerrar sesión, sin lista de bloqueo, exige sesiones</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No guardes datos sensibles en cookies que JavaScript pueda leer: cualquier cookie de autenticación sin <code>HttpOnly</code> está a un XSS de ser robada</li>
+                        <li>No dependas de los valores por defecto de <code>SameSite</code> en los navegadores: Chrome cambió el suyo en 2020 y otros navegadores aplican uno distinto; ponlo siempre explícitamente</li>
+                        <li>No guardes contraseñas ni credenciales en texto plano en una sesión o una cookie: nunca, bajo ninguna circunstancia</li>
+                        <li>No omitas invalidar la sesión al cerrarla: si solo borras la cookie, quien haya capturado el ID puede seguir usando la sesión</li>
+                        <li>No des por hecho que JWT es siempre mejor que las sesiones por no tener estado: si añades una lista de bloqueo para revocar, tienes una solución JWT con estado y más compleja que las sesiones</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre una cookie y una sesión?</summary>
+                        <p>Una cookie son datos guardados en el navegador que se envían en cada petición al dominio que coincida. Una sesión son datos guardados en el servidor, identificados por un ID corto y opaco que el navegador tiene en una cookie. La diferencia clave: con una cookie, los datos reales viajan por la red; con una sesión, solo viaja un ID sin significado y los datos se quedan en el servidor.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué hace <code>HttpOnly</code> en una cookie y por qué importa?</summary>
+                        <p>Impide que JavaScript lea la cookie con <code>document.cookie</code>. Eso significa que un ataque XSS que logre ejecutar JavaScript en tu página no puede leer y llevarse el token de sesión. Sin <code>HttpOnly</code>, una línea de script inyectada basta para robar la sesión de todos los usuarios que carguen esa página.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es un ataque de fijación de sesión?</summary>
+                        <p>Un atacante consigue que la víctima use un ID de sesión que él ya conoce: fijándolo en una URL, en una máquina compartida o en una red que controla. Cuando la víctima inicia sesión, esa sesión queda autenticada y el atacante, que ya conoce el ID, puede usarla. La solución: invalidar siempre la sesión actual al iniciar sesión y crear otra con un ID nuevo, criptográficamente aleatorio.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Despliegas tu aplicación Spring Boot en tres instancias detrás de un balanceador. A los usuarios se les "cierra la sesión" al azar. ¿Qué ocurre y cuáles son las formas correctas de arreglarlo?</summary>
+                        <p>Por defecto, las sesiones se guardan en el heap de la JVM de cada instancia. Cuando el balanceador envía una petición a una instancia distinta de la que creó la sesión, esa instancia no tiene constancia de ella y el usuario aparece como no autenticado. La solución correcta es sacar fuera el almacenamiento de sesiones con Spring Session: con Redis para producción con mucho volumen, o con JDBC si no hay Redis. Así todas las instancias leen y escriben en el mismo almacén, y cualquiera puede atender cualquier petición. La solución equivocada, las sesiones fijas, ata a un usuario a una instancia: "funciona" en condiciones estables, pero falla con los reinicios, los despliegues y las caídas de instancias, y anula el sentido de tener varias instancias por resiliencia.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Tu equipo propone sustituir toda la autenticación basada en sesiones por JWT para "eliminar la dependencia de Redis". ¿Cuáles son las contrapartidas reales y qué comprobarías antes de aceptar?</summary>
+                        <p>El argumento es válido si la aplicación no necesita revocación instantánea y el payload del JWT no crece mucho. Qué comprobar: primero, ¿necesita la aplicación revocar el acceso de inmediato al cerrar sesión, cambiar un rol o suspender una cuenta? Si es así, una lista de bloqueo de JWT reintroduce un almacén compartido: has eliminado Redis, pero has añadido una tabla de base de datos que hay que consultar en cada petición, y es más lenta que Redis. Segundo, ¿qué lleva el payload del JWT? Un token con roles, permisos y metadatos del usuario enviado en cada petición puede superar 1KB, que multiplicado por el volumen de peticiones es una sobrecarga medible. Tercero, ¿cuál es la estrategia de duración de los tokens? Un JWT de 24 horas sin refresh significa que un token comprometido es válido 24 horas aunque se cierre la sesión. Los JWT cortos (15 minutos) más refresh tokens son más seguros, pero exigen guardar los refresh tokens en algún sitio, a menudo Redis o una base de datos, lo que operativamente se parece mucho a lo que se eliminó. La conclusión: los JWT son realmente mejores para la autenticación entre microservicios y para aplicaciones móviles, donde compartir un almacén de sesiones no es práctico. Para una aplicación web tradicional en la que importa la revocación instantánea, las sesiones con un Redis compartido son más sencillas de operar y de razonar.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Contra qué protege realmente <code>SameSite=Lax</code> y contra qué no?</summary>
+                        <p><code>SameSite=Lax</code> impide que las cookies se envíen en peticiones desde otros sitios (formularios POST, XHR, fetch, iframes e imágenes cargadas desde otro sitio), lo que cubre el ataque CSRF clásico: un formulario oculto que se envía solo. <em>No</em> bloquea las navegaciones GET principales, así que un endpoint que cambie datos con un GET sigue expuesto. Tampoco protege frente a tus propios subdominios, porque "sitio" es el dominio registrable: un <code>blog.example.com</code> comprometido puede enviar peticiones a <code>shop.example.com</code> con la cookie. Y si falta el atributo, Chrome aplica Lax pero envía igualmente la cookie en un POST desde otro sitio durante sus dos primeros minutos. En los endpoints que cambian el estado, combina <code>SameSite=Lax</code> (o <code>Strict</code>) con tokens CSRF en lugar de confiar solo en <code>SameSite</code>.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="http.html" class="related-link"><span class="related-icon">🌐</span>El protocolo HTTP y sus métodos</a> <a href="request-response.html" class="related-link"><span class="related-icon">🔄</span>El ciclo petición/respuesta</a> <a href="server-vs-client.html" class="related-link"><span class="related-icon">🔀</span>Ejecución en el servidor frente al cliente</a> <a href="../security/jwt.html" class="related-link"><span class="related-icon">🔐</span>JWT (JSON Web Tokens)</a> <a href="../spring/security.html" class="related-link"><span class="related-icon">🍃</span>Spring Security</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+

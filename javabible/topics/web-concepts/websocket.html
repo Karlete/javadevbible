@@ -6,6 +6,9 @@
     <title>WebSockets in Java &amp; Spring Boot - JavaDev Bible</title>
     <meta name="description" content="Full-duplex persistent connections — when to use them, how the handshake works, and the production bugs that make broadcast implementations fail under load">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/websocket.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/websocket.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/websocket.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/websocket.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="WebSockets in Java &amp; Spring Boot">
@@ -76,6 +79,7 @@
             </nav>
             <h1>WebSockets</h1>
             <p class="topic-subtitle">Full-duplex persistent connections — when to use them, how the handshake works, and the production bugs that make broadcast implementations fail under load</p>
+            <p class="reviewed-stamp">Checked against Jakarta WebSocket 2.2 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#web-concepts" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -128,6 +132,7 @@ setInterval(() => {
  * Server-Sent Events — server pushes, client reads. One direction only.
  * Right for: live feeds, notifications, log streaming.
  * Browser reconnects automatically — no manual reconnect logic needed.
+ * EventSource can't send an Authorization header: authenticate it with a cookie.
  */</span>
 <span class="keyword">const</span> sse = <span class="keyword">new</span> EventSource(<span class="string">'/api/events'</span>);
 sse.onmessage = e => updateUI(JSON.parse(e.data));
@@ -138,8 +143,9 @@ sse.onmessage = e => updateUI(JSON.parse(e.data));
  * Wrong for: anything where only the server sends data.
  */</span>
 <span class="keyword">const</span> ws = <span class="keyword">new</span> WebSocket(<span class="string">'wss://api.example.com/ws'</span>);
-ws.onmessage = e => handleMessage(JSON.parse(e.data));
-ws.send(JSON.stringify({ type: <span class="string">'ORDER_UPDATE'</span>, orderId: <span class="number">9001</span> }));</code></pre>
+ws.onmessage = e =&gt; handleMessage(JSON.parse(e.data));
+<span class="comment">// Wait for onopen: calling send() while it is still connecting throws an InvalidStateError</span>
+ws.onopen = () =&gt; ws.send(JSON.stringify({ type: <span class="string">'ORDER_UPDATE'</span>, orderId: <span class="number">9001</span> }));</code></pre>
 
                 <table>
                     <tr><th>Mechanism</th><th>Direction</th><th>Connection</th><th>Auto-reconnect</th><th>Best for</th></tr>
@@ -211,16 +217,18 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
 //    Either side can send at any time until one side closes.</span></code></pre>
 
                 <div class="info-box important">
-                    <div class="info-box-title">Authentication happens during the handshake — not after</div>
-                    <p>The HTTP upgrade request is the only moment where standard HTTP
-                        authentication mechanisms (cookies, JWT Bearer headers) are
-                        available. After the protocol switches, there are no more HTTP
-                        headers per message. This means: validate the user's token
-                        or session cookie during the handshake, in an HTTP interceptor
-                        or handshake configurator. If you defer authentication to the
-                        first WebSocket message — or worse, trust a username from the
-                        URL query string — any client can impersonate any user by
-                        connecting with a different query parameter.</p>
+                    <div class="info-box-title">Authentication happens when the connection opens — not later</div>
+                    <p>The HTTP upgrade request is the only moment where the server receives
+                        HTTP headers: after the protocol switches, messages carry none. From a
+                        browser there is one more limit: the JavaScript
+                        <code>WebSocket</code> API can't add headers, so an
+                        <code>Authorization: Bearer</code> never arrives in that request.
+                        What does arrive is the cookie. So a browser authenticates with a
+                        cookie during the handshake, or sends its token in the first message
+                        (STOMP has the <code>CONNECT</code> frame for that) and the server
+                        accepts nothing else until it has validated it. What you must never do
+                        is trust a username from the URL query string: any client can
+                        impersonate any user by changing it.</p>
                 </div>
             </section>
 
@@ -229,56 +237,68 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Jakarta WebSocket API — The Correct Pattern</h2>
-                <p>The Jakarta WebSocket API (JSR 356) works in any Jakarta EE container
-                    (WildFly, Payara, Tomcat with Tyrus). Four annotations cover the
-                    full lifecycle. The examples below correct the two most widespread
-                    production bugs in WebSocket tutorials: the static session store
-                    classloader leak, and blocking synchronous sends in a broadcast
+                <p>The Jakarta WebSocket API (originally JSR 356) works in any Jakarta EE
+                    server (WildFly, Payara) and in servlet containers that implement it, such
+                    as Tomcat and Jetty. Four annotations cover the
+                    full lifecycle. The examples below correct two widespread
+                    production bugs in WebSocket tutorials: a static session store
+                    that nobody cleans up, and blocking synchronous sends in a broadcast
                     loop.</p>
 
-                <h3>Bug 1 — Static session store causes classloader leak on hot-redeploy</h3>
+                <h3>Bug 1 — A static session store that nobody cleans up</h3>
                 <pre><code><span class="comment">// WRONG — static field on the endpoint class</span>
 <span class="annotation">@ServerEndpoint</span>(<span class="string">"/ws/chat"</span>)
-<span class="keyword">public class</span> <span class="class-name">ChatEndpoint</span> {
-    <span class="comment">// In a Jakarta EE server, static fields live on the class object</span>
-    <span class="comment">// in the application classloader. On hot-redeploy, a new classloader</span>
-    <span class="comment">// is created but the old one cannot be GC'd because this Set still</span>
-    <span class="comment">// holds Session references that reference the old classloader.</span>
-    <span class="comment">// After N deploys there are N leaked classloaders → OutOfMemoryError: Metaspace.</span>
-    <span class="keyword">private static</span> <span class="class-name">Set</span>&lt;<span class="class-name">Session</span>&gt; sessions =
-        <span class="class-name">Collections</span>.newSetFromMap(<span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;());   <span class="comment">// ✗</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ChatEndpoint</span> {
+    <span class="comment">// Nobody owns this Set. A session that isn't removed on every way out (close,</span>
+    <span class="comment">// error, failed send) stays in memory with its buffers. When the application</span>
+    <span class="comment">// stops there is no hook to close the ones that remain, and two tests</span>
+    <span class="comment">// in the same JVM share it.</span>
+    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="class-name">Set</span>&lt;<span class="class-name">Session</span>&gt; sessions = <span class="class-name">ConcurrentHashMap</span>.newKeySet();   <span class="comment">// ✗</span>
 }</code></pre>
 
-                <pre><code><span class="comment">// CORRECT — session store in a CDI @ApplicationScoped singleton</span>
+                <pre><code><span class="comment">// CORRECT — session store in a CDI @ApplicationScoped bean, with an owner and an end</span>
 <span class="annotation">@ApplicationScoped</span>
-<span class="keyword">public class</span> <span class="class-name">SessionRegistry</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">SessionRegistry</span> {
 
-    <span class="keyword">private final</span> <span class="class-name">Set</span>&lt;<span class="class-name">Session</span>&gt; sessions =
-        <span class="class-name">Collections</span>.newSetFromMap(<span class="keyword">new</span> <span class="class-name">ConcurrentHashMap</span>&lt;&gt;());
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">Set</span>&lt;<span class="class-name">Session</span>&gt; sessions = <span class="class-name">ConcurrentHashMap</span>.newKeySet();
 
-    <span class="keyword">public void</span> <span class="function">register</span>(<span class="class-name">Session</span> s)   { sessions.add(s); }
-    <span class="keyword">public void</span> <span class="function">deregister</span>(<span class="class-name">Session</span> s) { sessions.remove(s); }
+    <span class="keyword">public</span> <span class="keyword">void</span> register(<span class="class-name">Session</span> s)   { sessions.add(s); }
+    <span class="keyword">public</span> <span class="keyword">void</span> deregister(<span class="class-name">Session</span> s) { sessions.remove(s); }
 
-    <span class="keyword">public void</span> <span class="function">broadcast</span>(<span class="class-name">String</span> json) {
+    <span class="keyword">public</span> <span class="keyword">void</span> broadcast(<span class="class-name">String</span> json) {
         sessions.stream()
             .filter(<span class="class-name">Session</span>::isOpen)
-            .forEach(s ->
+            .forEach(s -&gt;
                 <span class="comment">// Bug 2: getBasicRemote() is SYNCHRONOUS — it blocks until the</span>
                 <span class="comment">// message is fully sent. Calling it 500 times in a loop serializes</span>
-                <span class="comment">// all sends through the @OnMessage thread, starving the server</span>
-                <span class="comment">// of worker threads under load. Use getAsyncRemote() instead.</span>
-                s.getAsyncRemote().sendText(json, result -> {
+                <span class="comment">// all sends through the @OnMessage thread, and one slow client</span>
+                <span class="comment">// delays everybody else. Use getAsyncRemote() instead.</span>
+                s.getAsyncRemote().sendText(json, result -&gt; {
                     <span class="keyword">if</span> (!result.isOK()) {
                         log.warn(<span class="string">"Send failed to {}: {}"</span>,
                             s.getId(), result.getException().getMessage());
                     }
                 })
             );
+        <span class="comment">// Tomcat accepts one send at a time per session: a second one before the first</span>
+        <span class="comment">// finishes throws IllegalStateException. With frequent messages, keep a queue</span>
+        <span class="comment">// per session. Spring has it ready: ConcurrentWebSocketSessionDecorator.</span>
+    }
+
+    <span class="annotation">@PreDestroy</span>
+    <span class="keyword">void</span> closeAll() {
+        <span class="keyword">for</span> (<span class="class-name">Session</span> s : sessions) {
+            <span class="keyword">try</span> {
+                s.close(<span class="keyword">new</span> <span class="class-name">CloseReason</span>(<span class="class-name">CloseReason</span>.<span class="class-name">CloseCodes</span>.GOING_AWAY, <span class="string">"Server shutting down"</span>));
+            } <span class="keyword">catch</span> (<span class="class-name">IOException</span> e) {
+                log.debug(<span class="string">"Could not close session {}"</span>, s.getId(), e);
+            }
+        }
     }
 }</code></pre>
 
                 <h3>Full endpoint — CDI injected, async broadcast, correct error handling</h3>
-                <pre><code><span class="comment">// Configurator that routes CDI injection through the container</span>
+                <pre><code><span class="comment">// Only for containers that don't inject CDI beans into endpoints on their own, such as Tomcat</span>
 <span class="keyword">public class</span> <span class="class-name">CdiAwareConfigurator</span> <span class="keyword">extends</span> <span class="class-name">ServerEndpointConfig.Configurator</span> {
     <span class="annotation">@Override</span>
     <span class="keyword">public</span> &lt;T&gt; T <span class="function">getEndpointInstance</span>(<span class="class-name">Class</span>&lt;T&gt; endpointClass) <span class="keyword">throws</span> <span class="class-name">InstantiationException</span> {
@@ -297,16 +317,17 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
     <span class="annotation">@OnOpen</span>
     <span class="keyword">public void</span> <span class="function">onOpen</span>(<span class="class-name">Session</span> session) {
         session.setMaxIdleTimeout(<span class="number">10</span> * <span class="number">60</span> * <span class="number">1000</span>);     <span class="comment">// 10 min inactivity</span>
-        session.setMaxTextMessageBufferSize(<span class="number">64</span> * <span class="number">1024</span>); <span class="comment">// 64 KB max frame</span>
+        session.setMaxTextMessageBufferSize(<span class="number">64</span> * <span class="number">1024</span>); <span class="comment">// 64 KB max message</span>
         registry.register(session);
         registry.broadcast(JSONB.toJson(<span class="class-name">ChatMessage</span>.system(<span class="string">"A user joined"</span>)));
     }
 
     <span class="annotation">@OnMessage</span>
-    <span class="keyword">public void</span> <span class="function">onMessage</span>(<span class="class-name">String</span> json, <span class="class-name">Session</span> session) {
+    <span class="keyword">public</span> <span class="keyword">void</span> onMessage(<span class="class-name">String</span> json, <span class="class-name">Session</span> session) {
         <span class="class-name">ChatMessage</span> msg = JSONB.fromJson(json, <span class="class-name">ChatMessage</span>.<span class="keyword">class</span>);
-        <span class="comment">// validate, persist if needed, then broadcast</span>
-        registry.broadcast(JSONB.toJson(msg));
+        <span class="comment">// The sender is the authenticated user, never the name that came in the message</span>
+        <span class="class-name">String</span> sender = session.getUserPrincipal().getName();
+        registry.broadcast(JSONB.toJson(<span class="keyword">new</span> <span class="class-name">ChatMessage</span>(sender, msg.content(), <span class="class-name">System</span>.currentTimeMillis())));
     }
 
     <span class="annotation">@OnClose</span>
@@ -342,8 +363,8 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
                     They use Spring's WebSocket support with <strong>STOMP</strong>
                     (Simple Text Oriented Messaging Protocol) — a messaging layer on top
                     of WebSocket that adds destinations, subscriptions, and message
-                    routing. Spring Security integrates natively with the STOMP
-                    handshake; user-specific queues come for free.</p>
+                    routing. The authenticated user of the HTTP handshake is available in
+                    every message, and user-specific queues come for free.</p>
 
                 <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
 &lt;dependency&gt;
@@ -366,8 +387,10 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
     <span class="annotation">@Override</span>
     <span class="keyword">public void</span> <span class="function">registerStompEndpoints</span>(<span class="class-name">StompEndpointRegistry</span> registry) {
         registry.addEndpoint(<span class="string">"/ws"</span>)
-            .setAllowedOriginPatterns(<span class="string">"https://*.example.com"</span>)
-            .withSockJS();   <span class="comment">// falls back to long-polling if WebSocket is blocked by a corporate proxy</span>
+            .setAllowedOriginPatterns(<span class="string">"https://*.example.com"</span>);
+        <span class="comment">// .withSockJS() adds long-polling for networks that block WebSocket, but then the</span>
+        <span class="comment">// client must use the SockJS library: a native WebSocket no longer connects to /ws,</span>
+        <span class="comment">// only to /ws/websocket.</span>
     }
 }</code></pre>
 
@@ -403,8 +426,8 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
 
 <span class="keyword">const</span> client = <span class="keyword">new</span> Client({
     brokerURL: <span class="string">'wss://api.example.com/ws'</span>,
-    connectHeaders: { Authorization: `Bearer ${getAccessToken()}` },
-    reconnectDelay: <span class="number">5000</span>   <span class="comment">// STOMP.js handles reconnect automatically</span>
+    connectHeaders: { Authorization: <span class="string">`Bearer ${getAccessToken()}`</span> },   <span class="comment">// travels in the STOMP CONNECT frame, not in HTTP</span>
+    reconnectDelay: <span class="number">5000</span>    <span class="comment">// STOMP.js handles reconnect automatically</span>
 });
 
 client.onConnect = () => {
@@ -437,45 +460,72 @@ client.activate();</code></pre>
     userSessions.put(username, session);   <span class="comment">// ✗ completely unauthenticated</span>
 }</code></pre>
 
-                <h3>Right: authenticate in the handshake configurator (Jakarta)</h3>
-                <pre><code><span class="keyword">public class</span> <span class="class-name">AuthHandshakeConfigurator</span> <span class="keyword">extends</span> <span class="class-name">ServerEndpointConfig.Configurator</span> {
+                <h3>Right: use the authenticated user of the handshake (Jakarta)</h3>
+                <pre><code><span class="comment">// The handshake is an HTTP request: protect /ws/* like any other URL (web.xml, a</span>
+<span class="comment">// Jakarta Security mechanism...) and the container hands the user to the session.</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OriginCheckConfigurator</span> <span class="keyword">extends</span> <span class="class-name">ServerEndpointConfig</span>.<span class="class-name">Configurator</span> {
 
+    <span class="comment">// The Same-Origin Policy doesn't apply to WebSocket: any page can open a connection, and</span>
+    <span class="comment">// the browser attaches the cookie. Check where it comes from, or another site can use</span>
+    <span class="comment">// the socket as the customer (cross-site WebSocket hijacking).</span>
     <span class="annotation">@Override</span>
-    <span class="keyword">public void</span> <span class="function">modifyHandshake</span>(<span class="class-name">ServerEndpointConfig</span> sec,
-                                 <span class="class-name">HandshakeRequest</span> request,
-                                 <span class="class-name">HandshakeResponse</span> response) {
-        <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; authHeaders = request.getHeaders()
-            .getOrDefault(<span class="string">"Authorization"</span>, <span class="class-name">List</span>.of());
-
-        <span class="keyword">if</span> (authHeaders.isEmpty() || !authHeaders.get(<span class="number">0</span>).startsWith(<span class="string">"Bearer "</span>)) {
-            <span class="keyword">throw new</span> <span class="class-name">SecurityException</span>(<span class="string">"Bearer token required"</span>);
-            <span class="comment">// Container closes the handshake with a non-101 response</span>
-        }
-
-        <span class="class-name">String</span> token = authHeaders.get(<span class="number">0</span>).substring(<span class="number">7</span>);
-        <span class="class-name">Principal</span> principal = jwtService.validate(token);   <span class="comment">// throws on invalid token</span>
-        sec.getUserProperties().put(<span class="string">"principal"</span>, principal);
+    <span class="keyword">public</span> <span class="keyword">boolean</span> checkOrigin(<span class="class-name">String</span> origin) {
+        <span class="keyword">return</span> <span class="string">"https://shop.example.com"</span>.equals(origin);
     }
 }
 
 <span class="annotation">@OnOpen</span>
-<span class="keyword">public void</span> <span class="function">onOpen</span>(<span class="class-name">Session</span> session, <span class="class-name">EndpointConfig</span> config) {
-    <span class="class-name">Principal</span> user = (<span class="class-name">Principal</span>) config.getUserProperties().get(<span class="string">"principal"</span>);
-    session.getUserProperties().put(<span class="string">"principal"</span>, user);
+<span class="keyword">public</span> <span class="keyword">void</span> onOpen(<span class="class-name">Session</span> session) <span class="keyword">throws</span> <span class="class-name">IOException</span> {
+    <span class="class-name">Principal</span> user = session.getUserPrincipal();   <span class="comment">// null if the handshake wasn't authenticated</span>
+    <span class="keyword">if</span> (user == <span class="keyword">null</span>) {
+        session.close(<span class="keyword">new</span> <span class="class-name">CloseReason</span>(<span class="class-name">CloseReason</span>.<span class="class-name">CloseCodes</span>.VIOLATED_POLICY, <span class="string">"Login required"</span>));
+        <span class="keyword">return</span>;
+    }
+    registry.register(session);
 }</code></pre>
 
-                <h3>Right: Spring Security on the handshake endpoint (Spring Boot)</h3>
-                <pre><code><span class="annotation">@Configuration</span>
-<span class="keyword">public class</span> <span class="class-name">SecurityConfig</span> {
-    <span class="annotation">@Bean</span>
-    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> <span class="function">filterChain</span>(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
-        http.authorizeHttpRequests(auth -> auth
-            .requestMatchers(<span class="string">"/ws/**"</span>).authenticated()   <span class="comment">// handshake requires auth</span>
-            .anyRequest().authenticated()
-        );
-        <span class="comment">// Your existing JWT filter validates the Bearer token on the HTTP upgrade request.</span>
-        <span class="comment">// The authenticated Principal is then available in all @MessageMapping methods.</span>
-        <span class="keyword">return</span> http.build();
+                <h3>Right: session cookie or token in CONNECT (Spring Boot)</h3>
+                <pre><code><span class="comment">// With a session cookie: nothing special. The browser sends it in the handshake, and</span>
+<span class="comment">// the user reaches the @MessageMapping methods as Principal.</span>
+<span class="annotation">@Bean</span>
+<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> filterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    <span class="keyword">return</span> http
+        .authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated())   <span class="comment">// /ws included</span>
+        .formLogin(<span class="class-name">Customizer</span>.withDefaults())
+        .build();
+}
+
+<span class="comment">// With a JWT: the browser can't send it in the handshake, so /ws has to be permitAll()</span>
+<span class="comment">// and the token is validated in the STOMP CONNECT frame.</span>
+<span class="annotation">@Configuration</span>
+<span class="annotation">@Order</span>(<span class="class-name">Ordered</span>.HIGHEST_PRECEDENCE + <span class="number">99</span>)   <span class="comment">// before Spring Security's own message interceptors</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">WebSocketAuthConfig</span> <span class="keyword">implements</span> <span class="class-name">WebSocketMessageBrokerConfigurer</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JwtDecoder</span> jwtDecoder;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JwtAuthenticationConverter</span> converter = <span class="keyword">new</span> <span class="class-name">JwtAuthenticationConverter</span>();
+
+    <span class="keyword">public</span> <span class="class-name">WebSocketAuthConfig</span>(<span class="class-name">JwtDecoder</span> jwtDecoder) {
+        <span class="keyword">this</span>.jwtDecoder = jwtDecoder;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> configureClientInboundChannel(<span class="class-name">ChannelRegistration</span> registration) {
+        registration.interceptors(<span class="keyword">new</span> <span class="class-name">ChannelInterceptor</span>() {
+            <span class="annotation">@Override</span>
+            <span class="keyword">public</span> <span class="class-name">Message</span>&lt;?&gt; preSend(<span class="class-name">Message</span>&lt;?&gt; message, <span class="class-name">MessageChannel</span> channel) {
+                <span class="class-name">StompHeaderAccessor</span> accessor =
+                    <span class="class-name">MessageHeaderAccessor</span>.getAccessor(message, <span class="class-name">StompHeaderAccessor</span>.<span class="keyword">class</span>);
+                <span class="keyword">if</span> (<span class="class-name">StompCommand</span>.CONNECT.equals(accessor.getCommand())) {
+                    <span class="class-name">String</span> header = accessor.getFirstNativeHeader(<span class="string">"Authorization"</span>);
+                    <span class="keyword">if</span> (header == <span class="keyword">null</span> || !header.startsWith(<span class="string">"Bearer "</span>)) {
+                        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">AuthenticationCredentialsNotFoundException</span>(<span class="string">"Token required"</span>);
+                    }
+                    <span class="class-name">Jwt</span> jwt = jwtDecoder.decode(header.substring(<span class="number">7</span>));   <span class="comment">// throws on an invalid token</span>
+                    accessor.setUser(converter.convert(jwt));   <span class="comment">// the Principal of this whole session</span>
+                }
+                <span class="keyword">return</span> message;
+            }
+        });
     }
 }</code></pre>
             </section>
@@ -498,21 +548,31 @@ client.activate();</code></pre>
     session.setMaxIdleTimeout(<span class="number">60_000</span>);   <span class="comment">// 60 seconds</span>
 }
 
-<span class="comment">// Send a WebSocket protocol-level ping every 30 seconds from a scheduler.</span>
-<span class="comment">// The browser responds with a pong frame automatically at the protocol level —</span>
-<span class="comment">// you don't need application-level pong handling.</span>
-<span class="comment">// Do NOT send a text frame with content "ping" — that's an application message,</span>
-<span class="comment">// not a protocol ping, and won't reset the idle timeout on the server side.</span>
-executor.scheduleAtFixedRate(() -> {
-    <span class="keyword">if</span> (session.isOpen()) {
+<span class="comment">// Send a WebSocket protocol-level ping every 30 seconds. The browser answers with a</span>
+<span class="comment">// pong on its own, and that traffic resets the idle timeout. One task for all the</span>
+<span class="comment">// sessions, in SessionRegistry: a task per @OnOpen would live on after the session closes.</span>
+<span class="annotation">@Resource</span>
+<span class="keyword">private</span> <span class="class-name">ManagedScheduledExecutorService</span> scheduler;
+<span class="keyword">private</span> <span class="class-name">ScheduledFuture</span>&lt;?&gt; heartbeat;
+
+<span class="annotation">@PostConstruct</span>
+<span class="keyword">void</span> startHeartbeat() {
+    heartbeat = scheduler.scheduleAtFixedRate(<span class="keyword">this</span>::pingAll, <span class="number">30</span>, <span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS);
+}
+
+<span class="keyword">private</span> <span class="keyword">void</span> pingAll() {
+    <span class="keyword">for</span> (<span class="class-name">Session</span> session : sessions) {
         <span class="keyword">try</span> {
-            session.getBasicRemote().sendPing(<span class="class-name">ByteBuffer</span>.allocate(<span class="number">0</span>));
-        } <span class="keyword">catch</span> (<span class="class-name">IOException</span> e) {
-            <span class="keyword">try</span> { session.close(); } <span class="keyword">catch</span> (<span class="class-name">IOException</span> ignored) {}
-            registry.deregister(session);
+            session.getAsyncRemote().sendPing(<span class="class-name">ByteBuffer</span>.allocate(<span class="number">0</span>));
+        } <span class="keyword">catch</span> (<span class="class-name">IOException</span> | <span class="class-name">IllegalStateException</span> e) {   <span class="comment">// an uncaught exception would cancel the task</span>
+            deregister(session);
         }
     }
-}, <span class="number">30</span>, <span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS);</code></pre>
+}
+<span class="comment">// In closeAll(): heartbeat.cancel(false);</span>
+
+<span class="comment">// Browser JavaScript can't send protocol pings. If the client also needs to detect a</span>
+<span class="comment">// dead connection, use application messages: STOMP has its own heartbeats.</span></code></pre>
 
                 <h3>Client-side: reconnection with exponential backoff</h3>
                 <pre><code><span class="comment">// Production WebSocket client — not just new WebSocket() and hope for the best</span>
@@ -586,15 +646,18 @@ Alice sends → Instance A publishes to Redis →
 Redis delivers to all subscribers →
 Instance B pushes to Bob ✓</code></pre>
 
-                <pre><code><span class="comment">// Spring Boot: replace in-memory broker with a full STOMP broker relay</span>
+                <pre><code><span class="comment">// Spring Boot: replace the in-memory broker with a full STOMP broker relay.</span>
+<span class="comment">// Needs a broker that speaks STOMP (RabbitMQ with its plugin, ActiveMQ) and the</span>
+<span class="comment">// io.projectreactor.netty:reactor-netty dependency.</span>
+<span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">String</span> brokerPassword;   <span class="comment">// from @Value("${ws.broker.password}") in the constructor</span>
+
 <span class="annotation">@Override</span>
-<span class="keyword">public void</span> <span class="function">configureMessageBroker</span>(<span class="class-name">MessageBrokerRegistry</span> registry) {
-    <span class="comment">// RabbitMQ with STOMP plugin — port 61613</span>
+<span class="keyword">public</span> <span class="keyword">void</span> configureMessageBroker(<span class="class-name">MessageBrokerRegistry</span> registry) {
     registry.enableStompBrokerRelay(<span class="string">"/topic"</span>, <span class="string">"/queue"</span>)
         .setRelayHost(<span class="string">"rabbitmq.internal"</span>)
         .setRelayPort(<span class="number">61613</span>)
         .setClientLogin(<span class="string">"ws_client"</span>)
-        .setClientPasscode(<span class="string">"${ws.broker.password}"</span>);
+        .setClientPasscode(brokerPassword);
     registry.setApplicationDestinationPrefixes(<span class="string">"/app"</span>);
 }</code></pre>
 
@@ -602,15 +665,17 @@ Instance B pushes to Bob ✓</code></pre>
                     <div class="info-box-title">Load balancer configuration for WebSocket</div>
                     <p>The HTTP upgrade request goes through the load balancer normally.
                         After the upgrade, the TCP connection is persistent — the
-                        load balancer must not terminate it. AWS ALB supports WebSocket
-                        natively with no configuration. Nginx requires three additional
+                        load balancer must not cut it. AWS ALB supports WebSocket
+                        natively, but closes connections that stay idle for 60 seconds by
+                        default, so the heartbeat must be more frequent. Nginx has the same
+                        60-second limit (<code>proxy_read_timeout</code>) and requires three additional
                         directives in the <code>location</code> block:
                         <code>proxy_http_version 1.1;</code>,
                         <code>proxy_set_header Upgrade $http_upgrade;</code>, and
                         <code>proxy_set_header Connection "upgrade";</code>. Without them,
-                        Nginx closes the connection after the upgrade response, the client
-                        enters the reconnect loop immediately, and nobody ever stays
-                        connected for more than a second.</p>
+                        Nginx doesn't forward the upgrade request, the server answers with an
+                        ordinary HTTP response instead of a 101, the handshake fails and the
+                        client enters the reconnect loop.</p>
                 </div>
             </section>
 
@@ -623,12 +688,14 @@ Instance B pushes to Bob ✓</code></pre>
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Authenticate at the HTTP handshake — the upgrade request is the only moment where HTTP cookies and Authorization headers are available</li>
-                        <li>Store sessions in a CDI <code>@ApplicationScoped</code> singleton, never in a <code>static</code> field on the endpoint class — static fields cause classloader leaks on hot-redeploy</li>
+                        <li>Authenticate at the HTTP handshake with a cookie — or in the STOMP <code>CONNECT</code> frame if the browser uses a token, because its
+                    WebSocket API can't send an <code>Authorization</code> header</li>
+                        <li>Store sessions in a CDI <code>@ApplicationScoped</code> singleton, never in a <code>static</code> field on the endpoint class — nobody closes or cleans up a static field when the application stops</li>
                         <li>Use <code>getAsyncRemote().sendText()</code> for broadcasts — <code>getBasicRemote()</code> blocks the calling thread for each send, serializing all sends through the <code>@OnMessage</code> thread</li>
                         <li>Set idle timeouts and message size limits in <code>@OnOpen</code> — without them a client can hold a connection open indefinitely or send arbitrarily large frames</li>
                         <li>Implement exponential backoff reconnection in the client — reconnecting immediately on disconnect hammers the server during restarts or outages</li>
-                        <li>Use a shared message broker (Redis, RabbitMQ) when running more than one instance — in-memory session stores only work for single-instance deployments</li>
+                        <li>Check the <code>Origin</code> of the handshake (<code>setAllowedOriginPatterns</code>, <code>checkOrigin</code>) — the Same-Origin Policy doesn't cover WebSocket</li>
+                            <li>Use a shared message broker (Redis, RabbitMQ) when running more than one instance — in-memory session stores only work for single-instance deployments</li>
                     </ul>
 
                     <h3>❌ Don't</h3>
@@ -636,8 +703,9 @@ Instance B pushes to Bob ✓</code></pre>
                         <li>Don't trust identity from a URL query parameter — it's trivially spoofable by any client and bypasses all authentication</li>
                         <li>Don't use <code>getBasicRemote().sendText()</code> in a broadcast loop — it serializes all sends, stalls under load, and is the most common WebSocket performance bug</li>
                         <li>Don't use WebSocket when SSE or polling would suffice — the operational complexity of stateful connections is only worth it when the client genuinely needs to send high-frequency data too</li>
-                        <li>Don't assume your reverse proxy supports WebSocket without checking — Nginx requires explicit proxy headers; forgetting them causes immediate disconnect on every connection</li>
-                        <li>Don't send a text frame with content <code>"ping"</code> as a heartbeat — that's an application message; use <code>session.getBasicRemote().sendPing()</code> to send a protocol-level ping frame</li>
+                        <li>Don't assume your reverse proxy supports WebSocket without checking — Nginx requires explicit proxy headers; without them every handshake fails</li>
+                        <li>Don't send a text frame with content <code>"ping"</code> as a heartbeat — that's an application message your code has to recognise and answer; use
+                    <code>sendPing()</code>, which the browser answers on its own</li>
                     </ul>
                 </div>
             </section>
@@ -681,19 +749,22 @@ Instance B pushes to Bob ✓</code></pre>
                 <div class="info-box important">
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
-                        <summary>A Jakarta WebSocket endpoint uses <code>private static Set&lt;Session&gt;</code> to track connected clients. The application hot-deploys nightly. What breaks over time, and why?</summary>
-                        <p>A <code>static</code> field lives on the class object in the
-                    application classloader. On hot-redeploy, the server creates a new
-                    classloader and loads a fresh version of every class. The old
-                    classloader should be garbage-collected, but the <code>static</code>
-                    <code>Set</code> still holds references to Session objects. Those
-                    Sessions reference internal server objects that reference the old
-                    classloader, creating a retain cycle. The old classloader cannot be
-                    collected. After N nightly deploys there are N abandoned classloaders
-                    in the JVM. Eventually: <code>OutOfMemoryError: Metaspace</code>. The
-                    fix: move the session store to a CDI <code>@ApplicationScoped</code>
-                    bean whose lifecycle the container manages correctly across
-                    redeployments.</p>
+                        <summary>A Jakarta WebSocket endpoint uses <code>private static Set&lt;Session&gt;</code> to track connected clients. The application hot-deploys nightly, and after a few weeks the server fails with
+                    <code>OutOfMemoryError: Metaspace</code>. A colleague blames the
+                    static field. Is it the cause?</summary>
+                        <p>Not on its own. On hot-redeploy, the server creates a new classloader
+                            and drops the old one. The static <code>Set</code> belongs to a class of
+                            the old classloader, so both go together: the garbage collector handles
+                            cycles. The leak appears when something <em>outside</em> the application
+                            still points into it: a thread or an executor that the application started
+                            and never stopped (a heartbeat scheduler is a typical case), a
+                            <code>ThreadLocal</code> on a server thread, a JDBC driver that is still
+                            registered. Each deploy then leaves a whole classloader behind. A heap
+                            dump settles it: find the old classloader and look at its path to the GC
+                            roots. The static <code>Set</code> is still a bad idea for another reason:
+                            it has no owner that closes the sessions when the application stops. With a
+                            CDI <code>@ApplicationScoped</code> bean, <code>@PreDestroy</code> closes
+                            the sessions and cancels the scheduler.</p>
                     </details>
 
                     <details class="qa">
@@ -716,13 +787,13 @@ Instance B pushes to Bob ✓</code></pre>
                     accepted the handshake. A broadcast from Alice on Instance A only
                     reaches sessions tracked by Instance A — Instance B never sees it.
                     Option 1 (correct): replace Spring's in-memory broker with a STOMP
-                    relay to RabbitMQ or Redis Pub/Sub. All instances subscribe to the
-                    same broker; every instance sees every message regardless of who's
+                    relay to RabbitMQ, or publish each message to Redis Pub/Sub or Kafka from
+                            your own code (Redis doesn't speak STOMP). All instances subscribe to the
+                            same broker; every instance sees every message regardless of who's
                     connected where. Option 2 (wrong in most cases): sticky sessions on
                     the load balancer, routing all connections from the same user to the
-                    same instance. This "solves" the visibility problem but eliminates
-                    the resilience benefit of multiple instances and breaks completely
-                    when an instance restarts. Option 1 is the production answer.</p>
+                    same instance. This doesn't even solve the problem: Alice and Bob
+                            still land on different instances. Option 1 is the production answer.</p>
                     </details>
                 </div>
             </section>

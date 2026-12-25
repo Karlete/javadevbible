@@ -6,6 +6,9 @@
     <title>HTTP Request/Response Cycle in Java Web Apps - JavaDev Bible</title>
     <meta name="description" content="The mechanics of a single HTTP exchange — request anatomy, the Spring MVC pipeline, and the response-handling bug nearly every developer ships at least once">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/request-response.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/request-response.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/request-response.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/request-response.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="HTTP Request/Response Cycle in Java Web Apps">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Request/Response Cycle</h1>
             <p class="topic-subtitle">The mechanics of a single HTTP exchange — request anatomy, the Spring MVC pipeline, and the response-handling bug nearly every developer ships at least once</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#web-concepts" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -170,7 +174,7 @@ POST /api/orders HTTP/1.1
 <span class="comment">// HEADERS — metadata about this request</span>
 Host: api.example.com
 Content-Type: application/json
-Content-Length: 61
+Content-Length: 42
 Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 Accept: application/json
 
@@ -285,9 +289,9 @@ X-Request-Id: 7e4b1e2a-4f3c-4a1b-9c2d-8f1e2a3b4c5d
 }
 
 <span class="comment">// A record DTO, never the JPA entity — see client-server.html for why</span>
-<span class="keyword">public record</span> <span class="class-name">CustomerResponse</span>(<span class="class-name">Long</span> id, <span class="class-name">String</span> name, <span class="class-name">String</span> email) {
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">CustomerResponse</span>(<span class="class-name">Long</span> id, <span class="class-name">String</span> fullName, <span class="class-name">String</span> email) {
     <span class="keyword">public static</span> <span class="class-name">CustomerResponse</span> <span class="function">fromEntity</span>(<span class="class-name">Customer</span> customer) {
-        <span class="keyword">return new</span> <span class="class-name">CustomerResponse</span>(customer.getId(), customer.getName(), customer.getEmail());
+        <span class="keyword">return new</span> <span class="class-name">CustomerResponse</span>(customer.getId(), customer.getFullName(), customer.getEmail());
     }
 }</code></pre>
             </section>
@@ -355,7 +359,7 @@ X-Request-Id: 7e4b1e2a-4f3c-4a1b-9c2d-8f1e2a3b4c5d
 └──────────┬───────────┘
            ▼
 ┌─────────────────────┐
-│  4. INTERCEPTORS     │  preHandle() — auth checks, request timing, before the controller runs
+│  4. INTERCEPTORS     │  preHandle() — before the controller runs, knows which method matched
 └──────────┬───────────┘
            ▼
 ┌─────────────────────┐
@@ -363,13 +367,13 @@ X-Request-Id: 7e4b1e2a-4f3c-4a1b-9c2d-8f1e2a3b4c5d
 └──────────┬───────────┘
            ▼
 ┌─────────────────────┐
-│  6. INTERCEPTORS     │  postHandle() / afterCompletion() — logging, cleanup
+│  6. MESSAGE          │  Jackson serializes the return value to JSON (HttpMessageConverter)
+│     CONVERTER        │
 └──────────┬───────────┘
            ▼
 ┌─────────────────────┐
-│  7. MESSAGE          │  Jackson serializes the return value to JSON (HttpMessageConverter)
-│     CONVERTER        │
-└──────────┬───────────┘
+│  7. INTERCEPTORS     │  postHandle() / afterCompletion() — logging, cleanup. The JSON is
+└──────────┬───────────┘  already written: too late to add a header here
            ▼
      Response Sent</code></pre>
 
@@ -395,17 +399,41 @@ X-Request-Id: 7e4b1e2a-4f3c-4a1b-9c2d-8f1e2a3b4c5d
     }
 }
 
-<span class="comment">// Step 4 — an interceptor: only runs for requests that MATCH a controller</span>
+<span class="comment">// Step 4 — an interceptor: runs inside Spring MVC, once the handler is known.</span>
+<span class="comment">// During maintenance, reads keep working and writes are rejected.</span>
 <span class="annotation">@Component</span>
-<span class="keyword">public class</span> <span class="class-name">AuthCheckInterceptor</span> <span class="keyword">implements</span> <span class="class-name">HandlerInterceptor</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ReadOnlyModeInterceptor</span> <span class="keyword">implements</span> <span class="class-name">HandlerInterceptor</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">MaintenanceMode</span> maintenance;
+
+    <span class="keyword">public</span> <span class="class-name">ReadOnlyModeInterceptor</span>(<span class="class-name">MaintenanceMode</span> maintenance) {
+        <span class="keyword">this</span>.maintenance = maintenance;
+    }
 
     <span class="annotation">@Override</span>
-    <span class="keyword">public boolean</span> <span class="function">preHandle</span>(<span class="class-name">HttpServletRequest</span> request, <span class="class-name">HttpServletResponse</span> response, <span class="class-name">Object</span> handler) {
-        <span class="keyword">if</span> (!isAuthenticated(request)) {
-            response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_UNAUTHORIZED);
-            <span class="keyword">return false</span>;   <span class="comment">// short-circuits the chain — the controller is never invoked</span>
+    <span class="keyword">public</span> <span class="keyword">boolean</span> preHandle(<span class="class-name">HttpServletRequest</span> request, <span class="class-name">HttpServletResponse</span> response, <span class="class-name">Object</span> handler) {
+        <span class="keyword">if</span> (maintenance.isActive() &amp;&amp; !<span class="string">"GET"</span>.equals(request.getMethod())) {
+            response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_SERVICE_UNAVAILABLE);
+            <span class="keyword">return</span> <span class="keyword">false</span>;   <span class="comment">// short-circuits the chain — the controller is never invoked</span>
         }
-        <span class="keyword">return true</span>;
+        <span class="keyword">return</span> <span class="keyword">true</span>;
+    }
+}
+
+<span class="comment">// A filter registers itself with @Component. An interceptor does not: without this</span>
+<span class="comment">// class it never runs, and nothing warns you.</span>
+<span class="annotation">@Configuration</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">WebConfig</span> <span class="keyword">implements</span> <span class="class-name">WebMvcConfigurer</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ReadOnlyModeInterceptor</span> readOnlyMode;
+
+    <span class="keyword">public</span> <span class="class-name">WebConfig</span>(<span class="class-name">ReadOnlyModeInterceptor</span> readOnlyMode) {
+        <span class="keyword">this</span>.readOnlyMode = readOnlyMode;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> addInterceptors(<span class="class-name">InterceptorRegistry</span> registry) {
+        registry.addInterceptor(readOnlyMode).addPathPatterns(<span class="string">"/api/**"</span>);
     }
 }</code></pre>
 
@@ -416,7 +444,9 @@ X-Request-Id: 7e4b1e2a-4f3c-4a1b-9c2d-8f1e2a3b4c5d
                         all — CORS, request logging, gzip compression. Use an
                         <strong>Interceptor</strong> when you need access to Spring MVC
                         concepts like which handler method was matched, because it runs
-                        inside the DispatcherServlet, after routing has already happened.</p>
+                        inside the DispatcherServlet, after routing has already happened. For
+                        authentication and authorization use neither: that is Spring
+                        Security's job.</p>
                 </div>
             </section>
 
@@ -435,7 +465,7 @@ Accept: application/json, application/xml;q=0.9
 
 <span class="annotation">@GetMapping</span>(value = <span class="string">"/{id}"</span>, produces = { MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_XML_VALUE })
 <span class="keyword">public</span> <span class="class-name">CustomerResponse</span> <span class="function">getCustomer</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
-    <span class="keyword">return</span> customerService.findById(id);   <span class="comment">// Spring picks JSON or XML based on the Accept header, automatically</span>
+    <span class="keyword">return</span> customerService.findById(id);   <span class="comment">// Spring picks JSON or XML from the Accept header; XML needs jackson-dataformat-xml</span>
 }</code></pre>
 
                 <div class="info-box note">
@@ -480,7 +510,8 @@ Accept: application/json, application/xml;q=0.9
 }
 <span class="comment">// @RestControllerAdvice sits OUTSIDE any single controller — it intercepts</span>
 <span class="comment">// exceptions from every controller, at the exact point in the pipeline</span>
-<span class="comment">// (step 5→7 above) where the response would otherwise never get built.</span></code></pre>
+<span class="comment">// (between steps 5 and 6 above) where the response would otherwise never get built.</span>
+<span class="comment">// An exception thrown by a filter (step 1) never reaches it.</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -495,10 +526,12 @@ Accept: application/json, application/xml;q=0.9
     <span class="keyword">return</span> reportService.generateReport(id);   <span class="comment">// might take 30 seconds of mostly I/O wait</span>
 }
 
-<span class="comment">// Asynchronous — the platform thread is released while the work runs elsewhere</span>
+<span class="comment">// Asynchronous — the platform thread is released while the work runs elsewhere.</span>
+<span class="comment">// Pass your own executor: without it, the work goes to the JVM's common pool,</span>
+<span class="comment">// which only has about as many threads as cores and must not be blocked.</span>
 <span class="annotation">@GetMapping</span>(<span class="string">"/api/reports/{id}"</span>)
-<span class="keyword">public</span> <span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Report</span>&gt; <span class="function">getReportAsync</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
-    <span class="keyword">return</span> <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; reportService.generateReport(id));
+<span class="keyword">public</span> <span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Report</span>&gt; getReportAsync(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="keyword">return</span> <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; reportService.generateReport(id), reportExecutor);
 }</code></pre>
 
                 <div class="info-box important">
@@ -543,7 +576,9 @@ logging.level.org.springframework.web=DEBUG
 
 <span class="comment"># 3. A logging filter with full payload capture — use sparingly, it logs bodies</span></code></pre>
 
-                <pre><code><span class="annotation">@Component</span>
+                <pre><code><span class="comment">// It logs at DEBUG level, under the name of this class: also set</span>
+<span class="comment">// logging.level.com.javadevbible.shop.RequestLoggingFilter=DEBUG</span>
+<span class="annotation">@Component</span>
 <span class="keyword">public class</span> <span class="class-name">RequestLoggingFilter</span> <span class="keyword">extends</span> <span class="class-name">CommonsRequestLoggingFilter</span> {
     <span class="keyword">public</span> <span class="function">RequestLoggingFilter</span>() {
         setIncludeQueryString(<span class="keyword">true</span>);

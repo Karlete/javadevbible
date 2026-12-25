@@ -6,6 +6,9 @@
     <title>HTTP Methods &amp; Status Codes for Java Devs - JavaDev Bible</title>
     <meta name="description" content="The HTTP contract every Java backend speaks — methods, status codes and headers, and the production details that separate a demo from a correct API.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/http.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/http.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/http.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/http.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="HTTP Methods &amp; Status Codes for Java Devs">
@@ -76,6 +79,7 @@
             </nav>
             <h1>HTTP Protocol &amp; Methods</h1>
             <p class="topic-subtitle">The request/response contract every Java backend speaks — methods, status codes, headers, and the production details that separate a working demo from a correct API</p>
+            <p class="reviewed-stamp">Checked against Java 26 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#web-concepts" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -100,8 +104,8 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>What is HTTP — and Why Does It Exist?</h2>
-                <p><strong>HTTP (HyperText Transfer Protocol)</strong> is a text-based,
-                    request/response application-layer protocol: a client sends a request
+                <p><strong>HTTP (HyperText Transfer Protocol)</strong> is a request/response application-layer protocol (text in HTTP/1.1, binary
+                    since HTTP/2): a client sends a request
                     over a TCP (or, since HTTP/3, QUIC/UDP) connection, and a server sends
                     back a response. It exists because before it was standardized, every
                     client and server pair had to agree privately on how to format a
@@ -181,18 +185,18 @@ Content-Type: application/json
                 <h2>Anatomy of an HTTP Request</h2>
 
                 <pre><code><span class="comment">// REQUEST LINE — method, path + query, protocol version</span>
-GET /api/products/123?include=reviews HTTP/1.1
+POST /api/products?category=electronics HTTP/<span class="number">1</span>.<span class="number">1</span>
 
 <span class="comment">// HEADERS — metadata about the request</span>
-Host: api.example.com
-Accept: application/json
-Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
-User-Agent: Mozilla/5.0
+<span class="class-name">Host</span>: api.example.com
+<span class="class-name">Accept</span>: application/json
+<span class="class-name">Content</span>-<span class="class-name">Type</span>: application/json
+<span class="class-name">Authorization</span>: <span class="class-name">Bearer</span> eyJhbGciOiJIUzI1NiIs...
 
-<span class="comment">// BODY — present only for methods that carry a payload (POST/PUT/PATCH)</span>
+<span class="comment">// BODY — after a blank line; only for methods that carry a payload (POST/PUT/PATCH)</span>
 {
-    "name": "New Product",
-    "price": 29.99
+    <span class="string">"name"</span>: <span class="string">"New Product"</span>,
+    <span class="string">"price"</span>: <span class="number">29</span>.<span class="number">99</span>
 }</code></pre>
 
                 <h3>Reading a Request in Spring</h3>
@@ -290,7 +294,7 @@ User-Agent: Mozilla/5.0
 
 <span class="comment">// PATCH updates only the fields present in the request.</span>
 <span class="annotation">@PatchMapping</span>(<span class="string">"/api/customers/{id}"</span>)
-<span class="keyword">public</span> <span class="class-name">CustomerResponse</span> <span class="function">updateCustomer</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id, <span class="annotation">@RequestBody</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Object</span>&gt; updates) {
+<span class="keyword">public</span> <span class="class-name">CustomerResponse</span> updateCustomer(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id, <span class="annotation">@RequestBody</span> <span class="class-name">Map</span>&lt;<span class="class-name">String</span>, <span class="class-name">Object</span>&gt; updates) {   <span class="comment">// @Valid can't check a Map: validate in the service</span>
     <span class="keyword">return</span> customerService.partialUpdate(id, updates);   <span class="comment">// only touches keys actually present in the map</span>
 }</code></pre>
             </section>
@@ -303,7 +307,7 @@ User-Agent: Mozilla/5.0
 
                 <h3>2xx — Success</h3>
                 <pre><code>200 OK          <span class="comment">// standard success — GET, PUT, PATCH</span>
-201 Created     <span class="comment">// POST that created a resource — MUST include a Location header</span>
+<span class="number">201</span> <span class="class-name">Created</span>      <span class="comment">// POST that created a resource — send a Location header with its URL</span>
 202 Accepted    <span class="comment">// request accepted, processing is async — body has no final result yet</span>
 204 No Content  <span class="comment">// success, deliberately empty body — DELETE, some PUTs</span>
 
@@ -313,12 +317,12 @@ User-Agent: Mozilla/5.0
 
                 <h3>4xx — Client Errors, Precisely</h3>
                 <pre><code>400 Bad Request         <span class="comment">// malformed syntax or failed validation — the request itself is broken</span>
-401 Unauthorized        <span class="comment">// no valid credentials presented — "I don't know who you are"</span>
+401 Unauthorized        <span class="comment">// no valid credentials — "I don't know who you are"; must carry a WWW-Authenticate header</span>
 403 Forbidden           <span class="comment">// credentials are valid, but you're not allowed — "I know you, the answer is no"</span>
 404 Not Found           <span class="comment">// resource doesn't exist (or you're hiding that it does — see below)</span>
 405 Method Not Allowed  <span class="comment">// wrong verb for this path</span>
 409 Conflict            <span class="comment">// request conflicts with current state (e.g. optimistic-lock version mismatch)</span>
-422 Unprocessable Entity<span class="comment">// syntactically valid, semantically invalid (e.g. end date before start date)</span>
+422 Unprocessable Content<span class="comment">// syntactically valid, semantically invalid (e.g. end date before start date)</span>
 429 Too Many Requests   <span class="comment">// rate limited — should include a Retry-After header</span></code></pre>
 
                 <div class="info-box important">
@@ -347,12 +351,12 @@ User-Agent: Mozilla/5.0
     <span class="keyword">return</span> problem;
 }
 
-<span class="comment">// Serializes as:</span>
+<span class="comment">// Serializes as (without "type", which means "about:blank"):</span>
 <span class="comment">// {</span>
-<span class="comment">//   "type": "about:blank",</span>
 <span class="comment">//   "title": "Product not found",</span>
 <span class="comment">//   "status": 404,</span>
 <span class="comment">//   "detail": "No product with id 456",</span>
+<span class="comment">//   "instance": "/api/products/456",</span>
 <span class="comment">//   "productId": 456</span>
 <span class="comment">// }</span>
 <span class="comment">// Content-Type: application/problem+json — machine-parseable, not a plain string</span></code></pre>
@@ -363,11 +367,13 @@ User-Agent: Mozilla/5.0
 503 Service Unavailable    <span class="comment">// overloaded or in maintenance — pair with Retry-After</span>
 504 Gateway Timeout        <span class="comment">// upstream didn't respond in time</span>
 
+<span class="comment">// In a class that extends ResponseEntityExceptionHandler. Without it, this catch-all also</span>
+<span class="comment">// receives Spring's own exceptions, and a 405 or a 415 turns into a 500.</span>
 <span class="annotation">@ExceptionHandler</span>(<span class="class-name">Exception</span>.<span class="keyword">class</span>)
-<span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleUnexpected</span>(<span class="class-name">Exception</span> ex) {
+<span class="keyword">public</span> <span class="class-name">ProblemDetail</span> handleUnexpected(<span class="class-name">Exception</span> ex) {
     log.error(<span class="string">"Unhandled exception"</span>, ex);   <span class="comment">// log the real cause server-side...</span>
     <span class="keyword">return</span> <span class="class-name">ProblemDetail</span>.forStatusAndDetail(
-        HttpStatus.INTERNAL_SERVER_ERROR, <span class="string">"An unexpected error occurred"</span>);
+        <span class="class-name">HttpStatus</span>.INTERNAL_SERVER_ERROR, <span class="string">"An unexpected error occurred"</span>);
     <span class="comment">// ...but NEVER return ex.getMessage() or a stack trace to the client —</span>
     <span class="comment">// that's a routine way internal details (query fragments, class names,</span>
     <span class="comment">// file paths) leak to whoever is calling your API.</span>
@@ -409,7 +415,10 @@ server.request.header.forwarded.strategy=web-server</code></pre>
                     <p>Without this, <code>request.getRemoteAddr()</code> returns the
                         proxy's IP for every single request, and
                         <code>request.isSecure()</code> incorrectly reports <code>false</code>
-                        even though the original client connected over HTTPS.</p>
+                        even though the original client connected over HTTPS. Only turn it on if
+                        the app can't be reached without going through the proxy: anybody else
+                        can forge those headers (see
+                        <a href="../security/https-ssl.html">HTTPS &amp; SSL/TLS</a>).</p>
                 </div>
             </section>
 
@@ -457,25 +466,27 @@ server.ssl.key-store=classpath:keystore.p12
 server.ssl.key-store-password=${SSL_KEYSTORE_PASSWORD}
 server.ssl.key-store-type=PKCS12</code></pre>
 
-                <pre><code><span class="comment">// Redirecting a plaintext port to the TLS port — the connector actually built,</span>
-<span class="comment">// not left dangling as an undefined method call:</span>
+                <pre><code><span class="comment">// Redirecting a plaintext port to the TLS port. A second Tomcat connector opens 8080,</span>
+<span class="comment">// and Spring Security sends the redirect: connector.setRedirectPort(8443) on its own</span>
+<span class="comment">// does nothing unless a web.xml constraint asks for HTTPS.</span>
 <span class="annotation">@Configuration</span>
-<span class="keyword">public class</span> <span class="class-name">HttpsRedirectConfig</span> {
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">HttpsRedirectConfig</span> {
 
     <span class="annotation">@Bean</span>
-    <span class="keyword">public</span> <span class="class-name">ServletWebServerFactory</span> <span class="function">servletContainer</span>() {
-        <span class="class-name">TomcatServletWebServerFactory</span> tomcat = <span class="keyword">new</span> <span class="class-name">TomcatServletWebServerFactory</span>();
-        tomcat.addAdditionalTomcatConnectors(httpToHttpsRedirectConnector());
-        <span class="keyword">return</span> tomcat;
+    <span class="keyword">public</span> <span class="class-name">WebServerFactoryCustomizer</span>&lt;<span class="class-name">TomcatServletWebServerFactory</span>&gt; plainHttpPort() {
+        <span class="keyword">return</span> factory -&gt; {
+            <span class="class-name">Connector</span> connector = <span class="keyword">new</span> <span class="class-name">Connector</span>(<span class="class-name">TomcatServletWebServerFactory</span>.DEFAULT_PROTOCOL);
+            connector.setPort(<span class="number">8080</span>);
+            factory.addAdditionalConnectors(connector);
+        };
     }
 
-    <span class="keyword">private</span> <span class="class-name">Connector</span> <span class="function">httpToHttpsRedirectConnector</span>() {
-        <span class="class-name">Connector</span> connector = <span class="keyword">new</span> <span class="class-name">Connector</span>(<span class="class-name">TomcatServletWebServerFactory</span>.DEFAULT_PROTOCOL);
-        connector.setScheme(<span class="string">"http"</span>);
-        connector.setPort(<span class="number">8080</span>);
-        connector.setSecure(<span class="keyword">false</span>);
-        connector.setRedirectPort(<span class="number">8443</span>);   <span class="comment">// any HTTP request on 8080 gets redirected here</span>
-        <span class="keyword">return</span> connector;
+    <span class="annotation">@Bean</span>
+    <span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> filterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+        <span class="keyword">return</span> http
+            .redirectToHttps(<span class="class-name">Customizer</span>.withDefaults())   <span class="comment">// 8080 → 8443 is one of the default port mappings</span>
+            .authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated())
+            .build();
     }
 }</code></pre>
             </section>
@@ -495,8 +506,9 @@ server.ssl.key-store-type=PKCS12</code></pre>
                     <tr><td>Header compression</td><td>None</td><td>HPACK</td><td>QPACK</td></tr>
                 </table>
 
-                <pre><code><span class="comment"># application.properties — enabling HTTP/2 (requires TLS)</span>
-server.http2.enabled=<span class="keyword">true</span></code></pre>
+                <pre><code><span class="comment"># application.properties — enabling HTTP/2. Browsers only use it over TLS; without TLS,</span>
+<span class="comment"># the server accepts HTTP/2 in clear text (h2c), useful behind a proxy that supports it.</span>
+server.http2.enabled=true</code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">Why HTTP/2 fixed head-of-line blocking at one layer but not another</div>
@@ -525,7 +537,7 @@ curl -H <span class="string">"Authorization: Bearer $TOKEN"</span> \
 <span class="comment"># POST with a JSON body</span>
 curl -X POST \
      -H <span class="string">"Content-Type: application/json"</span> \
-     -d <span class="string">'{"name": "John", "email": "john@example.com"}'</span> \
+     -d <span class="string">'{"fullName": "John Smith", "email": "john@example.com"}'</span> \
      https://api.example.com/customers
 
 <span class="comment"># -i shows response headers, -v is full verbose (TLS handshake, timing, everything)</span>
@@ -549,7 +561,7 @@ curl -o /dev/null -s -w <span class="string">"DNS: %{time_namelookup}s  Connect:
                         <li>Return <code>ProblemDetail</code> (RFC 9457) for errors — structured, machine-parseable, and built into Spring Boot since 3.0 with no extra dependency</li>
                         <li>Use 401 for "I don't know who you are" and 403 for "I know exactly who you are and the answer is no" — never the reverse</li>
                         <li>Design PATCH payloads to be idempotent whenever a client might retry after a timeout without knowing the outcome</li>
-                        <li>Set <code>server.request.header.forwarded.strategy=web-server</code> the moment your app runs behind any reverse proxy or load balancer</li>
+                        <li>Set <code>server.request.header.forwarded.strategy=web-server</code> when your app runs behind a reverse proxy or load balancer and can only be reached through it</li>
                         <li>Return a <code>Location</code> header on every 201 response so clients don't have to guess or reconstruct the created resource's URL</li>
                     </ul>
 

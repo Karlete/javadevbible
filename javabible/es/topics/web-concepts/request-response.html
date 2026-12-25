@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>El ciclo petición/respuesta HTTP en Java - JavaDev Bible</title>
+    <meta name="description" content="La mecánica de un intercambio HTTP: anatomía de la petición, el recorrido por Spring MVC y el bug de respuesta que casi todos publicamos alguna vez">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/request-response.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/request-response.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/request-response.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/request-response.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="El ciclo petición/respuesta HTTP en Java">
+    <meta property="og:description" content="La mecánica de un intercambio HTTP: anatomía de la petición, el recorrido por Spring MVC y el bug de respuesta que casi todos publicamos alguna vez">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/request-response.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "El ciclo petición/respuesta",
+              "name": "El ciclo petición/respuesta HTTP en Java",
+              "description": "La mecánica de un intercambio HTTP: anatomía de la petición, el recorrido por Spring MVC y el bug de respuesta que casi todos publicamos alguna vez",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/request-response.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Conceptos web",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Conceptos web",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#web-concepts"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "El ciclo petición/respuesta",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/request-response.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#web-concepts">Conceptos web</a> / El ciclo petición/respuesta
+            </nav>
+            <h1>El ciclo petición/respuesta</h1>
+            <p class="topic-subtitle">La mecánica de un intercambio HTTP: anatomía de la petición, el recorrido por Spring MVC y el bug de respuesta que casi todos publicamos alguna vez</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#web-concepts" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS IT AND WHY IT EXISTS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El ciclo petición/respuesta y el bug que casi todo el mundo publica una vez</h2>
+                <p><a href="http.html">El protocolo HTTP y sus métodos</a> explica qué son estructuralmente una petición y una respuesta. Esta página trata del <strong>ciclo</strong>: enviar una petición es solo la mitad del trabajo, y los bugs de producción más comunes viven en la mitad que los desarrolladores se saltan, que es inspeccionar lo que ha vuelto antes de actuar en consecuencia.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">frontend/customer-profile.js</span></figcaption>
+                    <pre><code><span class="comment">/*
+ * The request is sent, and the response is trusted blindly.
+ * This code "works" in every happy-path demo and manual test.
+ */</span>
+<span class="keyword">async function</span> loadCustomerProfile(customerId) {
+    <span class="keyword">const</span> response = <span class="keyword">await</span> fetch(`/api/customers/${customerId}`);
+    <span class="keyword">const</span> customer = <span class="keyword">await</span> response.json();   <span class="comment">// assumes the body is always valid JSON</span>
+    renderProfile(customer);
+}
+<span class="comment">// The day the server returns a 500 with an HTML error page (a load balancer's</span>
+<span class="comment">// default error page, or an unhandled exception rendering Whitelabel Error Page),</span>
+<span class="comment">// response.json() throws "SyntaxError: Unexpected token '<'". The stack trace</span>
+<span class="comment">// points at a JSON parser, not at "the request failed" — this is a genuinely</span>
+<span class="comment">// common production incident that takes longer to diagnose than it should,</span>
+<span class="comment">// purely because the actual failure (a 500) never got checked for.</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">frontend/customer-profile.js</span></figcaption>
+                    <pre><code><span class="comment">/*
+ * The cycle is closed properly: status is checked before the body
+ * is ever touched.
+ */</span>
+<span class="keyword">async function</span> loadCustomerProfile(customerId) {
+    <span class="keyword">const</span> response = <span class="keyword">await</span> fetch(`/api/customers/${customerId}`);
+
+    <span class="keyword">if</span> (!response.ok) {   <span class="comment">// true only for 2xx — fetch() does NOT reject on 4xx/5xx</span>
+        <span class="keyword">if</span> (response.status === <span class="number">404</span>) {
+            <span class="keyword">throw new</span> <span class="class-name">CustomerNotFoundError</span>(customerId);
+        }
+        <span class="keyword">throw new</span> <span class="class-name">Error</span>(`Request failed with status ${response.status}`);
+    }
+
+    <span class="keyword">const</span> customer = <span class="keyword">await</span> response.json();   <span class="comment">// only parsed once we KNOW it's the success shape</span>
+    renderProfile(customer);
+}</code></pre>
+                </figure>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Lo que peor se entiende de <code>fetch()</code></div>
+                    <p>La promesa de <code>fetch()</code> solo se rechaza ante un <strong>fallo de red</strong> (fallo de DNS, conexión rechazada, bloqueo de CORS). Para la promesa, un 404 o un 500 sigue siendo un fetch "correcto": el servidor respondió, solo que con malas noticias. Precisamente por eso hay que comprobar <code>response.ok</code> explícitamente: ninguna otra parte de la Fetch API lo hará por ti.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — ANATOMY OF A REQUEST
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Anatomía de una petición</h2>
+
+                <pre><code><span class="comment">// REQUEST LINE — method, path, protocol version</span>
+POST /api/orders HTTP/1.1
+
+<span class="comment">// HEADERS — metadata about this request</span>
+Host: api.example.com
+Content-Type: application/json
+Content-Length: 42
+Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
+Accept: application/json
+
+<span class="comment">// BLANK LINE separates headers from body</span>
+
+<span class="comment">// BODY — present only for methods that carry a payload</span>
+{
+    "productId": 42,
+    "quantity": 2
+}</code></pre>
+
+                <table>
+                    <tr><th>Componente</th><th>Ejemplo</th><th>Propósito</th></tr>
+                    <tr><td>Método</td><td><code>POST</code></td><td>La acción que se pide</td></tr>
+                    <tr><td>Ruta</td><td><code>/api/orders</code></td><td>A qué recurso va dirigida</td></tr>
+                    <tr><td>Cabecera Host</td><td><code>api.example.com</code></td><td>Qué host virtual del servidor debe atenderla (obligatoria desde HTTP/1.1)</td></tr>
+                    <tr><td>Content-Type</td><td><code>application/json</code></td><td>Formato del cuerpo que se envía</td></tr>
+                    <tr><td>Cuerpo</td><td>Contenido JSON</td><td>Los datos en sí: no lo hay en GET, DELETE ni HEAD</td></tr>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — ANATOMY OF A RESPONSE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Anatomía de una respuesta</h2>
+
+                <pre><code><span class="comment">// STATUS LINE — protocol, status code, reason phrase</span>
+HTTP/1.1 201 Created
+
+<span class="comment">// HEADERS</span>
+Content-Type: application/json
+Location: /api/orders/9001
+Date: Thu, 23 Jul 2026 10:30:00 GMT
+X-Request-Id: 7e4b1e2a-4f3c-4a1b-9c2d-8f1e2a3b4c5d
+
+<span class="comment">// BODY</span>
+{
+    "id": 9001,
+    "productId": 42,
+    "quantity": 2,
+    "status": "PENDING"
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title"><code>X-Request-Id</code> no es decoración</div>
+                    <p>En cualquier sistema con más de un servicio o más de una instancia, un ID de petición generado en el borde y devuelto en la respuesta es lo que te permite encontrar esa petición exacta en todas las líneas de log por las que pasó. Sin él, relacionar "la petición de la que se acaba de quejar el usuario" con una línea concreta de los logs de un servicio concreto es adivinar. Si tu stack aún no lo pone, es una de las mejoras con más valor por línea de código que puedes añadir a una API de producción.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — SERVER SIDE: SERVLET vs SPRING MVC
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El ciclo en el servidor: de qué te libra realmente Spring MVC</h2>
+
+                <h3>Un servlet a pelo: todo hecho a mano</h3>
+                <pre><code><span class="annotation">@WebServlet</span>(<span class="string">"/api/customers/*"</span>)
+<span class="keyword">public class</span> <span class="class-name">CustomerServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> request, <span class="class-name">HttpServletResponse</span> response)
+            <span class="keyword">throws</span> <span class="class-name">IOException</span> {
+
+        <span class="comment">// Manual path parsing — no @PathVariable to do this for you</span>
+        <span class="class-name">String</span> pathInfo = request.getPathInfo();          <span class="comment">// "/123"</span>
+        <span class="class-name">Long</span> customerId = <span class="class-name">Long</span>.parseLong(pathInfo.substring(<span class="number">1</span>));
+
+        <span class="class-name">Optional</span>&lt;<span class="class-name">Customer</span>&gt; customer = customerService.findById(customerId);
+        <span class="keyword">if</span> (customer.isEmpty()) {
+            response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_NOT_FOUND);
+            response.setContentType(<span class="string">"application/json"</span>);
+            response.getWriter().write(<span class="string">"{\"error\":\"Customer not found\"}"</span>);
+            <span class="keyword">return</span>;
+        }
+
+        response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_OK);
+        response.setContentType(<span class="string">"application/json"</span>);
+        response.setCharacterEncoding(<span class="string">"UTF-8"</span>);
+        response.getWriter().write(objectMapper.writeValueAsString(customer.get()));
+    }
+}</code></pre>
+
+                <h3>Spring MVC: el mismo ciclo, sin el código repetitivo</h3>
+                <pre><code><span class="annotation">@RestController</span>
+<span class="annotation">@RequestMapping</span>(<span class="string">"/api/customers"</span>)
+<span class="keyword">public class</span> <span class="class-name">CustomerController</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">CustomerService</span> customerService;
+
+    <span class="keyword">public</span> <span class="function">CustomerController</span>(<span class="class-name">CustomerService</span> customerService) {
+        <span class="keyword">this</span>.customerService = customerService;
+    }
+
+    <span class="annotation">@GetMapping</span>(<span class="string">"/{id}"</span>)
+    <span class="keyword">public</span> <span class="class-name">ResponseEntity</span>&lt;<span class="class-name">CustomerResponse</span>&gt; <span class="function">getCustomer</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+        <span class="keyword">return</span> customerService.findById(id)
+            .map(<span class="class-name">CustomerResponse</span>::fromEntity)
+            .map(<span class="class-name">ResponseEntity</span>::ok)
+            .orElseGet(() -> <span class="class-name">ResponseEntity</span>.notFound().build());
+        <span class="comment">// Spring parsed the path variable, will serialize the record to JSON,</span>
+        <span class="comment">// and sets Content-Type automatically. The path parsing bug above —</span>
+        <span class="comment">// forgetting the leading "/" in substring(1) — simply can't happen here.</span>
+    }
+}
+
+<span class="comment">// A record DTO, never the JPA entity — see client-server.html for why</span>
+<span class="keyword">public</span> <span class="keyword">record</span> <span class="class-name">CustomerResponse</span>(<span class="class-name">Long</span> id, <span class="class-name">String</span> fullName, <span class="class-name">String</span> email) {
+    <span class="keyword">public static</span> <span class="class-name">CustomerResponse</span> <span class="function">fromEntity</span>(<span class="class-name">Customer</span> customer) {
+        <span class="keyword">return new</span> <span class="class-name">CustomerResponse</span>(customer.getId(), customer.getFullName(), customer.getEmail());
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — CLIENT SIDE: FETCH API
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El ciclo en el navegador: la Fetch API</h2>
+
+                <pre><code><span class="keyword">async function</span> createOrder(orderData, token) {
+    <span class="keyword">const</span> response = <span class="keyword">await</span> fetch(<span class="string">'/api/orders'</span>, {
+        method: <span class="string">'POST'</span>,
+        headers: {
+            <span class="string">'Content-Type'</span>: <span class="string">'application/json'</span>,
+            <span class="string">'Authorization'</span>: `Bearer ${token}`
+        },
+        body: JSON.stringify(orderData)
+    });
+
+    <span class="keyword">if</span> (!response.ok) {
+        <span class="keyword">const</span> problem = <span class="keyword">await</span> response.json().catch(() => <span class="keyword">null</span>);   <span class="comment">// body might not even be JSON</span>
+        <span class="keyword">throw new</span> <span class="class-name">Error</span>(problem?.detail ?? `Request failed: ${response.status}`);
+    }
+
+    <span class="keyword">if</span> (response.status === <span class="number">201</span>) {
+        <span class="keyword">const</span> location = response.headers.get(<span class="string">'Location'</span>);
+        console.log(<span class="string">'Order created at:'</span>, location);
+    }
+
+    <span class="keyword">return</span> response.json();
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El cuerpo de la respuesta solo se puede leer una vez</div>
+                    <p><code>response.json()</code>, <code>.text()</code> y <code>.blob()</code> consumen el stream subyacente. Llamar a un segundo método después del primero lanza <code>TypeError: body stream already read</code>. Si necesitas el texto original para los logs <em>y</em> el JSON ya interpretado, llama a <code>response.clone()</code> antes de consumir ninguno.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — THE SPRING MVC PIPELINE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Qué ocurre de verdad entre "llega la petición" y "se ejecuta el controlador"</h2>
+
+                <pre><code>Request Arrives
+      │
+      ▼
+┌─────────────────────┐
+│  1. FILTER CHAIN     │  Security, CORS, logging — runs for every request, controller or not
+└──────────┬───────────┘
+           ▼
+┌─────────────────────┐
+│  2. DISPATCHER       │  Spring's front controller — the single entry point for all MVC requests
+│     SERVLET          │
+└──────────┬───────────┘
+           ▼
+┌─────────────────────┐
+│  3. HANDLER MAPPING  │  Matches the URL + method to a specific @RequestMapping method
+└──────────┬───────────┘
+           ▼
+┌─────────────────────┐
+│  4. INTERCEPTORS     │  preHandle() — before the controller runs, knows which method matched
+└──────────┬───────────┘
+           ▼
+┌─────────────────────┐
+│  5. CONTROLLER       │  Your method — argument resolution, validation, business logic
+└──────────┬───────────┘
+           ▼
+┌─────────────────────┐
+│  6. MESSAGE          │  Jackson serializes the return value to JSON (HttpMessageConverter)
+│     CONVERTER        │
+└──────────┬───────────┘
+           ▼
+┌─────────────────────┐
+│  7. INTERCEPTORS     │  postHandle() / afterCompletion() — logging, cleanup. The JSON is
+└──────────┬───────────┘  already written: too late to add a header here
+           ▼
+     Response Sent</code></pre>
+
+                <p>Dos clases reales y concretas que viven en los pasos 1 y 4, útiles el día que tengas que añadir un comportamiento transversal en lugar de repetirlo en cada método de los controladores:</p>
+
+                <pre><code><span class="comment">// Step 1 — a filter: runs for EVERY request, even ones with no matching controller</span>
+<span class="annotation">@Component</span>
+<span class="keyword">public class</span> <span class="class-name">RequestTimingFilter</span> <span class="keyword">extends</span> <span class="class-name">OncePerRequestFilter</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doFilterInternal</span>(<span class="class-name">HttpServletRequest</span> request, <span class="class-name">HttpServletResponse</span> response,
+                                    <span class="class-name">FilterChain</span> chain) <span class="keyword">throws</span> <span class="class-name">ServletException</span>, <span class="class-name">IOException</span> {
+        <span class="keyword">long</span> start = <span class="class-name">System</span>.nanoTime();
+        <span class="keyword">try</span> {
+            chain.doFilter(request, response);
+        } <span class="keyword">finally</span> {
+            <span class="keyword">long</span> durationMs = (<span class="class-name">System</span>.nanoTime() - start) / <span class="number">1_000_000</span>;
+            log.info(<span class="string">"{} {} -&gt; {} ({} ms)"</span>,
+                request.getMethod(), request.getRequestURI(), response.getStatus(), durationMs);
+        }
+    }
+}
+
+<span class="comment">// Step 4 — an interceptor: runs inside Spring MVC, once the handler is known.</span>
+<span class="comment">// During maintenance, reads keep working and writes are rejected.</span>
+<span class="annotation">@Component</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ReadOnlyModeInterceptor</span> <span class="keyword">implements</span> <span class="class-name">HandlerInterceptor</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">MaintenanceMode</span> maintenance;
+
+    <span class="keyword">public</span> <span class="class-name">ReadOnlyModeInterceptor</span>(<span class="class-name">MaintenanceMode</span> maintenance) {
+        <span class="keyword">this</span>.maintenance = maintenance;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">boolean</span> preHandle(<span class="class-name">HttpServletRequest</span> request, <span class="class-name">HttpServletResponse</span> response, <span class="class-name">Object</span> handler) {
+        <span class="keyword">if</span> (maintenance.isActive() &amp;&amp; !<span class="string">"GET"</span>.equals(request.getMethod())) {
+            response.setStatus(<span class="class-name">HttpServletResponse</span>.SC_SERVICE_UNAVAILABLE);
+            <span class="keyword">return</span> <span class="keyword">false</span>;   <span class="comment">// short-circuits the chain — the controller is never invoked</span>
+        }
+        <span class="keyword">return</span> <span class="keyword">true</span>;
+    }
+}
+
+<span class="comment">// A filter registers itself with @Component. An interceptor does not: without this</span>
+<span class="comment">// class it never runs, and nothing warns you.</span>
+<span class="annotation">@Configuration</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">WebConfig</span> <span class="keyword">implements</span> <span class="class-name">WebMvcConfigurer</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">ReadOnlyModeInterceptor</span> readOnlyMode;
+
+    <span class="keyword">public</span> <span class="class-name">WebConfig</span>(<span class="class-name">ReadOnlyModeInterceptor</span> readOnlyMode) {
+        <span class="keyword">this</span>.readOnlyMode = readOnlyMode;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> addInterceptors(<span class="class-name">InterceptorRegistry</span> registry) {
+        registry.addInterceptor(readOnlyMode).addPathPatterns(<span class="string">"/api/**"</span>);
+    }
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">¿Filtro o interceptor?</div>
+                    <p>Usa un <strong>filtro</strong> para lo que deba aplicarse tanto si un controlador acaba atendiendo la petición como si no: CORS, logs de peticiones, compresión gzip. Usa un <strong>interceptor</strong> cuando necesites acceder a conceptos de Spring MVC, como qué método se ha elegido, porque se ejecuta dentro del DispatcherServlet, después del enrutamiento. Para la autenticación y la autorización no uses ninguno de los dos: eso es trabajo de Spring Security.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — CONTENT NEGOTIATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Negociación de contenido</h2>
+                <p>El cliente indica qué representación quiere con la cabecera <code>Accept</code>; el servidor elige la mejor coincidencia que sea capaz de producir.</p>
+
+                <pre><code><span class="comment">// Client prefers JSON, will accept XML at 90% preference</span>
+GET /api/customers/123 HTTP/1.1
+Accept: application/json, application/xml;q=0.9
+
+<span class="annotation">@GetMapping</span>(value = <span class="string">"/{id}"</span>, produces = { MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_XML_VALUE })
+<span class="keyword">public</span> <span class="class-name">CustomerResponse</span> <span class="function">getCustomer</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="keyword">return</span> customerService.findById(id);   <span class="comment">// Spring picks JSON or XML from the Accept header; XML needs jackson-dataformat-xml</span>
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">En la práctica, casi nadie sirve ya XML</div>
+                    <p><code>produces</code> con varios formatos es una función real de Spring MVC y conviene conocerla para las preguntas tipo examen, pero la inmensa mayoría de las API REST de producción en 2026 sirven solo JSON. Recurre a esto cuando tengas un consumidor real que exija XML (a menudo, una integración empresarial antigua), no por defecto.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — ERROR HANDLING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cerrar bien el ciclo: gestión de errores</h2>
+                <p>El patrón completo de <code>ProblemDetail</code> (RFC 9457) se explica a fondo en <a href="http.html">El protocolo HTTP y sus métodos</a>; aquí se ve cómo encaja en el ciclo petición/respuesta: las excepciones lanzadas en cualquier punto del paso 5 del recorrido anterior se interceptan antes de que se escriba ninguna respuesta.</p>
+
+                <pre><code><span class="annotation">@RestControllerAdvice</span>
+<span class="keyword">public class</span> <span class="class-name">GlobalExceptionHandler</span> {
+
+    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">CustomerNotFoundException</span>.<span class="keyword">class</span>)
+    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleNotFound</span>(<span class="class-name">CustomerNotFoundException</span> ex) {
+        <span class="keyword">return</span> <span class="class-name">ProblemDetail</span>.forStatusAndDetail(<span class="class-name">HttpStatus</span>.NOT_FOUND, ex.getMessage());
+    }
+
+    <span class="annotation">@ExceptionHandler</span>(<span class="class-name">MethodArgumentNotValidException</span>.<span class="keyword">class</span>)
+    <span class="keyword">public</span> <span class="class-name">ProblemDetail</span> <span class="function">handleValidation</span>(<span class="class-name">MethodArgumentNotValidException</span> ex) {
+        <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; errors = ex.getBindingResult().getFieldErrors().stream()
+            .map(e -&gt; e.getField() + <span class="string">": "</span> + e.getDefaultMessage())
+            .toList();
+
+        <span class="class-name">ProblemDetail</span> problem = <span class="class-name">ProblemDetail</span>.forStatusAndDetail(<span class="class-name">HttpStatus</span>.BAD_REQUEST, <span class="string">"Validation failed"</span>);
+        problem.setProperty(<span class="string">"errors"</span>, errors);
+        <span class="keyword">return</span> problem;
+    }
+}
+<span class="comment">// @RestControllerAdvice sits OUTSIDE any single controller — it intercepts</span>
+<span class="comment">// exceptions from every controller, at the exact point in the pipeline</span>
+<span class="comment">// (between steps 5 and 6 above) where the response would otherwise never get built.</span>
+<span class="comment">// An exception thrown by a filter (step 1) never reaches it.</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — ASYNC AND VIRTUAL THREADS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Cuando el ciclo tarda: procesamiento asíncrono e hilos virtuales</h2>
+
+                <pre><code><span class="comment">// Synchronous — the platform thread is blocked for the full duration</span>
+<span class="annotation">@GetMapping</span>(<span class="string">"/api/reports/{id}"</span>)
+<span class="keyword">public</span> <span class="class-name">Report</span> <span class="function">getReport</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="keyword">return</span> reportService.generateReport(id);   <span class="comment">// might take 30 seconds of mostly I/O wait</span>
+}
+
+<span class="comment">// Asynchronous — the platform thread is released while the work runs elsewhere.</span>
+<span class="comment">// Pass your own executor: without it, the work goes to the JVM's common pool,</span>
+<span class="comment">// which only has about as many threads as cores and must not be blocked.</span>
+<span class="annotation">@GetMapping</span>(<span class="string">"/api/reports/{id}"</span>)
+<span class="keyword">public</span> <span class="class-name">CompletableFuture</span>&lt;<span class="class-name">Report</span>&gt; getReportAsync(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="keyword">return</span> <span class="class-name">CompletableFuture</span>.supplyAsync(() -&gt; reportService.generateReport(id), reportExecutor);
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Los hilos virtuales cambian cuándo necesitas esto de verdad</div>
+                    <p>Históricamente, el único motivo para recurrir a <code>CompletableFuture</code> o <code>DeferredResult</code> era economizar hilos: el pool de hilos de plataforma de un Tomcat tradicional es pequeño (a menudo ~200 hilos), y un controlador bloqueado esperando una consulta lenta o una llamada HTTP a otro servicio ocupa uno de esos hilos durante toda la espera, lo que limita cuántas peticiones lentas simultáneas puede atender el servidor. Con los <strong>hilos virtuales (Java 21+, <code>spring.threads.virtual.enabled=true</code> en Spring Boot 3.2+)</strong>, cada petición se ejecuta en un hilo virtual barato; cuando se bloquea en E/S, el hilo de plataforma subyacente (portador) queda libre para ejecutar otros hilos virtuales en lugar de quedarse parado. La versión síncrona normal de arriba escala a un orden similar de peticiones de E/S simultáneas que la versión con <code>CompletableFuture</code>, sin el coste de legibilidad del estilo asíncrono. Esto <strong>no</strong> sustituye al procesamiento asíncrono para trabajo intensivo en CPU, ni para tareas en segundo plano realmente largas que deban sobrevivir a la petición: eso sigue siendo una cola y un worker, no un hilo virtual.</p>
+                </div>
+
+                <pre><code><span class="comment"># application.properties — opt in to virtual threads for the whole app</span>
+spring.threads.virtual.enabled=<span class="keyword">true</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — DEBUGGING THE CYCLE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Depurar un ciclo roto</h2>
+
+                <pre><code><span class="comment"># 1. curl -v — see the exact bytes on the wire, request and response</span>
+curl -v -X POST http://localhost:8080/api/orders \
+  -H <span class="string">"Content-Type: application/json"</span> \
+  -d <span class="string">'{"productId": 42, "quantity": 2}'</span>
+
+<span class="comment"># 2. Spring's own request/response logging</span>
+logging.level.org.springframework.web=DEBUG
+
+<span class="comment"># 3. A logging filter with full payload capture — use sparingly, it logs bodies</span></code></pre>
+
+                <pre><code><span class="comment">// It logs at DEBUG level, under the name of this class: also set</span>
+<span class="comment">// logging.level.com.javadevbible.shop.RequestLoggingFilter=DEBUG</span>
+<span class="annotation">@Component</span>
+<span class="keyword">public class</span> <span class="class-name">RequestLoggingFilter</span> <span class="keyword">extends</span> <span class="class-name">CommonsRequestLoggingFilter</span> {
+    <span class="keyword">public</span> <span class="function">RequestLoggingFilter</span>() {
+        setIncludeQueryString(<span class="keyword">true</span>);
+        setIncludeHeaders(<span class="keyword">true</span>);
+        setIncludePayload(<span class="keyword">true</span>);
+        setMaxPayloadLength(<span class="number">10_000</span>);
+    }
+}</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title"><code>setIncludePayload(true)</code> escribe en el log los cuerpos de las peticiones tal cual</div>
+                    <p>Eso incluye contraseñas, tokens y datos personales si aparecen en un cuerpo JSON. Nunca actives este filtro sin condiciones en un perfil de producción: limítalo a un perfil de dev/staging, o añade un enmascarado explícito de campos antes de que esto se acerque a datos de usuarios reales.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 10 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Comprueba siempre <code>response.ok</code> (o el estado equivalente) antes de tocar el cuerpo de la respuesta: <code>fetch()</code> no se rechaza con 4xx/5xx</li>
+                        <li>Devuelve DTOs en forma de record desde los controladores, mapeados explícitamente desde las entidades: nunca serialices la propia entidad</li>
+                        <li>Genera un ID de petición (<code>X-Request-Id</code>) en el borde y propágalo a todas las líneas de log por las que pase esa petición</li>
+                        <li>Usa <code>ProblemDetail</code> en todas las respuestas de error para que los fallos los puedan interpretar las máquinas, y no sean solo texto para personas</li>
+                        <li>Recurre a los hilos virtuales antes que a <code>CompletableFuture</code> cuando el único objetivo sea no bloquear un hilo de plataforma durante la espera de E/S</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No des por hecho que una promesa de <code>fetch()</code> resuelta significa éxito: solo significa que se completó el viaje de red</li>
+                        <li>No llames a <code>response.json()</code> (ni a ningún método que lea el cuerpo) dos veces sobre la misma respuesta sin hacer antes <code>response.clone()</code></li>
+                        <li>No escribas en los logs de producción el contenido completo de las peticiones sin enmascarar antes las credenciales y los datos personales</li>
+                        <li>No extraigas segmentos de la ruta a mano con <code>substring()</code> cuando <code>@PathVariable</code> ya lo hace bien y sin riesgo</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 11 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Lanza un error una llamada a <code>fetch()</code> de JavaScript cuando el servidor devuelve un 404?</summary>
+                        <p>No. La promesa que devuelve <code>fetch()</code> solo se rechaza ante un fallo de red. Un 404 o un 500 sigue siendo una promesa "resuelta": tienes que comprobar tú <code>response.ok</code> o <code>response.status</code> para detectarlo.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre un filtro de servlets y un interceptor de Spring MVC?</summary>
+                        <p>Un filtro forma parte de la especificación de servlets y se ejecuta en todas las peticiones que llegan al contenedor, acabe o no atendiéndolas un controlador. Un interceptor es propio de Spring y se ejecuta dentro del DispatcherServlet, cuando el framework ya ha asociado la petición a un método concreto de un controlador.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuáles son, explicadas de forma sencilla, las cuatro fases por las que pasa todo ciclo petición/respuesta?</summary>
+                        <p>El cliente construye y envía una petición, el servidor la procesa (autentica, ejecuta la lógica de negocio, consulta datos), el servidor devuelve una respuesta y el cliente procesa esa respuesta (comprueba el estado y después lee el cuerpo).</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un equipo de frontend informa de errores intermitentes <code>"Unexpected token '&lt;' in JSON"</code> en producción, solo bajo carga. ¿Dónde miras primero y por qué?</summary>
+                        <p>Ese error significa que se llamó a <code>response.json()</code> sobre un cuerpo que no es JSON: casi siempre, una página de error en HTML. Si ocurre solo bajo carga, la causa probable es que un proxy inverso o un balanceador devuelve su propia página de error HTML (un 502/503/504) cuando la aplicación está desbordada o falla un health check, en lugar de que la propia aplicación devuelva un error en JSON. La solución tiene dos partes: el frontend debe comprobar <code>response.ok</code> antes de interpretar el cuerpo (mira la sección 0), y la causa raíz real (por qué falla la aplicación bajo carga, ya sea por agotamiento del pool de conexiones, falta de hilos o una dependencia que no responde a tiempo) necesita su propia investigación, porque el error de interpretación es un síntoma, no la enfermedad.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Migras un controlador síncrono y bloqueante a hilos virtuales en lugar de reescribirlo con <code>CompletableFuture</code>. ¿Qué has cambiado realmente y qué no?</summary>
+                        <p>Has cambiado qué tipo de hilo lleva la petición: ahora un hilo virtual barato, en lugar de un escaso hilo de plataforma del pool de Tomcat. Cuando ese hilo virtual se bloquea en E/S (una llamada JDBC, una llamada HTTP a otro servicio), el JDK lo desmonta de su hilo portador, que queda libre para ejecutar otros hilos virtuales, así que la E/S bloqueante ya no limita la concurrencia como lo hacía con un pool fijo de hilos de plataforma. Lo que <em>no</em> has cambiado: desde el punto de vista del programador, el código sigue siendo síncrono y bloqueante. No hay composición reactiva ni cadenas de <code>thenApply</code>, y el trabajo intensivo en CPU sigue ocupando su hilo portador exactamente igual que antes. Los hilos virtuales resuelven la economía de hilos para el bloqueo por E/S; no convierten el trabajo de CPU en no bloqueante, ni sustituyen a una cola de tareas de verdad cuando el trabajo debe sobrevivir a la petición.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué un gestor global de excepciones con <code>@RestControllerAdvice</code> sigue necesitando que cada controlador falle correctamente (lanzando, no tragándose la excepción) para que el ciclo de respuesta se complete como es debido?</summary>
+                        <p><code>@RestControllerAdvice</code> intercepta las excepciones que salen de un método del controlador: no ve nada de un bloque <code>catch</code> que se traga una excepción y devuelve de todos modos una respuesta con aspecto normal. Si un controlador captura una excepción, la escribe en el log y devuelve <code>ResponseEntity.ok()</code> igualmente, el gestor global no se ejecuta, el cliente recibe un 200 con datos quizá incompletos o por defecto, y el fallo es invisible salvo por una línea de log para la que nadie tiene alertas. El gestor de excepciones es tan fiable como la disciplina de cada método del controlador para dejar que los fallos se propaguen.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="http.html" class="related-link"><span class="related-icon">🌐</span>El protocolo HTTP y sus métodos</a> <a href="rest-principles.html" class="related-link"><span class="related-icon">🔗</span>Principios de las API RESTful</a> <a href="sessions-cookies.html" class="related-link"><span class="related-icon">🍪</span>Sesiones y cookies</a> <a href="../../../topics/jakarta-ee/servlets-jsp.html" class="related-link"><span class="related-icon">🧩</span>Servlets y JSP</a> <a href="../advanced/multithreading.html" class="related-link"><span class="related-icon">🧵</span>Multithreading y concurrencia</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+

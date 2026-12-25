@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSockets en Java y Spring Boot - JavaDev Bible</title>
+    <meta name="description" content="Conexiones persistentes full-duplex: cuándo usarlas, cómo funciona el handshake y los bugs que hacen fallar bajo carga los envíos a todos los clientes">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/websocket.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/websocket.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/websocket.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/web-concepts/websocket.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="WebSockets en Java y Spring Boot">
+    <meta property="og:description" content="Conexiones persistentes full-duplex: cuándo usarlas, cómo funciona el handshake y los bugs que hacen fallar bajo carga los envíos a todos los clientes">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/websocket.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "WebSockets",
+              "name": "WebSockets en Java y Spring Boot",
+              "description": "Conexiones persistentes full-duplex: cuándo usarlas, cómo funciona el handshake y los bugs que hacen fallar bajo carga los envíos a todos los clientes",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/websocket.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Conceptos web",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Conceptos web",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#web-concepts"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "WebSockets",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/web-concepts/websocket.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#web-concepts">Conceptos web</a> / WebSockets
+            </nav>
+            <h1>WebSockets</h1>
+            <p class="topic-subtitle">Conexiones persistentes full-duplex: cuándo usarlas, cómo funciona el handshake y los bugs que hacen fallar bajo carga los envíos a todos los clientes</p>
+            <p class="reviewed-stamp">Comprobado con Jakarta WebSocket 2.2 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#web-concepts" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS WEBSOCKET AND WHEN
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es WebSocket y cuándo deberías usarlo de verdad?</h2>
+                <p>WebSocket es un protocolo de comunicación persistente y full-duplex sobre una única conexión TCP. Una vez establecida, tanto el cliente como el servidor pueden enviar mensajes en cualquier momento sin el coste de un handshake HTTP nuevo por mensaje. La conexión empieza como una petición HTTP que se convierte al protocolo WebSocket.</p>
+
+                <p>La pregunta clave no es "¿cómo uso WebSocket?", sino "¿lo necesito de verdad?". WebSocket introduce una complejidad operativa real (conexiones con estado, dificultades de escalado horizontal, lógica de reconexión, configuración del balanceador) que el polling HTTP o los Server-Sent Events evitan por completo. Recurre a WebSocket cuando el cliente también tenga que enviar datos al servidor con mucha frecuencia. Si los datos solo van del servidor al cliente, SSE es más sencillo y es lo correcto.</p>
+
+                <pre><code><span class="comment">/*
+ * HTTP polling — stateless, no special infrastructure, boring and correct.
+ * Right for: dashboards, order status, anything updated every few seconds.
+ */</span>
+setInterval(() => {
+    fetch(<span class="string">'/api/orders/status'</span>)
+        .then(r => r.json())
+        .then(updateUI);
+}, <span class="number">5000</span>);
+
+<span class="comment">/*
+ * Server-Sent Events — server pushes, client reads. One direction only.
+ * Right for: live feeds, notifications, log streaming.
+ * Browser reconnects automatically — no manual reconnect logic needed.
+ * EventSource can't send an Authorization header: authenticate it with a cookie.
+ */</span>
+<span class="keyword">const</span> sse = <span class="keyword">new</span> EventSource(<span class="string">'/api/events'</span>);
+sse.onmessage = e => updateUI(JSON.parse(e.data));
+
+<span class="comment">/*
+ * WebSocket — full duplex. Right for: chat, collaborative editing,
+ * multiplayer games, trading where the CLIENT sends frequent data too.
+ * Wrong for: anything where only the server sends data.
+ */</span>
+<span class="keyword">const</span> ws = <span class="keyword">new</span> WebSocket(<span class="string">'wss://api.example.com/ws'</span>);
+ws.onmessage = e =&gt; handleMessage(JSON.parse(e.data));
+<span class="comment">// Wait for onopen: calling send() while it is still connecting throws an InvalidStateError</span>
+ws.onopen = () =&gt; ws.send(JSON.stringify({ type: <span class="string">'ORDER_UPDATE'</span>, orderId: <span class="number">9001</span> }));</code></pre>
+
+                <table>
+                    <tr><th>Mecanismo</th><th>Dirección</th><th>Conexión</th><th>Reconexión automática</th><th>Ideal para</th></tr>
+                    <tr><td>Polling HTTP</td><td>El cliente pregunta</td><td>Una nueva por consulta</td><td>N/A</td><td>Actualizaciones poco frecuentes, infraestructura sencilla</td></tr>
+                    <tr><td>Server-Sent Events</td><td>Solo servidor → cliente</td><td>Stream HTTP persistente</td><td>Incluida en el navegador</td><td>Novedades en directo, notificaciones, envíos en un solo sentido</td></tr>
+                    <tr><td>WebSocket</td><td>Full-duplex</td><td>Persistente (convertida)</td><td>Hay que implementarla a mano</td><td>Chat, juegos, herramientas colaborativas, tráfico bidireccional muy frecuente</td></tr>
+                </table>
+
+                <p>El error más común es usar la tercera opción para un trabajo que la segunda hace mejor: la página de estado del pedido de la tienda solo <em>recibe</em> actualizaciones:</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">frontend/order-status.js — WebSocket</span></figcaption>
+                    <pre><code><span class="comment">// A full-duplex connection for one-way data: the server needs a WebSocket
+// handler and the load balancer an upgrade rule, and reconnecting after a
+// dropped connection is the client's job.</span>
+<span class="keyword">function</span> connect() {
+    <span class="keyword">const</span> ws = <span class="keyword">new</span> WebSocket(<span class="string">'wss://shop.example.com/ws/orders'</span>);
+    ws.onopen = () => ws.send(JSON.stringify({ subscribe: <span class="number">9001</span> }));
+    ws.onmessage = e => showStatus(JSON.parse(e.data));
+    ws.onclose = () => setTimeout(connect, <span class="number">1000</span>);   <span class="comment">// reconnect by hand</span>
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/OrderEventsController.java + frontend/order-status.js — SSE</span></figcaption>
+                    <pre><code><span class="comment">// Server-Sent Events: a plain HTTP response that stays open. Same
+// controllers, same security, and the browser reconnects on its own.</span>
+<span class="annotation">@GetMapping</span>(path = <span class="string">"/api/orders/{id}/events"</span>, produces = <span class="class-name">MediaType</span>.TEXT_EVENT_STREAM_VALUE)
+<span class="class-name">SseEmitter</span> <span class="function">orderEvents</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+    <span class="class-name">SseEmitter</span> emitter = <span class="keyword">new</span> <span class="class-name">SseEmitter</span>(<span class="class-name">Duration</span>.ofMinutes(<span class="number">30</span>).toMillis());
+    orderStatusUpdates.subscribe(id, emitter);   <span class="comment">// sends each OrderStatus change</span>
+    <span class="keyword">return</span> emitter;
+}
+
+<span class="comment">// Client</span>
+<span class="keyword">new</span> EventSource(<span class="string">'/api/orders/9001/events'</span>).onmessage = e => showStatus(JSON.parse(e.data));</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — THE HANDSHAKE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El handshake de WebSocket</h2>
+                <p>Una conexión WebSocket empieza como una petición GET normal de HTTP/1.1: por eso usa los puertos 80/443 y atraviesa los mismos firewalls y proxies que HTTP. El cliente envía una cabecera <code>Upgrade</code>; si el servidor acepta, la conexión cambia de protocolo y en ese socket ya no se habla HTTP.</p>
+
+                <pre><code><span class="comment">// 1. Client sends HTTP upgrade request</span>
+GET /ws/chat HTTP/1.1
+Host: api.example.com
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+Sec-WebSocket-Version: 13
+Origin: https://example.com
+
+<span class="comment">// 2. Server agrees — connection is upgraded</span>
+HTTP/1.1 101 Switching Protocols
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+
+<span class="comment">// 3. From here, both sides speak WebSocket frames.
+//    Either side can send at any time until one side closes.</span></code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">La autenticación ocurre al abrir la conexión, no después</div>
+                    <p>La petición HTTP de upgrade es el único momento en que el servidor recibe cabeceras HTTP: después del cambio de protocolo, los mensajes no llevan ninguna. Desde un navegador hay un límite más: la API <code>WebSocket</code> de JavaScript no puede añadir cabeceras, así que un <code>Authorization: Bearer</code> nunca llega en esa petición. Lo que sí llega es la cookie. Por eso un navegador se autentica con una cookie durante el handshake, o envía su token en el primer mensaje (STOMP tiene para eso la trama <code>CONNECT</code>) y el servidor no acepta nada más hasta haberlo validado. Lo que nunca debes hacer es confiar en un nombre de usuario que venga en la URL: cualquier cliente puede hacerse pasar por cualquier usuario con solo cambiarlo.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — JAKARTA WEBSOCKET API
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>La API Jakarta WebSocket: el patrón correcto</h2>
+                <p>La API Jakarta WebSocket (en origen, JSR 356) funciona en cualquier servidor Jakarta EE (WildFly, Payara) y en los contenedores de servlets que la implementan, como Tomcat y Jetty. Cuatro anotaciones cubren el ciclo de vida completo. Los ejemplos siguientes corrigen dos bugs de producción muy extendidos en los tutoriales de WebSocket: un almacén de sesiones estático que nadie limpia y los envíos síncronos bloqueantes en un bucle de difusión.</p>
+
+                <h3>Bug 1: un almacén de sesiones estático que nadie limpia</h3>
+                <pre><code><span class="comment">// WRONG — static field on the endpoint class</span>
+<span class="annotation">@ServerEndpoint</span>(<span class="string">"/ws/chat"</span>)
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">ChatEndpoint</span> {
+    <span class="comment">// Nobody owns this Set. A session that isn't removed on every way out (close,</span>
+    <span class="comment">// error, failed send) stays in memory with its buffers. When the application</span>
+    <span class="comment">// stops there is no hook to close the ones that remain, and two tests</span>
+    <span class="comment">// in the same JVM share it.</span>
+    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="class-name">Set</span>&lt;<span class="class-name">Session</span>&gt; sessions = <span class="class-name">ConcurrentHashMap</span>.newKeySet();   <span class="comment">// ✗</span>
+}</code></pre>
+
+                <pre><code><span class="comment">// CORRECT — session store in a CDI @ApplicationScoped bean, with an owner and an end</span>
+<span class="annotation">@ApplicationScoped</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">SessionRegistry</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">Set</span>&lt;<span class="class-name">Session</span>&gt; sessions = <span class="class-name">ConcurrentHashMap</span>.newKeySet();
+
+    <span class="keyword">public</span> <span class="keyword">void</span> register(<span class="class-name">Session</span> s)   { sessions.add(s); }
+    <span class="keyword">public</span> <span class="keyword">void</span> deregister(<span class="class-name">Session</span> s) { sessions.remove(s); }
+
+    <span class="keyword">public</span> <span class="keyword">void</span> broadcast(<span class="class-name">String</span> json) {
+        sessions.stream()
+            .filter(<span class="class-name">Session</span>::isOpen)
+            .forEach(s -&gt;
+                <span class="comment">// Bug 2: getBasicRemote() is SYNCHRONOUS — it blocks until the</span>
+                <span class="comment">// message is fully sent. Calling it 500 times in a loop serializes</span>
+                <span class="comment">// all sends through the @OnMessage thread, and one slow client</span>
+                <span class="comment">// delays everybody else. Use getAsyncRemote() instead.</span>
+                s.getAsyncRemote().sendText(json, result -&gt; {
+                    <span class="keyword">if</span> (!result.isOK()) {
+                        log.warn(<span class="string">"Send failed to {}: {}"</span>,
+                            s.getId(), result.getException().getMessage());
+                    }
+                })
+            );
+        <span class="comment">// Tomcat accepts one send at a time per session: a second one before the first</span>
+        <span class="comment">// finishes throws IllegalStateException. With frequent messages, keep a queue</span>
+        <span class="comment">// per session. Spring has it ready: ConcurrentWebSocketSessionDecorator.</span>
+    }
+
+    <span class="annotation">@PreDestroy</span>
+    <span class="keyword">void</span> closeAll() {
+        <span class="keyword">for</span> (<span class="class-name">Session</span> s : sessions) {
+            <span class="keyword">try</span> {
+                s.close(<span class="keyword">new</span> <span class="class-name">CloseReason</span>(<span class="class-name">CloseReason</span>.<span class="class-name">CloseCodes</span>.GOING_AWAY, <span class="string">"Server shutting down"</span>));
+            } <span class="keyword">catch</span> (<span class="class-name">IOException</span> e) {
+                log.debug(<span class="string">"Could not close session {}"</span>, s.getId(), e);
+            }
+        }
+    }
+}</code></pre>
+
+                <h3>Endpoint completo: inyección con CDI, difusión asíncrona y gestión de errores correcta</h3>
+                <pre><code><span class="comment">// Only for containers that don't inject CDI beans into endpoints on their own, such as Tomcat</span>
+<span class="keyword">public class</span> <span class="class-name">CdiAwareConfigurator</span> <span class="keyword">extends</span> <span class="class-name">ServerEndpointConfig.Configurator</span> {
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> &lt;T&gt; T <span class="function">getEndpointInstance</span>(<span class="class-name">Class</span>&lt;T&gt; endpointClass) <span class="keyword">throws</span> <span class="class-name">InstantiationException</span> {
+        <span class="keyword">return</span> <span class="class-name">CDI</span>.current().select(endpointClass).get();
+    }
+}
+
+<span class="annotation">@ServerEndpoint</span>(value = <span class="string">"/ws/chat"</span>, configurator = <span class="class-name">CdiAwareConfigurator</span>.<span class="keyword">class</span>)
+<span class="keyword">public class</span> <span class="class-name">ChatEndpoint</span> {
+
+    <span class="annotation">@Inject</span>
+    <span class="keyword">private</span> <span class="class-name">SessionRegistry</span> registry;
+
+    <span class="keyword">private static final</span> <span class="class-name">Jsonb</span> JSONB = <span class="class-name">JsonbBuilder</span>.create();
+
+    <span class="annotation">@OnOpen</span>
+    <span class="keyword">public void</span> <span class="function">onOpen</span>(<span class="class-name">Session</span> session) {
+        session.setMaxIdleTimeout(<span class="number">10</span> * <span class="number">60</span> * <span class="number">1000</span>);     <span class="comment">// 10 min inactivity</span>
+        session.setMaxTextMessageBufferSize(<span class="number">64</span> * <span class="number">1024</span>); <span class="comment">// 64 KB max message</span>
+        registry.register(session);
+        registry.broadcast(JSONB.toJson(<span class="class-name">ChatMessage</span>.system(<span class="string">"A user joined"</span>)));
+    }
+
+    <span class="annotation">@OnMessage</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> onMessage(<span class="class-name">String</span> json, <span class="class-name">Session</span> session) {
+        <span class="class-name">ChatMessage</span> msg = JSONB.fromJson(json, <span class="class-name">ChatMessage</span>.<span class="keyword">class</span>);
+        <span class="comment">// The sender is the authenticated user, never the name that came in the message</span>
+        <span class="class-name">String</span> sender = session.getUserPrincipal().getName();
+        registry.broadcast(JSONB.toJson(<span class="keyword">new</span> <span class="class-name">ChatMessage</span>(sender, msg.content(), <span class="class-name">System</span>.currentTimeMillis())));
+    }
+
+    <span class="annotation">@OnClose</span>
+    <span class="keyword">public void</span> <span class="function">onClose</span>(<span class="class-name">Session</span> session, <span class="class-name">CloseReason</span> reason) {
+        registry.deregister(session);
+    }
+
+    <span class="annotation">@OnError</span>
+    <span class="keyword">public void</span> <span class="function">onError</span>(<span class="class-name">Session</span> session, <span class="class-name">Throwable</span> t) {
+        log.error(<span class="string">"Error on session {}"</span>, session.getId(), t);
+        registry.deregister(session);   <span class="comment">// clean up on error too</span>
+    }
+}
+
+<span class="comment">// Records for message DTOs — never mutable classes with getters/setters</span>
+<span class="keyword">public record</span> <span class="class-name">ChatMessage</span>(<span class="class-name">String</span> sender, <span class="class-name">String</span> content, <span class="keyword">long</span> timestamp) {
+    <span class="keyword">public</span> <span class="function">ChatMessage</span> {
+        <span class="keyword">if</span> (sender == <span class="keyword">null</span> || sender.isBlank()) <span class="keyword">throw new</span> <span class="class-name">IllegalArgumentException</span>(<span class="string">"sender required"</span>);
+        <span class="keyword">if</span> (content == <span class="keyword">null</span> || content.isBlank()) <span class="keyword">throw new</span> <span class="class-name">IllegalArgumentException</span>(<span class="string">"content required"</span>);
+    }
+    <span class="keyword">public static</span> <span class="class-name">ChatMessage</span> <span class="function">system</span>(<span class="class-name">String</span> content) {
+        <span class="keyword">return new</span> <span class="class-name">ChatMessage</span>(<span class="string">"system"</span>, content, <span class="class-name">System</span>.currentTimeMillis());
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — SPRING WEBSOCKET + STOMP
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Spring WebSocket con STOMP: lo que usan de verdad las aplicaciones Spring en producción</h2>
+                <p>La mayoría de las aplicaciones Spring Boot no usan la API Jakarta WebSocket directamente. Usan el soporte de WebSocket de Spring con <strong>STOMP</strong> (Simple Text Oriented Messaging Protocol), una capa de mensajería sobre WebSocket que añade destinos, suscripciones y enrutamiento de mensajes. El usuario autenticado del handshake HTTP está disponible en cada mensaje, y las colas por usuario vienen de serie.</p>
+
+                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-websocket&lt;/artifactId&gt;
+&lt;/dependency&gt;</code></pre>
+
+                <pre><code><span class="annotation">@Configuration</span>
+<span class="annotation">@EnableWebSocketMessageBroker</span>
+<span class="keyword">public class</span> <span class="class-name">WebSocketConfig</span> <span class="keyword">implements</span> <span class="class-name">WebSocketMessageBrokerConfigurer</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">configureMessageBroker</span>(<span class="class-name">MessageBrokerRegistry</span> registry) {
+        <span class="comment">// Messages to /topic or /queue are handled by the broker</span>
+        registry.enableSimpleBroker(<span class="string">"/topic"</span>, <span class="string">"/queue"</span>);
+        <span class="comment">// Messages to /app are routed to @MessageMapping methods</span>
+        registry.setApplicationDestinationPrefixes(<span class="string">"/app"</span>);
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">registerStompEndpoints</span>(<span class="class-name">StompEndpointRegistry</span> registry) {
+        registry.addEndpoint(<span class="string">"/ws"</span>)
+            .setAllowedOriginPatterns(<span class="string">"https://*.example.com"</span>);
+        <span class="comment">// .withSockJS() adds long-polling for networks that block WebSocket, but then the</span>
+        <span class="comment">// client must use the SockJS library: a native WebSocket no longer connects to /ws,</span>
+        <span class="comment">// only to /ws/websocket.</span>
+    }
+}</code></pre>
+
+                <pre><code><span class="annotation">@Controller</span>
+<span class="keyword">public class</span> <span class="class-name">ChatController</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">SimpMessagingTemplate</span> messagingTemplate;
+
+    <span class="keyword">public</span> <span class="function">ChatController</span>(<span class="class-name">SimpMessagingTemplate</span> messagingTemplate) {
+        <span class="keyword">this</span>.messagingTemplate = messagingTemplate;
+    }
+
+    <span class="comment">// Client sends to /app/chat → method processes → broadcasts to /topic/chat</span>
+    <span class="annotation">@MessageMapping</span>(<span class="string">"/chat"</span>)
+    <span class="annotation">@SendTo</span>(<span class="string">"/topic/chat"</span>)
+    <span class="keyword">public</span> <span class="class-name">ChatMessage</span> <span class="function">handleMessage</span>(<span class="class-name">ChatMessage</span> message, <span class="class-name">Principal</span> user) {
+        <span class="comment">// Principal is the Spring Security authenticated user from the handshake</span>
+        <span class="keyword">return new</span> <span class="class-name">ChatMessage</span>(user.getName(), message.content(), <span class="class-name">System</span>.currentTimeMillis());
+    }
+
+    <span class="comment">// Push a notification to one specific user's private queue</span>
+    <span class="keyword">public void</span> <span class="function">notifyUser</span>(<span class="class-name">String</span> username, <span class="class-name">OrderEvent</span> event) {
+        messagingTemplate.convertAndSendToUser(
+            username,
+            <span class="string">"/queue/notifications"</span>,   <span class="comment">// resolves to /user/{username}/queue/notifications</span>
+            event
+        );
+    }
+}</code></pre>
+
+                <pre><code><span class="comment">// JavaScript client — STOMP.js (npm: @stomp/stompjs)</span>
+<span class="keyword">import</span> { Client } <span class="keyword">from</span> <span class="string">'@stomp/stompjs'</span>;
+
+<span class="keyword">const</span> client = <span class="keyword">new</span> Client({
+    brokerURL: <span class="string">'wss://api.example.com/ws'</span>,
+    connectHeaders: { Authorization: <span class="string">`Bearer ${getAccessToken()}`</span> },   <span class="comment">// travels in the STOMP CONNECT frame, not in HTTP</span>
+    reconnectDelay: <span class="number">5000</span>    <span class="comment">// STOMP.js handles reconnect automatically</span>
+});
+
+client.onConnect = () => {
+    client.subscribe(<span class="string">'/topic/chat'</span>, frame => {
+        <span class="keyword">const</span> msg = JSON.parse(frame.body);
+        displayMessage(msg.sender, msg.content);
+    });
+
+    client.subscribe(<span class="string">'/user/queue/notifications'</span>, frame => {
+        showNotification(JSON.parse(frame.body));
+    });
+};
+
+client.activate();</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — AUTHENTICATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Autenticación: el patrón correcto</h2>
+
+                <h3>Mal: confiar en la identidad de un parámetro de la URL</h3>
+                <pre><code><span class="comment">// Any client can connect as any user by changing the URL</span>
+<span class="keyword">new</span> <span class="class-name">WebSocket</span>(<span class="string">"wss://api.example.com/ws?username=alice"</span>);
+
+<span class="annotation">@OnOpen</span>
+<span class="keyword">public void</span> <span class="function">onOpen</span>(<span class="class-name">Session</span> session) {
+    <span class="class-name">String</span> username = session.getRequestParameterMap().get(<span class="string">"username"</span>).get(<span class="number">0</span>);
+    userSessions.put(username, session);   <span class="comment">// ✗ completely unauthenticated</span>
+}</code></pre>
+
+                <h3>Bien: usar el usuario autenticado del handshake (Jakarta)</h3>
+                <pre><code><span class="comment">// The handshake is an HTTP request: protect /ws/* like any other URL (web.xml, a</span>
+<span class="comment">// Jakarta Security mechanism...) and the container hands the user to the session.</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">OriginCheckConfigurator</span> <span class="keyword">extends</span> <span class="class-name">ServerEndpointConfig</span>.<span class="class-name">Configurator</span> {
+
+    <span class="comment">// The Same-Origin Policy doesn't apply to WebSocket: any page can open a connection, and</span>
+    <span class="comment">// the browser attaches the cookie. Check where it comes from, or another site can use</span>
+    <span class="comment">// the socket as the customer (cross-site WebSocket hijacking).</span>
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">boolean</span> checkOrigin(<span class="class-name">String</span> origin) {
+        <span class="keyword">return</span> <span class="string">"https://shop.example.com"</span>.equals(origin);
+    }
+}
+
+<span class="annotation">@OnOpen</span>
+<span class="keyword">public</span> <span class="keyword">void</span> onOpen(<span class="class-name">Session</span> session) <span class="keyword">throws</span> <span class="class-name">IOException</span> {
+    <span class="class-name">Principal</span> user = session.getUserPrincipal();   <span class="comment">// null if the handshake wasn't authenticated</span>
+    <span class="keyword">if</span> (user == <span class="keyword">null</span>) {
+        session.close(<span class="keyword">new</span> <span class="class-name">CloseReason</span>(<span class="class-name">CloseReason</span>.<span class="class-name">CloseCodes</span>.VIOLATED_POLICY, <span class="string">"Login required"</span>));
+        <span class="keyword">return</span>;
+    }
+    registry.register(session);
+}</code></pre>
+
+                <h3>Bien: cookie de sesión o token en CONNECT (Spring Boot)</h3>
+                <pre><code><span class="comment">// With a session cookie: nothing special. The browser sends it in the handshake, and</span>
+<span class="comment">// the user reaches the @MessageMapping methods as Principal.</span>
+<span class="annotation">@Bean</span>
+<span class="keyword">public</span> <span class="class-name">SecurityFilterChain</span> filterChain(<span class="class-name">HttpSecurity</span> http) <span class="keyword">throws</span> <span class="class-name">Exception</span> {
+    <span class="keyword">return</span> http
+        .authorizeHttpRequests(auth -&gt; auth.anyRequest().authenticated())   <span class="comment">// /ws included</span>
+        .formLogin(<span class="class-name">Customizer</span>.withDefaults())
+        .build();
+}
+
+<span class="comment">// With a JWT: the browser can't send it in the handshake, so /ws has to be permitAll()</span>
+<span class="comment">// and the token is validated in the STOMP CONNECT frame.</span>
+<span class="annotation">@Configuration</span>
+<span class="annotation">@Order</span>(<span class="class-name">Ordered</span>.HIGHEST_PRECEDENCE + <span class="number">99</span>)   <span class="comment">// before Spring Security's own message interceptors</span>
+<span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">WebSocketAuthConfig</span> <span class="keyword">implements</span> <span class="class-name">WebSocketMessageBrokerConfigurer</span> {
+
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JwtDecoder</span> jwtDecoder;
+    <span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">JwtAuthenticationConverter</span> converter = <span class="keyword">new</span> <span class="class-name">JwtAuthenticationConverter</span>();
+
+    <span class="keyword">public</span> <span class="class-name">WebSocketAuthConfig</span>(<span class="class-name">JwtDecoder</span> jwtDecoder) {
+        <span class="keyword">this</span>.jwtDecoder = jwtDecoder;
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public</span> <span class="keyword">void</span> configureClientInboundChannel(<span class="class-name">ChannelRegistration</span> registration) {
+        registration.interceptors(<span class="keyword">new</span> <span class="class-name">ChannelInterceptor</span>() {
+            <span class="annotation">@Override</span>
+            <span class="keyword">public</span> <span class="class-name">Message</span>&lt;?&gt; preSend(<span class="class-name">Message</span>&lt;?&gt; message, <span class="class-name">MessageChannel</span> channel) {
+                <span class="class-name">StompHeaderAccessor</span> accessor =
+                    <span class="class-name">MessageHeaderAccessor</span>.getAccessor(message, <span class="class-name">StompHeaderAccessor</span>.<span class="keyword">class</span>);
+                <span class="keyword">if</span> (<span class="class-name">StompCommand</span>.CONNECT.equals(accessor.getCommand())) {
+                    <span class="class-name">String</span> header = accessor.getFirstNativeHeader(<span class="string">"Authorization"</span>);
+                    <span class="keyword">if</span> (header == <span class="keyword">null</span> || !header.startsWith(<span class="string">"Bearer "</span>)) {
+                        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="class-name">AuthenticationCredentialsNotFoundException</span>(<span class="string">"Token required"</span>);
+                    }
+                    <span class="class-name">Jwt</span> jwt = jwtDecoder.decode(header.substring(<span class="number">7</span>));   <span class="comment">// throws on an invalid token</span>
+                    accessor.setUser(converter.convert(jwt));   <span class="comment">// the Principal of this whole session</span>
+                }
+                <span class="keyword">return</span> message;
+            }
+        });
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — HEARTBEAT AND RECONNECTION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Heartbeat, detección de conexiones muertas y reconexión del cliente</h2>
+                <p>Las conexiones TCP pueden morir en silencio: el sistema operativo del móvil suspende la aplicación, una pasarela NAT limpia una asignación inactiva, un switch de red se reinicia. El servidor no recibe ningún paquete FIN ante el que reaccionar. Sin un heartbeat, mantiene objetos Session muertos en el registro indefinidamente.</p>
+
+                <h3>En el servidor: timeout de inactividad y ping del protocolo</h3>
+                <pre><code><span class="annotation">@OnOpen</span>
+<span class="keyword">public void</span> <span class="function">onOpen</span>(<span class="class-name">Session</span> session) {
+    <span class="comment">// If no message or pong arrives within this window, the container closes</span>
+    <span class="comment">// the session and fires @OnClose automatically.</span>
+    session.setMaxIdleTimeout(<span class="number">60_000</span>);   <span class="comment">// 60 seconds</span>
+}
+
+<span class="comment">// Send a WebSocket protocol-level ping every 30 seconds. The browser answers with a</span>
+<span class="comment">// pong on its own, and that traffic resets the idle timeout. One task for all the</span>
+<span class="comment">// sessions, in SessionRegistry: a task per @OnOpen would live on after the session closes.</span>
+<span class="annotation">@Resource</span>
+<span class="keyword">private</span> <span class="class-name">ManagedScheduledExecutorService</span> scheduler;
+<span class="keyword">private</span> <span class="class-name">ScheduledFuture</span>&lt;?&gt; heartbeat;
+
+<span class="annotation">@PostConstruct</span>
+<span class="keyword">void</span> startHeartbeat() {
+    heartbeat = scheduler.scheduleAtFixedRate(<span class="keyword">this</span>::pingAll, <span class="number">30</span>, <span class="number">30</span>, <span class="class-name">TimeUnit</span>.SECONDS);
+}
+
+<span class="keyword">private</span> <span class="keyword">void</span> pingAll() {
+    <span class="keyword">for</span> (<span class="class-name">Session</span> session : sessions) {
+        <span class="keyword">try</span> {
+            session.getAsyncRemote().sendPing(<span class="class-name">ByteBuffer</span>.allocate(<span class="number">0</span>));
+        } <span class="keyword">catch</span> (<span class="class-name">IOException</span> | <span class="class-name">IllegalStateException</span> e) {   <span class="comment">// an uncaught exception would cancel the task</span>
+            deregister(session);
+        }
+    }
+}
+<span class="comment">// In closeAll(): heartbeat.cancel(false);</span>
+
+<span class="comment">// Browser JavaScript can't send protocol pings. If the client also needs to detect a</span>
+<span class="comment">// dead connection, use application messages: STOMP has its own heartbeats.</span></code></pre>
+
+                <h3>En el cliente: reconexión con backoff exponencial</h3>
+                <pre><code><span class="comment">// Production WebSocket client — not just new WebSocket() and hope for the best</span>
+<span class="keyword">class</span> ReconnectingWebSocket {
+    <span class="function">constructor</span>(url, options = {}) {
+        <span class="keyword">this</span>.url = url;
+        <span class="keyword">this</span>.maxDelay = options.maxDelay ?? <span class="number">30_000</span>;
+        <span class="keyword">this</span>.onMessage = options.onMessage ?? (() => {});
+        <span class="keyword">this</span>.attempt = <span class="number">0</span>;
+        <span class="keyword">this</span>.connect();
+    }
+
+    connect() {
+        <span class="keyword">this</span>.ws = <span class="keyword">new</span> WebSocket(<span class="keyword">this</span>.url);
+
+        <span class="keyword">this</span>.ws.onopen = () => {
+            <span class="keyword">this</span>.attempt = <span class="number">0</span>;   <span class="comment">// reset backoff counter on success</span>
+        };
+
+        <span class="keyword">this</span>.ws.onmessage = event => <span class="keyword">this</span>.onMessage(JSON.parse(event.data));
+
+        <span class="keyword">this</span>.ws.onclose = event => {
+            <span class="keyword">if</span> (event.code === <span class="number">1000</span>) <span class="keyword">return</span>;   <span class="comment">// 1000 = normal closure — don't reconnect</span>
+            <span class="keyword">const</span> delay = Math.min(<span class="number">1000</span> * Math.pow(<span class="number">2</span>, <span class="keyword">this</span>.attempt++), <span class="keyword">this</span>.maxDelay);
+            setTimeout(() => <span class="keyword">this</span>.connect(), delay);
+            <span class="comment">// Delays: 1s, 2s, 4s, 8s, 16s, 30s (capped), 30s, 30s...</span>
+        };
+
+        <span class="keyword">this</span>.ws.onerror = err => console.error(<span class="string">'WebSocket error'</span>, err);
+    }
+
+    send(data) {
+        <span class="keyword">if</span> (<span class="keyword">this</span>.ws.readyState === WebSocket.OPEN) {
+            <span class="keyword">this</span>.ws.send(JSON.stringify(data));
+        }
+        <span class="comment">// Messages during reconnect are dropped — consider queuing them</span>
+        <span class="comment">// if your use case cannot tolerate message loss during reconnection.</span>
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — HORIZONTAL SCALING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Escalar WebSockets: el problema que HTTP no tiene</h2>
+                <p>Las peticiones HTTP no tienen estado: cualquier instancia puede atender cualquiera. Las conexiones WebSocket sí lo tienen: una conexión queda ligada a la instancia que aceptó el handshake. El escalado horizontal exige decisiones de arquitectura deliberadas.</p>
+
+                <pre><code><span class="comment">// Problem: broadcast on Instance A can't reach clients on Instance B</span>
+
+Instance A                      Instance B
+Alice (connected)               Bob (connected)
+
+Alice sends message →
+Instance A broadcasts →
+Alice receives it               Bob never sees it
+
+<span class="comment">// Fix: all instances subscribe to a shared message broker</span>
+
+Instance A         Instance B
+Alice ──┐               ┌── Bob
+        ▼               ▼
+   ┌─────────────────────────┐
+   │   Redis Pub/Sub          │   <span class="comment">← or RabbitMQ, Kafka</span>
+   └─────────────────────────┘
+
+Alice sends → Instance A publishes to Redis →
+Redis delivers to all subscribers →
+Instance B pushes to Bob ✓</code></pre>
+
+                <pre><code><span class="comment">// Spring Boot: replace the in-memory broker with a full STOMP broker relay.</span>
+<span class="comment">// Needs a broker that speaks STOMP (RabbitMQ with its plugin, ActiveMQ) and the</span>
+<span class="comment">// io.projectreactor.netty:reactor-netty dependency.</span>
+<span class="keyword">private</span> <span class="keyword">final</span> <span class="class-name">String</span> brokerPassword;   <span class="comment">// from @Value("${ws.broker.password}") in the constructor</span>
+
+<span class="annotation">@Override</span>
+<span class="keyword">public</span> <span class="keyword">void</span> configureMessageBroker(<span class="class-name">MessageBrokerRegistry</span> registry) {
+    registry.enableStompBrokerRelay(<span class="string">"/topic"</span>, <span class="string">"/queue"</span>)
+        .setRelayHost(<span class="string">"rabbitmq.internal"</span>)
+        .setRelayPort(<span class="number">61613</span>)
+        .setClientLogin(<span class="string">"ws_client"</span>)
+        .setClientPasscode(brokerPassword);
+    registry.setApplicationDestinationPrefixes(<span class="string">"/app"</span>);
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Configuración del balanceador de carga para WebSocket</div>
+                    <p>La petición HTTP de upgrade pasa por el balanceador con normalidad. Después del upgrade, la conexión TCP es persistente: el balanceador no debe cortarla. El ALB de AWS admite WebSocket de forma nativa, pero por defecto cierra las conexiones que pasan 60 segundos inactivas, así que el heartbeat debe ser más frecuente. Nginx tiene el mismo límite de 60 segundos (<code>proxy_read_timeout</code>) y requiere tres directivas adicionales en el bloque <code>location</code>: <code>proxy_http_version 1.1;</code>, <code>proxy_set_header Upgrade $http_upgrade;</code> y <code>proxy_set_header Connection "upgrade";</code>. Sin ellas, Nginx no reenvía la petición de upgrade, el servidor contesta con una respuesta HTTP normal en lugar de un 101, el handshake falla y el cliente entra en el bucle de reconexión.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Autentica en el handshake HTTP con una cookie, o en la trama <code>CONNECT</code> de STOMP si el navegador usa un token, porque su API WebSocket no puede enviar una cabecera <code>Authorization</code></li>
+                        <li>Guarda las sesiones en un singleton CDI <code>@ApplicationScoped</code>, nunca en un campo <code>static</code> de la clase del endpoint: nadie cierra ni limpia un campo estático cuando se detiene la aplicación</li>
+                        <li>Usa <code>getAsyncRemote().sendText()</code> para las difusiones: <code>getBasicRemote()</code> bloquea el hilo que llama en cada envío y los pone todos en serie en el hilo de <code>@OnMessage</code></li>
+                        <li>Configura timeouts de inactividad y límites de tamaño de mensaje en <code>@OnOpen</code>: sin ellos, un cliente puede mantener una conexión abierta indefinidamente o enviar tramas arbitrariamente grandes</li>
+                        <li>Implementa la reconexión con backoff exponencial en el cliente: reconectar de inmediato tras cada desconexión machaca al servidor durante los reinicios o las caídas</li>
+                        <li>Comprueba el <code>Origin</code> del handshake (<code>setAllowedOriginPatterns</code>, <code>checkOrigin</code>): la Same-Origin Policy no cubre WebSocket</li>
+                            <li>Usa un broker de mensajes compartido (Redis, RabbitMQ) cuando ejecutes más de una instancia: los almacenes de sesiones en memoria solo sirven para despliegues de una instancia</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No confíes en la identidad de un parámetro de la URL: cualquier cliente la falsifica sin esfuerzo y se salta toda la autenticación</li>
+                        <li>No uses <code>getBasicRemote().sendText()</code> en un bucle de difusión: pone en serie todos los envíos, se atasca bajo carga y es el bug de rendimiento más común con WebSocket</li>
+                        <li>No uses WebSocket cuando bastaría con SSE o polling: la complejidad operativa de las conexiones con estado solo compensa cuando el cliente también tiene que enviar datos con mucha frecuencia</li>
+                        <li>No des por hecho que tu proxy inverso admite WebSocket sin comprobarlo: Nginx necesita cabeceras de proxy explícitas; sin ellas, todos los handshakes fallan</li>
+                        <li>No envíes una trama de texto con el contenido <code>"ping"</code> como heartbeat: es un mensaje de aplicación que tu código tiene que reconocer y contestar; usa <code>sendPing()</code>, al que el navegador responde solo</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre WebSocket y HTTP?</summary>
+                        <p>HTTP es petición y respuesta: el cliente envía una petición, el servidor responde y la conexión se libera. WebSocket empieza como una petición HTTP de upgrade y después pasa a una conexión persistente full-duplex en la que ambos lados pueden enviar mensajes en cualquier momento sin un handshake nuevo por mensaje.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuándo elegirías Server-Sent Events en lugar de WebSocket?</summary>
+                        <p>Cuando los datos solo van del servidor al cliente: notificaciones, novedades en directo, actualizaciones del estado de un pedido. SSE es más sencillo (HTTP normal), incluye la reconexión automática en el navegador y no necesita una configuración especial del balanceador. WebSocket es la elección correcta solo cuando el cliente también tiene que enviar datos al servidor con mucha frecuencia.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es el handshake de WebSocket?</summary>
+                        <p>Una petición GET de HTTP/1.1 con <code>Upgrade: websocket</code> y <code>Connection: Upgrade</code>. Si el servidor acepta, responde con <code>101 Switching Protocols</code> y la conexión TCP cambia de protocolo: en ese socket ya no se habla HTTP.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un endpoint de Jakarta WebSocket usa <code>private static Set&lt;Session&gt;</code> para llevar la cuenta de los clientes conectados. La aplicación se redespliega en caliente cada noche y, a las pocas semanas, el servidor falla con <code>OutOfMemoryError: Metaspace</code>. Un compañero culpa al campo estático. ¿Es esa la causa?</summary>
+                        <p>Por sí solo, no. Al redesplegar en caliente, el servidor crea un classloader nuevo y descarta el antiguo. El <code>Set</code> estático pertenece a una clase del classloader antiguo, así que ambos desaparecen juntos: el recolector de basura gestiona los ciclos. La fuga aparece cuando algo de <em>fuera</em> de la aplicación sigue apuntando hacia dentro: un hilo o un executor que la aplicación arrancó y nunca detuvo (un planificador de heartbeats es un caso típico), un <code>ThreadLocal</code> en un hilo del servidor o un driver JDBC que sigue registrado. Entonces cada despliegue deja atrás un classloader entero. Un heap dump lo aclara: busca el classloader antiguo y mira su camino hasta las raíces del GC. El <code>Set</code> estático sigue siendo mala idea por otro motivo: no tiene un dueño que cierre las sesiones cuando se detiene la aplicación. Con un bean CDI <code>@ApplicationScoped</code>, <code>@PreDestroy</code> cierra las sesiones y cancela el planificador.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un método de difusión llama a <code>session.getBasicRemote().sendText()</code> en un bucle sobre 500 sesiones. Bajo carga, la latencia de los clientes se dispara y los hilos agotan su tiempo. ¿Cuál es el mecanismo y cuál la solución?</summary>
+                        <p><code>getBasicRemote()</code> es la API síncrona y bloqueante: no vuelve hasta que el mensaje se ha escrito por completo en el buffer del socket. Llamarla 500 veces en un bucle dentro del método <code>@OnMessage</code> bloquea ese hilo durante 500 escrituras de red seguidas. Cualquier mensaje que llegue mientras tanto espera un hilo del pool de workers del servidor. Bajo carga, el pool se satura, las colas crecen y la latencia se dispara. La solución es <code>session.getAsyncRemote().sendText(message, callback)</code>: vuelve de inmediato y escribe de forma asíncrona. El callback recibe el éxito o el fallo, así que puedes escribirlo en el log sin bloquear.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Despliegas una aplicación Spring Boot con WebSocket en tres instancias detrás de un balanceador. Los usuarios de instancias distintas no ven los mensajes de los demás. ¿Cuál es el problema de arquitectura y qué soluciones hay?</summary>
+                        <p>Las conexiones WebSocket tienen estado y quedan ligadas a la instancia que aceptó el handshake. Una difusión de Alice en la instancia A solo llega a las sesiones que conoce la instancia A: la B nunca la ve. Opción 1 (la correcta): sustituir el broker en memoria de Spring por un relay STOMP a RabbitMQ, o publicar cada mensaje en Redis Pub/Sub o Kafka desde tu propio código (Redis no habla STOMP). Todas las instancias se suscriben al mismo broker, y cada una ve todos los mensajes sin importar quién está conectado dónde. Opción 2 (equivocada en la mayoría de los casos): sesiones fijas en el balanceador, que envían todas las conexiones de un mismo usuario a la misma instancia. Ni siquiera resuelve el problema: Alice y Bob siguen cayendo en instancias distintas. La opción 1 es la respuesta para producción.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="http.html" class="related-link"><span class="related-icon">🌐</span>El protocolo HTTP y sus métodos</a> <a href="client-server.html" class="related-link"><span class="related-icon">🖧</span>Arquitectura cliente-servidor</a> <a href="sessions-cookies.html" class="related-link"><span class="related-icon">🍪</span>Sesiones y cookies</a> <a href="../../../topics/jakarta-ee/cdi.html" class="related-link"><span class="related-icon">💉</span>CDI (inyección de dependencias)</a> <a href="../spring/security.html" class="related-link"><span class="related-icon">🍃</span>Spring Security</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
+
