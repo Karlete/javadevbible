@@ -6,6 +6,9 @@
     <title>web.xml Deployment Descriptor Explained - JavaDev Bible</title>
     <meta name="description" content="The XML configuration annotations replaced for most apps — what still needs it, what's now legacy, and the direct mapping to its modern Spring equivalent">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/servers/web-xml.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/web-xml.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/web-xml.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/web-xml.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="web.xml Deployment Descriptor Explained">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Deployment Descriptors (web.xml)</h1>
             <p class="topic-subtitle">The XML configuration annotations replaced for most apps — what still needs it, what's now legacy, and the direct mapping to its modern Spring equivalent</p>
+            <p class="reviewed-stamp">Checked against Servlet 6.1 (Jakarta EE 11) · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#servers" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -107,8 +111,8 @@
                     and security are configured. Before <strong>Servlet 3.0</strong> (2009),
                     this file was mandatory — there was no other way to register a servlet
                     at all. Annotations removed that requirement for the common case, but
-                    XML configuration didn't disappear: it remains the only mechanism for a
-                    handful of things annotations genuinely can't express, and it's essential
+                    XML configuration didn't disappear: a few things have no annotation (filter order, error
+                    pages, welcome files, session timeout), and it's essential
                     for reading and maintaining the large body of Java EE applications
                     written before annotations existed.</p>
 
@@ -136,7 +140,8 @@
                 <div class="info-box">
                     <div class="info-box-title">When XML configuration is still the right tool</div>
                     <ul>
-                        <li>Ops needs to change configuration (a URL pattern, a filter's enabled state) without a rebuild and redeploy of compiled code</li>
+                        <li>A value has to differ between deployments without recompiling (it still takes a
+                    redeploy, because the file travels inside the WAR)</li>
                         <li>Overriding a third-party library's own servlet/filter registration, which you can't retroactively annotate</li>
                         <li>Precise, explicit filter chain ordering across many filters from different sources</li>
                         <li>Maintaining an existing legacy application that predates annotation-based configuration</li>
@@ -157,8 +162,8 @@
 &lt;<span class="keyword">web-app</span> xmlns=<span class="string">"https://jakarta.ee/xml/ns/jakartaee"</span>
          xmlns:xsi=<span class="string">"http://www.w3.org/2001/XMLSchema-instance"</span>
          xsi:schemaLocation=<span class="string">"https://jakarta.ee/xml/ns/jakartaee
-                             https://jakarta.ee/xml/ns/jakartaee/web-app_6_0.xsd"</span>
-         version=<span class="string">"6.0"</span>&gt;
+                             https://jakarta.ee/xml/ns/jakartaee/web-app_6_1.xsd"</span>
+         version=<span class="string">"6.1"</span>&gt;  <span class="comment">&lt;!-- Tomcat 11; on Tomcat 10.1, 6.0 in both places --&gt;</span>
 
     &lt;display-name&gt;Shop Catalog Service&lt;/display-name&gt;
     <span class="comment">&lt;!-- Configuration goes here --&gt;</span>
@@ -204,14 +209,16 @@
                     </thead>
                     <tbody>
                         <tr><td>Exact match</td><td><code>/catalog/products</code></td><td>Only that exact path</td><td>Highest</td></tr>
-                        <tr><td>Path match</td><td><code>/catalog/*</code></td><td><code>/catalog</code>, <code>/catalog/x</code>, <code>/catalog/x/y</code></td><td>2nd</td></tr>
+                        <tr><td>Path match</td><td><code>/catalog/*</code></td><td><code>/catalog</code>, <code>/catalog/x</code>, <code>/catalog/x/y</code></td><td>2nd — among several, the longest wins</td></tr>
                         <tr><td>Extension match</td><td><code>*.do</code></td><td>Anything ending in <code>.do</code></td><td>3rd</td></tr>
                         <tr><td>Default</td><td><code>/</code></td><td>Anything not matched above</td><td>Lowest</td></tr>
                     </tbody>
                 </table>
 
-                <h3>Filter chain — execution order is declaration order, and that's the whole rule</h3>
-                <pre><code><span class="comment">&lt;!-- Filters execute in EXACTLY the order they appear in this file --&gt;</span>
+                <h3>Filter chain — the order of the <code>&lt;filter-mapping&gt;</code> elements</h3>
+                <pre><code><span class="comment">&lt;!-- The order comes from the filter-mapping elements, not from filter. First run
+     the matching mappings with url-pattern, in the order they appear here; then
+     the ones with servlet-name, also in order --&gt;</span>
 &lt;<span class="keyword">filter</span>&gt;
     &lt;filter-name&gt;encodingFilter&lt;/filter-name&gt;
     &lt;filter-class&gt;com.javadevbible.shop.EncodingFilter&lt;/filter-class&gt;
@@ -232,24 +239,28 @@
 
                 <div class="info-box note">
                     <div class="info-box-title">Annotation-based and Spring apps need an explicit order instead</div>
-                    <p>Without a <code>web.xml</code> to read top-to-bottom, ordering isn't
-                        implicit — <code>@WebFilter</code>-annotated filters and Spring's own
-                        <code>FilterRegistrationBean</code> both require an explicit
-                        <code>@Order</code> value or <code>setOrder()</code> call, precisely
-                        because declaration order in annotated/component-scanned code carries
-                        no guaranteed sequence the way physical position in an XML file
-                        does.</p>
+                    <p>Without a <code>web.xml</code> there is no order to read. <code>@WebFilter</code> has no
+                    attribute for it and the specification leaves it undefined, so if
+                    the order matters, declare the <code>&lt;filter-mapping&gt;</code>
+                    elements in <code>web.xml</code>. In Spring Boot, register the
+                    filter as a bean and give it an order: <code>@Order</code> on a
+                    <code>Filter</code> bean, or <code>setOrder()</code> on a
+                    <code>FilterRegistrationBean</code>, which also lets you choose its
+                    URLs.</p>
                 </div>
 
                 <h3>File uploads — multipart configuration</h3>
-                <pre><code>&lt;<span class="keyword">multipart-config</span>&gt;
-    &lt;max-file-size&gt;5242880&lt;/max-file-size&gt;        <span class="comment">&lt;!-- 5 MB per file --&gt;</span>
-    &lt;max-request-size&gt;20971520&lt;/max-request-size&gt; <span class="comment">&lt;!-- 20 MB total request --&gt;</span>
-    &lt;file-size-threshold&gt;0&lt;/file-size-threshold&gt;  <span class="comment">&lt;!-- 0 = write to disk immediately, don't buffer in memory --&gt;</span>
-&lt;/multipart-config&gt;
-<span class="comment">// Relevant for something like uploading a product image in an admin panel —
-// without an explicit limit, a single oversized upload can exhaust memory
-// or disk before your own validation code ever runs.</span></code></pre>
+                <pre><code>&lt;<span class="keyword">servlet</span>&gt;
+    &lt;servlet-name&gt;productImageServlet&lt;/servlet-name&gt;
+    &lt;servlet-class&gt;com.javadevbible.shop.catalog.ProductImageServlet&lt;/servlet-class&gt;
+    &lt;<span class="keyword">multipart-config</span>&gt;                             <span class="comment">&lt;!-- it belongs to one servlet --&gt;</span>
+        &lt;max-file-size&gt;5242880&lt;/max-file-size&gt;       <span class="comment">&lt;!-- 5 MB per file --&gt;</span>
+        &lt;max-request-size&gt;20971520&lt;/max-request-size&gt; <span class="comment">&lt;!-- 20 MB total request --&gt;</span>
+        &lt;file-size-threshold&gt;0&lt;/file-size-threshold&gt;  <span class="comment">&lt;!-- 0 = write to disk immediately, don't buffer in memory --&gt;</span>
+    &lt;/multipart-config&gt;
+&lt;/servlet&gt;
+<span class="comment">&lt;!-- Both sizes are unlimited by default: without them, a single upload can fill
+     the disk before your own validation code runs --&gt;</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -258,11 +269,15 @@
             <section class="content-section">
                 <h2>Session Configuration</h2>
                 <pre><code>&lt;<span class="keyword">session-config</span>&gt;
-    &lt;session-timeout&gt;30&lt;/session-timeout&gt;   <span class="comment">&lt;!-- minutes; 0 = never expires — almost never what you want --&gt;</span>
+    &lt;session-timeout&gt;30&lt;/session-timeout&gt;   <span class="comment">&lt;!-- minutes; 0 or less = never expires — almost never what you want --&gt;</span>
     &lt;<span class="keyword">cookie-config</span>&gt;
         &lt;name&gt;SHOPSESSIONID&lt;/name&gt;
         &lt;http-only&gt;true&lt;/http-only&gt;
         &lt;secure&gt;true&lt;/secure&gt;
+        &lt;attribute&gt;                            <span class="comment">&lt;!-- Servlet 6.0+ --&gt;</span>
+            &lt;attribute-name&gt;SameSite&lt;/attribute-name&gt;
+            &lt;attribute-value&gt;Lax&lt;/attribute-value&gt;
+        &lt;/attribute&gt;
     &lt;/cookie-config&gt;
     &lt;tracking-mode&gt;COOKIE&lt;/tracking-mode&gt;   <span class="comment">&lt;!-- never URL rewriting — it exposes the session ID in logs, referrers, history --&gt;</span>
 &lt;/session-config&gt;</code></pre>
@@ -330,8 +345,8 @@
                     <p>Container-managed security offers only what the Servlet spec defines —
                         role-based URL protection, four fixed auth methods
                         (<code>BASIC</code>, <code>DIGEST</code>, <code>FORM</code>,
-                        <code>CLIENT-CERT</code>). It has no native concept of JWT, OAuth2,
-                        method-level <code>@PreAuthorize</code> expressions, or the
+                        <code>CLIENT-CERT</code>). It has no native concept of JWT, OAuth2 (Jakarta Security adds OpenID Connect login on
+                    top), method-level <code>@PreAuthorize</code> expressions, or the
                         fine-grained ABAC policies covered in the Security section of this
                         Bible. Spring Security implements all of that on top of the same
                         underlying servlet filter chain, which is why it's the correct
@@ -364,8 +379,7 @@
                         <code>ProblemDetail</code> (RFC 9457) — declarative per-exception-type
                         mapping, the same underlying goal as <code>&lt;error-page&gt;</code>,
                         expressed in code rather than XML, and integrated with the
-                        <code>ProblemDetail</code> convention used consistently across the
-                        Jakarta EE and Spring topics in this Bible.</p>
+                        <code>ProblemDetail</code> convention used across the Spring topics in this Bible.</p>
                 </div>
             </section>
 
@@ -435,7 +449,7 @@
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Use annotations for new servlets/filters/listeners; reach for <code>web.xml</code> only for genuine XML-only needs (runtime reconfiguration, overriding a third-party registration, precise cross-cutting filter ordering)</li>
+                        <li>Use annotations for new servlets/filters/listeners; reach for <code>web.xml</code> only for genuine XML-only needs (overriding a third-party registration, filter ordering, error pages)</li>
                         <li>Match the <code>web-app</code> namespace and schema version to your container's actual Servlet spec version</li>
                         <li>Set an explicit <code>&lt;multipart-config&gt;</code> size limit anywhere file uploads are accepted</li>
                         <li>Treat <code>&lt;security-constraint&gt;</code>/<code>&lt;login-config&gt;</code> as legacy-maintenance knowledge, not a pattern for new development</li>
@@ -445,7 +459,8 @@
                     <h3>❌ Don't</h3>
                     <ul>
                         <li>Don't build new authentication/authorization on container-managed security — Spring Security covers everything it does and far more</li>
-                        <li>Don't assume filter execution order is implicit in an annotation-based or Spring app — declare it explicitly with <code>@Order</code></li>
+                        <li>Don't assume filter execution order is implicit in an annotation-based or Spring app — set it explicitly: <code>@Order</code> on the bean in Spring Boot,
+                    <code>&lt;filter-mapping&gt;</code> elsewhere</li>
                         <li>Don't use URL-rewriting session tracking — it exposes the session identifier in server logs, browser history, and the Referer header</li>
                         <li>Don't leave <code>&lt;session-timeout&gt;</code> at <code>0</code> (never expires) outside a very deliberate, reviewed exception</li>
                         <li>Don't let a stack trace reach the client in any environment reachable by real users</li>
@@ -465,24 +480,26 @@
                         <summary>What is a deployment descriptor, and is <code>web.xml</code> still required?</summary>
                         <p>It's an XML file at <code>WEB-INF/web.xml</code> that configures how the
                     servlet container should wire up an application. It was mandatory before
-                    Servlet 3.0 (2009); annotations now cover the common case, but
-                    <code>web.xml</code> remains valid and is still the only option for a
-                    handful of things annotations can't express, plus maintaining
-                    applications written before annotations existed.</p>
+                    Servlet 3.0 (2009); annotations now cover the common case, but <code>web.xml</code> remains valid. It is
+                    still used for what has no annotation, such as filter order, error
+                    pages and welcome files, and in applications written before
+                    annotations existed.</p>
                     </details>
 
                     <details class="qa">
                         <summary>In what order do filters execute if declared in <code>web.xml</code>?</summary>
-                        <p>In exactly the order they're declared in the file, top to bottom — this
-                    is the entire rule, with no separate priority mechanism. An
-                    annotation-based equivalent needs an explicit ordering mechanism instead,
-                    since declaration order in scanned code carries no guaranteed sequence.</p>
+                        <p>In the order of their <code>&lt;filter-mapping&gt;</code> elements, not of the
+                    <code>&lt;filter&gt;</code> ones. For each request, the container
+                    first applies the matching mappings that use
+                    <code>&lt;url-pattern&gt;</code>, in order, and then those that use
+                    <code>&lt;servlet-name&gt;</code>. Filters declared with
+                    <code>@WebFilter</code> have no defined order between them.</p>
                     </details>
 
                     <details class="qa">
                         <summary>What are the four URL pattern types in a servlet mapping, from highest to lowest priority?</summary>
-                        <p>Exact match (<code>/catalog/products</code>), path match
-                    (<code>/catalog/*</code>), extension match (<code>*.do</code>), and the
+                        <p>Exact match (<code>/catalog/products</code>), path match (<code>/catalog/*</code>, the
+                    longest one first), extension match (<code>*.do</code>), and the
                     default mapping (<code>/</code>), which catches anything not matched by
                     the others.</p>
                     </details>

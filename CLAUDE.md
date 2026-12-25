@@ -65,7 +65,7 @@ This is a knowledge resource. Spend the effort on pages with accurate informatio
 
 **Do not execute or compile code to prove what a page says** (no `java`, `javac`, `jshell` or test harnesses), and do not add tooling, workflows or new checks around the content unless asked. `tools/verify.sh` (site integrity) still runs before a commit.
 
-**Review status:** a page without a stamp has not been reviewed, however recent its last edit. Reviewed: `fundamentals` (2026-11-30), `advanced` and `build-tools` (2026-12-15), `spring`, `databases`, `security`, `web-concepts` and `jakarta-ee` (2026-12-25) and the `modern-stack` pages that carry a stamp. Next: `servers`, reviewed and translated in the same session.
+**Review status:** a page without a stamp has not been reviewed, however recent its last edit. Reviewed: `fundamentals` (2026-11-30), `advanced` and `build-tools` (2026-12-15), `spring`, `databases`, `security`, `web-concepts`, `jakarta-ee` and `servers` (2026-12-25) and the `modern-stack` pages that carry a stamp. Next: `java-versions`, reviewed and translated in the same session.
 
 ## Repository structure
 

@@ -136,6 +136,13 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | cross-cutting concerns | lógica transversal |
 | compensating transaction | transacción de compensación |
 | two-phase commit | commit en dos fases |
+| graceful shutdown, readiness probe, pod, fat JAR, classloader, blue-green, connector | igual (en inglés) |
+| rolling deploy | despliegue gradual |
+| hot deployment / redeploy | despliegue / redespliegue en caliente |
+| deployment descriptor | descriptor de despliegue |
+| servlet container | contenedor de servlets |
+| context path | ruta de contexto |
+| load balancer | balanceador de carga |
 
 Si aparece un término nuevo que se va a repetir, **añadirlo a esta tabla** en la misma sesión.
 

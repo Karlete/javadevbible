@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>¿Qué es un servidor de aplicaciones Java? - JavaDev Bible</title>
+    <meta name="description" content="Lo que convierte bytes TCP en una llamada a un método de tu código: tipos de servidor, ciclo de vida de una petición y el efecto de los hilos virtuales.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/app-server.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/app-server.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/app-server.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/app-server.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="¿Qué es un servidor de aplicaciones Java?">
+    <meta property="og:description" content="Lo que convierte bytes TCP en una llamada a un método de tu código: tipos de servidor, ciclo de vida de una petición y el efecto de los hilos virtuales.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/servers/app-server.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "¿Qué es un servidor de aplicaciones?",
+              "name": "¿Qué es un servidor de aplicaciones Java?",
+              "description": "Lo que convierte bytes TCP en una llamada a un método de tu código: tipos de servidor, ciclo de vida de una petición y el efecto de los hilos virtuales.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/app-server.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Servidores de aplicaciones y despliegue",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Servidores de aplicaciones y despliegue",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#servers"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "¿Qué es un servidor de aplicaciones?",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/app-server.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#servers">Servidores de aplicaciones y despliegue</a> / ¿Qué es un servidor de aplicaciones?
+            </nav>
+            <h1>¿Qué es un servidor de aplicaciones?</h1>
+            <p class="topic-subtitle">Lo que convierte bytes TCP en una llamada a un método de tu código: la clasificación, el ciclo de vida de una petición y cómo los hilos virtuales han cambiado su problema de ajuste más antiguo</p>
+            <p class="reviewed-stamp">Comprobado con Java 25 · Tomcat 11 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#servers" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es un servidor de aplicaciones y por qué existe?</h2>
+                <p>Un método Java como <code>public Product getProduct(Long id)</code> no sabe nada de sockets TCP, del formato de los mensajes HTTP ni de conexiones concurrentes. De cada una de esas cosas tiene que encargarse <em>algo</em> antes de que se llame a tu código, y hacerlo bien para miles de peticiones simultáneas sin que tu lógica de negocio se entere. Un <strong>servidor de aplicaciones</strong> (o el <strong>contenedor de servlets</strong>, más ligero, que es lo que usa en realidad la mayoría de los sistemas Java modernos) es ese algo: se ocupa de escuchar en la red, de interpretar el protocolo HTTP, del hilo que ejecuta tu código y del ciclo de vida de toda la aplicación, para que tu controlador pueda ser exactamente una línea de lógica de negocio y nada más.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">un servidor HTTP escrito a mano</span></figcaption>
+                    <pre><code><span class="comment">// Handling HTTP without any container at all</span>
+<span class="keyword">try</span> (<span class="class-name">ServerSocket</span> serverSocket = <span class="keyword">new</span> <span class="class-name">ServerSocket</span>(<span class="number">8080</span>)) {
+    <span class="keyword">while</span> (<span class="keyword">true</span>) {
+        <span class="class-name">Socket</span> client = serverSocket.<span class="function">accept</span>();   <span class="comment">// blocks until a connection arrives</span>
+        <span class="keyword">new</span> <span class="class-name">Thread</span>(() -> {
+            <span class="keyword">try</span> (<span class="class-name">BufferedReader</span> in = <span class="keyword">new</span> <span class="class-name">BufferedReader</span>(<span class="keyword">new</span> <span class="class-name">InputStreamReader</span>(client.<span class="function">getInputStream</span>()))) {
+                <span class="class-name">String</span> requestLine = in.<span class="function">readLine</span>();          <span class="comment">// "GET /products/123 HTTP/1.1" — parse this yourself</span>
+                <span class="comment">// ... parse headers, parse the path, extract "123", find the right handler,
+                // build a raw HTTP response by hand, manage this thread's lifetime,
+                // decide what happens past your configured thread limit, handle
+                // malformed requests, handle slow clients holding the socket open ...</span>
+            } <span class="keyword">catch</span> (<span class="class-name">IOException</span> e) { <span class="comment">/* now you're also writing your own error handling */</span> }
+        }).<span class="function">start</span>();   <span class="comment">// one raw OS thread per connection, no pooling, no limit</span>
+    }
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">catalog/ProductController.java</span></figcaption>
+                    <pre><code><span class="comment">// The container has already done all of the above by the time this runs</span>
+<span class="annotation">@RestController</span>
+<span class="keyword">public class</span> <span class="class-name">ProductController</span> {
+
+    <span class="keyword">private final</span> <span class="class-name">ProductService</span> productService;
+
+    <span class="keyword">public</span> <span class="function">ProductController</span>(<span class="class-name">ProductService</span> productService) {
+        <span class="keyword">this</span>.productService = productService;
+    }
+
+    <span class="annotation">@GetMapping</span>(<span class="string">"/products/{id}"</span>)
+    <span class="keyword">public</span> <span class="class-name">ProductResponse</span> <span class="function">getProduct</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> id) {
+        <span class="keyword">return</span> productService.<span class="function">findById</span>(id);
+        <span class="comment">// The container already: accepted the connection, parsed the HTTP request,
+        // assigned a pooled thread, ran the filter chain, matched the route, bound
+        // "123" to id — and will serialize whatever this returns back to JSON and
+        // write the HTTP response. None of that is this method's problem.</span>
+    }
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — THE TAXONOMY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>La clasificación: servidor web, contenedor de servlets, servidor de aplicaciones</h2>
+                <p>Estos tres términos se usan sin mucho rigor, pero describen ámbitos de responsabilidad distintos. Los dos últimos son acumulativos: un servidor de aplicaciones contiene un contenedor de servlets.</p>
+
+                <h3>Servidor web: contenido estático y proxy</h3>
+                <pre><code><span class="comment">// Reads a file from disk and sends it over HTTP, or forwards the request to</span>
+<span class="comment">// another server (reverse proxy), often after terminating TLS.</span>
+<span class="comment">// GET /index.html  →  reads /var/www/index.html  →  sends bytes back</span>
+<span class="comment">// Examples: Nginx, Apache HTTP Server (httpd), IIS</span>
+<span class="comment">// It does not run your Java code: for that it forwards to a servlet container</span></code></pre>
+
+                <h3>Contenedor de servlets: añade la capacidad de ejecutar código Java</h3>
+                <pre><code><span class="comment">// Implements the Jakarta Servlet specification: parses the request into an
+// HttpServletRequest, finds the matching Servlet, calls service(), takes the
+// HttpServletResponse and writes it back.</span>
+<span class="comment">// Examples: Apache Tomcat, Eclipse Jetty, Undertow</span></code></pre>
+
+                <h3>Servidor de aplicaciones completo: añade el resto de Jakarta EE</h3>
+                <pre><code><span class="comment">// Everything a servlet container has, plus: EJB, JPA, JTA, JMS, CDI, JAX-RS,
+// Jakarta Security — the full enterprise specification stack.</span>
+<span class="comment">// Examples: WildFly, Payara, IBM WebSphere Liberty, Oracle WebLogic, Apache TomEE</span></code></pre>
+
+                <table>
+                    <thead>
+                        <tr><th>Capacidad</th><th>Servidor web</th><th>Contenedor de servlets</th><th>Servidor de aplicaciones</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Contenido estático</td><td>Sí</td><td>Sí</td><td>Sí</td></tr>
+                        <tr><td>Servlets / JSP</td><td>No</td><td>Sí</td><td>Sí</td></tr>
+                        <tr><td>EJB, JTA, JMS</td><td>No</td><td>No</td><td>Sí</td></tr>
+                        <tr><td>Consumo típico</td><td>Muy bajo</td><td>Bajo-medio</td><td>Alta</td></tr>
+                        <tr><td>Ejemplos</td><td>Nginx, Apache httpd</td><td>Tomcat, Jetty, Undertow</td><td>WildFly, Payara, WebLogic</td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — REQUEST LIFECYCLE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>La vida de una petición dentro del contenedor</h2>
+                <p>Seguir lo que ocurre de verdad entre «el navegador envía bytes» y «se ejecuta el método de tu controlador» aterriza el antes y el después de arriba:</p>
+
+                <table>
+                    <thead>
+                        <tr><th>Fase</th><th>Componente</th><th>Responsabilidad</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>1</td><td><strong>Connector</strong></td><td>Acepta la conexión TCP en un puerto configurado, lee los bytes y separa los mensajes HTTP. Un servidor puede tener varios conectores a la vez (HTTP en el 8080, HTTPS en el 8443)</td></tr>
+                        <tr><td>2</td><td><strong>Engine / Host</strong></td><td>Decide qué host virtual y qué aplicación desplegada (contexto) deben atender la petición; importa cuando un servidor aloja varias aplicaciones o dominios</td></tr>
+                        <tr><td>3</td><td><strong>Context</strong></td><td>Tu aplicación, tal como está desplegada. Tradicionalmente, un WAR = un contexto; se explica a fondo en <a href="context.html">Contexto y despliegue</a></td></tr>
+                        <tr><td>4</td><td><strong>Cadena de filtros</strong></td><td>Lógica transversal que se aplica antes de tu código: seguridad, logging, CORS, compresión</td></tr>
+                        <tr><td>5</td><td><strong>Servlet / controlador</strong></td><td>Tu código de verdad: un <code>Servlet</code> directamente o, en la práctica actual, el <code>DispatcherServlet</code> de Spring, que enruta hacia tu <code>@RestController</code></td></tr>
+                        <tr><td>6</td><td><strong>Respuesta</strong></td><td>Vuelve hacia el cliente a través de la cadena de filtros y el conector</td></tr>
+                    </tbody>
+                </table>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Una aplicación Spring Boot moderna sigue pasando por todas estas etapas</div>
+                    <p><code>@RestController</code> y <code>@GetMapping</code> no sustituyen al modelo de servlets: <code>DispatcherServlet</code> es en sí mismo un <code>Servlet</code> registrado en el contenedor, y hace internamente el enrutado hacia tus métodos anotados. Entender esta capa importa en cuanto algo necesita configuración a nivel de contenedor: un filtro propio, un timeout del conector o un tamaño del pool de hilos que los valores por defecto de Spring Boot no cubren para tu tráfico.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — EMBEDDED vs EXTERNAL
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Embebido frente a externo: ¿dónde vive en realidad el servidor?</h2>
+                <p>Si solo has usado Spring Boot, el modelo mental anterior puede parecerte al revés: nunca instalas un servidor ni copias un fichero dentro, solo ejecutas un JAR. Es porque Spring Boot empaqueta el contenedor de servlets <strong>dentro</strong> del artefacto de tu aplicación, en lugar de desplegar tu artefacto <strong>en</strong> un servidor instalado aparte. Los dos modelos siguen exactamente el mismo ciclo de vida de la petición descrito arriba; se diferencian en dónde vive el proceso del contenedor y en cómo se aprovisiona.</p>
+
+                <table>
+                    <thead>
+                        <tr><th>Aspecto</th><th>Servidor externo (WAR tradicional)</th><th>Servidor embebido (Spring Boot)</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Artefacto de despliegue</td><td><code>shop.war</code>, copiado en <code>/opt/tomcat/webapps/</code></td><td><code>shop.jar</code>, autocontenido, con Tomcat dentro</td></tr>
+                        <tr><td>Comando de ejecución</td><td>El servidor ya está en marcha como proceso propio; desplegar es solo dejarle el WAR</td><td><code>java -jar shop.jar</code>: el servidor arranca <em>con</em> la aplicación</td></tr>
+                        <tr><td>Versión del servidor</td><td>La que esté instalada en el servidor compartido</td><td>Fijada en tu fichero de build, versionada con la propia aplicación</td></tr>
+                        <tr><td>Varias aplicaciones por servidor</td><td>Habitual: varios WAR comparten una instancia de Tomcat</td><td>Una aplicación por proceso, por diseño</td></tr>
+                        <tr><td>Encaje con contenedores Docker</td><td>Requiere más preparación para hacerlo bien</td><td>Encaje natural con una imagen Docker de un solo proceso</td></tr>
+                    </tbody>
+                </table>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Cuál es el «moderno» hoy</div>
+                    <p>Los servidores embebidos son el punto de partida por defecto de los sistemas Java nuevos: el despliegue cloud-native, Kubernetes y los principios 12-factor dan por hecho un proceso por contenedor, que es justo el modelo embebido. Los servidores de aplicaciones externos no han desaparecido, pero su espacio se ha reducido mucho: grandes empresas con infraestructura WildFly/WebLogic existente, entornos regulados que exigen contratos de soporte o alojamiento multitenant de verdad, donde varias aplicaciones comparten a propósito los recursos de un mismo servidor. Empezar hoy un proyecto nuevo con un servidor de aplicaciones externo es una decisión que necesita un motivo concreto, no una opción por defecto.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — SERVICES PROVIDED BY THE CONTAINER
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Servicios que aporta el contenedor más allá del enrutado</h2>
+
+                <h3>Pool de conexiones</h3>
+                <pre><code><span class="comment">// Modern Spring Boot: HikariCP is the default pool, configured directly —
+// no JNDI lookup involved at all, because there's no external server to
+// register a resource with in the first place.</span>
+<span class="comment"># application.yml</span>
+spring:
+  datasource:
+    url: jdbc:postgresql://db.internal:5432/shop
+    hikari:
+      maximum-pool-size: <span class="number">20</span>
+      minimum-idle: <span class="number">5</span>
+      connection-timeout: <span class="number">10000</span>
+
+<span class="comment">// Traditional Java EE deployment to an EXTERNAL server: the DataSource is
+// configured once in the server, and application code looks it up by name —
+// this is what JNDI is actually for, and it's specific to that deployment
+// model, not something a Spring Boot embedded app typically does.</span>
+<span class="annotation">@Resource</span>(name = <span class="string">"jdbc/shopDB"</span>)
+<span class="keyword">private</span> <span class="class-name">DataSource</span> dataSource;
+<span class="comment">// Same WAR, deployed to a dev server or a prod server, each configured with</span>
+<span class="comment">// its OWN jdbc/shopDB binding pointing at a different database — the</span>
+<span class="comment">// application code never changes, only the server-side JNDI configuration.</span></code></pre>
+
+                <h3>Gestión de hilos</h3>
+                <p>Cada petición entrante necesita un hilo en el que ejecutarse. El modelo tradicional (un hilo de plataforma, del sistema operativo, por petición, sacado de un pool limitado) se trata aquí a grandes rasgos; sus consecuencias en producción, y cómo las cambian los hilos virtuales, vienen a continuación.</p>
+
+                <h3>Gestión de sesiones y seguridad</h3>
+                <p>El contenedor sigue el estado de la sesión buscándola por el valor de una cookie, y puede exigir autenticación/autorización de forma declarativa antes de que se ejecute tu código. Los dos temas tienen su propia página, mucho más detallada: <a href="../security/session-mgmt.html">Gestión de sesiones</a> y <a href="../security/auth-vs-authz.html">Autenticación frente a autorización</a>. Lo que importa aquí es dónde se ejecuta cada uno: la sesión pertenece al contenedor, mientras que la seguridad en una aplicación Spring es una cadena de filtros que viaja dentro de tu aplicación y se ejecuta antes que tus controladores.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — PRODUCTION REALITY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>En producción: hilos virtuales y graceful shutdown</h2>
+
+                <h3>Los hilos virtuales (Java 21+) reescriben el problema de ajuste más antiguo de Tomcat</h3>
+                <pre><code><span class="comment">/*
+ * The traditional model: Tomcat's default connector caps at maxThreads=200
+ * platform threads. Each one reserves about 1 MB of stack and is scheduled by
+ * the operating system, so the number has to be bounded. The 201st concurrent
+ * request waits, even if every one of those 200 threads is just IDLE, blocked
+ * on a slow database call or a remote HTTP call to another service. This is a
+ * very common capacity bottleneck in blocking Java web applications: the app
+ * isn't CPU-bound, it runs out of threads that do nothing but wait.
+ *
+ * Virtual threads (Project Loom, standard since Java 21) are cheap enough —
+ * their stack starts at a few hundred bytes on the heap, and the JVM schedules
+ * them rather than the OS — that you can run hundreds of thousands of them. A
+ * blocking call on a virtual thread doesn't tie up an OS thread while it waits;
+ * the JVM parks the virtual thread and frees the underlying "carrier" platform
+ * thread to run other work in the meantime.
+ */</span>
+
+<span class="comment"># application.properties — enable virtual threads for the embedded Tomcat's
+# request-handling executor (Spring Boot 3.2+, requires Java 21+)</span>
+spring.threads.virtual.enabled=<span class="keyword">true</span>
+
+<span class="comment">// No code changes required — @RestController methods run exactly as before.</span>
+<span class="comment">// server.tomcat.threads.max no longer applies. What still limits the load is</span>
+<span class="comment">// server.tomcat.max-connections (8192 by default) and, much earlier, what your</span>
+<span class="comment">// downstream dependencies can sustain: a pool of 10 database connections still</span>
+<span class="comment">// serves 10 queries at a time, however many threads are waiting for one.</span></code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Los hilos virtuales ayudan con la E/S bloqueante, no con el trabajo intensivo de CPU</div>
+                    <p>Si una petición es lenta porque hace cálculos pesados dentro de la JVM (procesar imágenes, una serialización compleja, hashing criptográfico), los hilos virtuales no ayudan nada: ese trabajo sigue ocupando un núcleo de CPU real durante toda su duración, sea cual sea el tipo de hilo que lo ejecute. Los hilos virtuales resuelven en concreto el caso de un hilo bloqueado <em>esperando</em>, no calculando. En Java 21 a 23 hay una salvedad más: un hilo virtual que se bloquea dentro de un bloque <code>synchronized</code> se queda fijado («pinned») a su hilo portador, lo que anula la ventaja. Java 24 eliminó esa limitación (JEP 491), así que en Java 25 los únicos casos habituales que quedan son las llamadas que se bloquean dentro de código nativo.</p>
+                </div>
+
+                <h3>Graceful shutdown: la diferencia que decide si un despliegue gradual pierde peticiones</h3>
+                <pre><code><span class="comment">// Kubernetes sends SIGTERM to a pod before killing it. With graceful shutdown,</span>
+<span class="comment">// the server stops accepting NEW requests and lets the ones in flight finish,</span>
+<span class="comment">// up to the configured timeout, before the process exits.</span>
+<span class="comment"># application.properties
+# graceful is the default since Spring Boot 3.4; before that it was immediate,
+# and every rolling deploy cut off the requests in flight</span>
+server.shutdown=graceful
+<span class="comment"># 30s by default</span>
+spring.lifecycle.timeout-per-shutdown-phase=20s</code></pre>
+
+                <p>El graceful shutdown cubre las peticiones en curso, no las que todavía están de camino. Kubernetes envía <code>SIGTERM</code> y retira el pod del balanceador de carga en paralelo, así que durante un momento llegan peticiones nuevas a un servidor que ya no las acepta. Una pausa <code>preStop</code> retrasa el <code>SIGTERM</code> hasta que ese tráfico ha parado:</p>
+                <pre><code><span class="comment"># deployment.yaml — the other half of a deploy without errors</span>
+spec:
+  terminationGracePeriodSeconds: 45   <span class="comment"># longer than sleep + shutdown timeout</span>
+  containers:
+    - name: shop
+      lifecycle:
+        preStop:
+          sleep:
+            seconds: 10               <span class="comment"># Kubernetes 1.32+; before: exec "sleep 10"</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — CHOOSING THE RIGHT SERVER
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Elegir el servidor adecuado</h2>
+
+                <div class="best-practices">
+                    <h3>Usa un contenedor de servlets (Tomcat o Jetty), normalmente embebido, cuando:</h3>
+                    <ul>
+                        <li>Desarrollas con Spring Boot: es la opción por defecto y no exige ninguna decisión adicional</li>
+                        <li>No necesitas EJB, JMS ni otros servicios de Jakarta EE completo</li>
+                        <li>Construyes microservicios que se despliegan como contenedores (Docker/Kubernetes)</li>
+                    </ul>
+
+                    <h3>Usa un servidor de aplicaciones completo cuando:</h3>
+                    <ul>
+                        <li>Lo exige la infraestructura existente de la empresa o un contrato de soporte</li>
+                        <li>Necesitas de verdad EJB, JTA o JMS tal como los define la especificación, no un equivalente de Spring</li>
+                        <li>Migras o mantienes una aplicación Java EE legacy, no escribes una nueva</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Usa por defecto un servidor embebido en proyectos nuevos, salvo que haya un motivo concreto para no hacerlo</li>
+                        <li>Configura el tamaño del pool de conexiones (HikariCP) según la carga concurrente medida en la base de datos, no con un valor copiado y pegado</li>
+                        <li>Activa los hilos virtuales (<code>spring.threads.virtual.enabled=true</code>) en Java 21+ (mejor 25, sin el pinning de <code>synchronized</code>) para cargas bloqueantes con mucha E/S antes de plantearte una reescritura reactiva</li>
+                        <li>En Kubernetes, combina el graceful shutdown (predeterminado desde Spring Boot 3.4) con una pausa <code>preStop</code> en el pod saliente y una readiness probe en el entrante: cada uno cubre un momento distinto del despliegue</li>
+                        <li>Dimensiona el pool de hilos (o valora los hilos virtuales) según lo que puedan soportar de verdad tus dependencias, no con un número redondo arbitrario</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No recurras a un servidor de aplicaciones Jakarta EE completo «por si acaso»: es un coste operativo real por servicios que quizá nunca uses</li>
+                        <li>No des por hecho que los hilos virtuales aceleran el trabajo intensivo de CPU: resuelven en concreto el tiempo de espera de la E/S bloqueante</li>
+                        <li>No pongas <code>server.shutdown=immediate</code> en un servicio que recibe tráfico, y no te fíes solo del graceful shutdown en Kubernetes: las peticiones que llegan mientras se retira el pod del balanceador siguen fallando</li>
+                        <li>No uses búsquedas de recursos JNDI en una aplicación Spring Boot que nunca se ha desplegado en un contenedor externo: resuelven un problema que esa configuración no tiene</li>
+                        <li>No subas <code>maxThreads</code> como primera respuesta al agotamiento del pool de hilos sin comprobar si el cuello de botella real es una dependencia lenta</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre un servidor web y un contenedor de servlets?</summary>
+                        <p>Un servidor web sirve contenido estático (HTML, CSS, imágenes) o reenvía las peticiones a otros servidores, y no ejecuta código Java. Un contenedor de servlets implementa la especificación Jakarta Servlet y puede ejecutar tu código Java para generar respuestas dinámicas. Todo contenedor de servlets sirve también contenido estático; un simple servidor web no puede hacer lo que hace un contenedor de servlets.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué significa «servidor embebido» en Spring Boot y en qué se diferencia del despliegue tradicional?</summary>
+                        <p>Tradicionalmente, el contenedor de servlets (Tomcat, por ejemplo) se instala aparte y despliegas en él tu aplicación copiando un fichero WAR. Un servidor embebido va empaquetado dentro del propio JAR de tu aplicación: al ejecutar <code>java -jar shop.jar</code> arrancan el servidor y tu aplicación juntos, como un solo proceso, sin ningún paso de instalación aparte.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es un Connector y por qué un servidor podría tener más de uno?</summary>
+                        <p>Un Connector es el componente que escucha en un puerto de red y se encarga de los detalles del protocolo TCP/HTTP antes de que la petición llegue a tu aplicación. Es habitual que un servidor tenga más de uno para escuchar en varios puertos o protocolos a la vez: por ejemplo, HTTP en el 8080 y HTTPS en el 8443.</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Tu servicio Spring Boot da timeouts bajo carga. La monitorización muestra un uso de CPU bajo, pero el pool de hilos está siempre al máximo. ¿Qué está pasando probablemente y cómo lo aborda activar los hilos virtuales?</summary>
+                        <p>Una CPU baja con el pool de hilos al máximo es la señal de un cuello de botella de E/S bloqueante, no de cálculo: casi con toda seguridad, las peticiones pasan la mayor parte del tiempo esperando una consulta lenta o una llamada a otro servicio, y cada petición en espera ocupa un hilo de plataforma completo de un pool limitado (200 por defecto) hasta que esa llamada vuelve. Cuando los 200 están ocupados esperando, las demás peticiones hacen cola por muy ociosa que esté la CPU. Activar <code>spring.threads.virtual.enabled=true</code> en Java 21+ sustituye ese pool limitado de hilos de plataforma por hilos virtuales, tan baratos que se puede crear uno por petición; un hilo virtual bloqueado en E/S libera su hilo portador en lugar de ocupar un recurso escaso del pool. Esto no hace más rápida la llamada: evita que una dependencia lenta bloquee las peticiones que no la necesitan. La espera se traslada al siguiente límite, normalmente el pool de conexiones, así que los timeouts en la llamada lenta siguen siendo necesarios.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un equipo elimina todas las búsquedas de recursos por JNDI de una aplicación legacy que migra a Spring Boot y las sustituye por configuración de HikariCP en application.yml. ¿Se pierde algo en esa migración y qué debería sustituirlo?</summary>
+                        <p>Se pierde la capacidad concreta que aportaba JNDI en el modelo de servidor externo: que el mismo artefacto desplegado (WAR) funcione sin cambios con enlaces a recursos distintos en cada entorno, configurados por completo en el servidor, sin ninguna diferencia en el código desplegado. En el modelo embebido, ese mismo objetivo (artefacto idéntico, configuración propia de cada entorno) se consigue de otra manera: configuración externalizada con variables de entorno o un servidor de configuración, junto con los perfiles de Spring, de modo que el JAR nunca cambia entre desarrollo y producción, solo la configuración que recibe al arrancar. La capacidad no se pierde: se traslada de los enlaces JNDI del servidor a la configuración de Spring que inyecta el entorno, un mecanismo que encaja mejor con los contenedores y la nube para exactamente la misma necesidad.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un despliegue gradual en Kubernetes de un servicio Spring Boot provoca un breve pico de errores 5xx en cada despliegue, aunque los pods nuevos pasan enseguida sus comprobaciones de salud. ¿Cuál es el error de configuración más probable?</summary>
+                        <p>Está en los pods salientes. Cuando Kubernetes elimina un pod, le envía <code>SIGTERM</code> y lo retira del balanceador de carga a la vez, sin ningún orden entre las dos cosas. Durante un segundo o más, siguen llegando peticiones nuevas a un pod que ya ha dejado de aceptarlas. El graceful shutdown no ayuda con esas: solo protege las peticiones que ya estaban en curso. La solución es una pausa <code>preStop</code> de unos segundos, que retrasa el <code>SIGTERM</code> hasta que deja de llegar tráfico. Después comprueba dos cosas más: que la versión es Spring Boot 3.4 o posterior, o tiene <code>server.shutdown=graceful</code> de forma explícita, y que <code>terminationGracePeriodSeconds</code> (30 por defecto) es mayor que la pausa más el timeout de apagado, porque al llegar a ese punto se mata el proceso. La readiness probe es para los pods entrantes: mantiene el tráfico alejado hasta que pueden atenderlo.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="servlet-container.html" class="related-link"><span class="related-icon">📦</span>Contenedores de servlets</a> <a href="tomcat.html" class="related-link"><span class="related-icon">🐱</span>Visión general de Tomcat</a> <a href="war-jar.html" class="related-link"><span class="related-icon">🗜️</span>Ficheros WAR frente a JAR</a> <a href="web-xml.html" class="related-link"><span class="related-icon">📄</span>Descriptores de despliegue</a> <a href="context.html" class="related-link"><span class="related-icon">🚀</span>Contexto y despliegue</a> <a href="../jakarta-ee/servlets-jsp.html" class="related-link"><span class="related-icon">☕</span>Servlets y JSP</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

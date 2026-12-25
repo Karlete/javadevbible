@@ -6,6 +6,9 @@
     <title>Servlet Context, Classloaders &amp; Deployment - JavaDev Bible</title>
     <meta name="description" content="The isolation boundary a deployed application lives in — classloader mechanics, deployment strategies, and the leak a missing contextDestroyed() causes.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/servers/context.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/context.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/context.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/context.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Servlet Context, Classloaders &amp; Deployment">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Context &amp; Deployment</h1>
             <p class="topic-subtitle">The isolation boundary a running application actually lives inside — classloader mechanics, deployment strategies, and the memory leak that a missing contextDestroyed() causes</p>
+            <p class="reviewed-stamp">Checked against Tomcat 11.0 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#servers" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -133,9 +137,9 @@ target/shop.war
 
                 <h3>Reading the context path out of a URL</h3>
                 <pre><code>http://localhost:8080/shop/products/list
-                       └────┬────┘└──┬──┘└──────┬──────┘
-                        Host:Port  Context    Path within
-                                    Path      the application
+       └─────┬──────┘└─┬─┘└─────┬──────┘
+         Host:Port  Context  Path within
+                    path     the application
 
 <span class="comment"># shop.war → context path /shop (the WAR's filename determines this by default)</span></code></pre>
             </section>
@@ -153,7 +157,8 @@ target/shop.war
 
         <span class="class-name">String</span> adminEmail = ctx.<span class="function">getInitParameter</span>(<span class="string">"admin.email"</span>);          <span class="comment">// from web.xml &lt;context-param&gt;</span>
         ctx.<span class="function">setAttribute</span>(<span class="string">"catalogCache"</span>, <span class="keyword">new</span> <span class="class-name">CatalogCache</span>());        <span class="comment">// shared across every servlet in this Context</span>
-        <span class="class-name">String</span> uploadDir = ctx.<span class="function">getRealPath</span>(<span class="string">"/uploads"</span>);                     <span class="comment">// resolves to an actual filesystem path</span>
+        <span class="class-name">String</span> imagesDir = ctx.getRealPath(<span class="string">"/images"</span>);                  <span class="comment">// path on disk, or null if the WAR is not unpacked</span>
+        <span class="comment">// never store uploads there: the next deploy deletes the directory</span>
         ctx.<span class="function">log</span>(<span class="string">"CatalogServlet initialized"</span>);                              <span class="comment">// writes to this Context's own log</span>
     }
 }</code></pre>
@@ -189,7 +194,7 @@ target/shop.war
 # not a pattern to rely on for any real deployment</span></code></pre>
 
                 <h3>Context XML file (per-application configuration, outside <code>web.xml</code>)</h3>
-                <pre><code><span class="comment">&lt;!-- $CATALINA_HOME/conf/Catalina/localhost/shop.xml --&gt;</span>
+                <pre><code><span class="comment">&lt;!-- $CATALINA_BASE/conf/Catalina/localhost/shop.xml --&gt;</span>
 &lt;<span class="keyword">Context</span> docBase=<span class="string">"/path/to/shop.war"</span> reloadable=<span class="string">"false"</span>&gt;
     &lt;<span class="keyword">Resource</span> name=<span class="string">"jdbc/shopDB"</span> auth=<span class="string">"Container"</span> type=<span class="string">"javax.sql.DataSource"</span>
               driverClassName=<span class="string">"org.postgresql.Driver"</span>
@@ -205,15 +210,14 @@ target/shop.war
 curl -u deploy-bot:<span class="string">${MANAGER_PASSWORD}</span> \
      -T shop.war \
      <span class="string">"http://localhost:8080/manager/text/deploy?path=/shop&amp;update=true"</span>
-<span class="comment"># Credential hardening for this account is covered on Tomcat Overview —
-# narrow role, digest-hashed password, IP-restricted access</span></code></pre>
+<span class="comment"># deploy-bot needs the manager-script role. Credential hardening for this
+# account is covered on Tomcat Overview — narrow role, hashed password, IP range</span></code></pre>
 
                 <div class="info-box note">
-                    <div class="info-box-title">Dedicated Tomcat Maven plugins are legacy — see WAR vs JAR Files</div>
+                    <div class="info-box-title">Dedicated Tomcat Maven plugins are legacy</div>
                     <p>Older guides reference <code>tomcat7-maven-plugin</code>
                         (<code>mvn tomcat7:deploy</code>) for this exact workflow. It's seen
-                        little maintenance in recent years; a container image built from the
-                        extracted WAR, or a direct call to the Manager's text interface from
+                        little maintenance in recent years; a container image with the WAR inside, or a direct call to the Manager's text interface from
                         CI as shown above, are the more current equivalents.</p>
                 </div>
             </section>
@@ -271,19 +275,22 @@ curl -u deploy-bot:<span class="string">${MANAGER_PASSWORD}</span> \
             <section class="content-section">
                 <h2>Production Deployment Strategies</h2>
 
-                <h3>Stop → deploy → start (simple, brief downtime)</h3>
-                <pre><code>curl <span class="string">"http://localhost:8080/manager/text/stop?path=/shop"</span>
-curl -T shop.war <span class="string">"http://localhost:8080/manager/text/deploy?path=/shop&amp;update=true"</span>
-curl <span class="string">"http://localhost:8080/manager/text/start?path=/shop"</span></code></pre>
+                <h3>Replace in place (simple, brief downtime)</h3>
+                <pre><code><span class="comment"># update=true undeploys the running version, then deploys and starts the new one.
+# Between the two, requests to /shop get a 404</span>
+curl -u deploy-bot:${MANAGER_PASSWORD} -T shop.war \
+     <span class="string">"http://localhost:8080/manager/text/deploy?path=/shop&amp;update=true"</span></code></pre>
 
                 <h3>Parallel deployment (zero downtime, Tomcat-specific)</h3>
-                <pre><code><span class="comment"># Version-in-filename: appname##version.war
+                <pre><code><span class="comment"># Version in the filename: appname##version.war
 shop##001.war   → the currently active version
 shop##002.war   → the new version, deployed alongside it
 
-# Existing sessions continue on their original version; new sessions go to
-# the newest one; the old version undeploys automatically once its last
-# session ends — no request is ever dropped mid-flight.</span></code></pre>
+# Existing sessions continue on their original version; requests without a
+# session go to the newest one. Versions are compared as text, not as numbers:
+# keep the leading zeros, because "10" sorts before "9".
+# The old version stays deployed unless the Host in server.xml says otherwise:</span>
+&lt;Host name=<span class="string">"localhost"</span> appBase=<span class="string">"webapps"</span> autoDeploy=<span class="string">"true"</span> undeployOldVersions=<span class="string">"true"</span>&gt;</code></pre>
 
                 <h3>Blue-green deployment (two full environments, instant rollback)</h3>
                 <pre><code><span class="comment"># BLUE (current) stays serving traffic while GREEN (new version) is deployed
@@ -296,9 +303,9 @@ shop##002.war   → the new version, deployed alongside it
                         externally-hosted Tomcat instance managing WAR deployments directly.
                         An embedded Spring Boot application running in Kubernetes achieves
                         the same zero-downtime goal through a completely different, already
-                        cross-referenced mechanism: rolling pod replacement, graceful
-                        shutdown (<code>server.shutdown=graceful</code>), and a readiness
-                        probe — covered in full on <a href="app-server.html">What is an
+                        cross-referenced mechanism: rolling pod replacement, a readiness probe, a
+                    <code>preStop</code> pause and graceful shutdown (the default since
+                    Spring Boot 3.4) — covered in full on <a href="app-server.html">What is an
                         Application Server?</a>. Which model applies depends entirely on
                         which deployment topology (external server vs. embedded container)
                         your application uses.</p>
@@ -317,10 +324,10 @@ shop##002.war   → the new version, deployed alongside it
             ├── WebApp2 ClassLoader (WEB-INF/classes, WEB-INF/lib)
             └── WebApp3 ClassLoader (WEB-INF/classes, WEB-INF/lib)</span>
 
-<span class="comment">// Each Context gets its OWN classloader, checked before delegating up to
-// the shared Common one. Two apps can depend on conflicting versions of the
-// same library without interfering — this is the mechanism referenced on
-// Tomcat Overview for exactly this scenario.</span></code></pre>
+<span class="comment">// Each Context gets its OWN classloader, which looks in the WAR before asking</span>
+<span class="comment">// the shared Common one (JDK classes and the Jakarta EE APIs always come from</span>
+<span class="comment">// above). Two apps can depend on conflicting versions of the same library</span>
+<span class="comment">// without interfering — the scenario described on Tomcat Overview.</span></code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">Why an undeployed Context's classloader sometimes never gets garbage collected</div>
@@ -328,14 +335,16 @@ shop##002.war   → the new version, deployed alongside it
                         class and static field loaded through it — become eligible for
                         garbage collection. It doesn't, if anything <em>outside</em> that
                         Context still holds a reference into it: a JDBC driver registered in
-                        <code>DriverManager</code>'s JVM-wide static list, a non-daemon
-                        thread the application started and never stopped, or a
+                        <code>DriverManager</code>'s JVM-wide static list, any thread the application started
+                    and never stopped (daemon or not), or a
                         <code>ThreadLocal</code> value left set on a thread that belongs to
                         the container's shared thread pool rather than to this Context
                         alone. Any one of these keeps a live reference chain back to the old
                         classloader, and the JVM cannot collect a classloader while anything
                         still points to it — repeated hot redeploys compound this until
-                        Metaspace is exhausted. This is exactly the same root cause behind
+                        Metaspace is exhausted. Tomcat repairs part of this when it stops a Context: it
+                    deregisters forgotten JDBC drivers and logs a warning for each leak
+                    it finds. Treat those warnings as bugs to fix. This is exactly the same root cause behind
                         the <code>static Set&lt;Session&gt;</code> leak described on
                         <a href="../web-concepts/websocket.html">WebSockets</a>: something
                         outside the Context's own lifecycle outlived the Context itself.</p>
@@ -346,22 +355,21 @@ shop##002.war   → the new version, deployed alongside it
 
     <span class="annotation">@Override</span>
     <span class="keyword">public void</span> <span class="function">contextDestroyed</span>(<span class="class-name">ServletContextEvent</span> event) {
-        executorService.<span class="function">shutdown</span>();   <span class="comment">// stop any thread this Context started</span>
+        executorService.shutdownNow();   <span class="comment">// stop any thread this Context started</span>
+        connectionPool.close();          <span class="comment">// before removing the driver it uses</span>
 
-        <span class="comment">// Deregister JDBC drivers THIS context registered — DriverManager's list
-        // is JVM-wide, shared across every deployed Context, so a driver
-        // registered here but never deregistered outlives this Context entirely</span>
-        <span class="class-name">Enumeration</span>&lt;<span class="class-name">Driver</span>&gt; drivers = <span class="class-name">DriverManager</span>.<span class="function">getDrivers</span>();
-        <span class="keyword">while</span> (drivers.<span class="function">hasMoreElements</span>()) {
-            <span class="class-name">Driver</span> driver = drivers.<span class="function">nextElement</span>();
+        <span class="comment">// Deregister the JDBC drivers THIS application loaded. DriverManager's</span>
+        <span class="comment">// list is JVM-wide: a driver in Tomcat's lib/ is shared with other</span>
+        <span class="comment">// applications, and removing it would break them, hence the check</span>
+        <span class="class-name">ClassLoader</span> mine = getClass().getClassLoader();
+        <span class="keyword">for</span> (<span class="class-name">Driver</span> driver : <span class="class-name">Collections</span>.list(<span class="class-name">DriverManager</span>.getDrivers())) {
+            <span class="keyword">if</span> (driver.getClass().getClassLoader() != mine) continue;
             <span class="keyword">try</span> {
-                <span class="class-name">DriverManager</span>.<span class="function">deregisterDriver</span>(driver);
+                <span class="class-name">DriverManager</span>.deregisterDriver(driver);
             } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
-                log.<span class="function">warn</span>(<span class="string">"Error deregistering driver"</span>, e);
+                log.warn(<span class="string">"Error deregistering driver"</span>, e);
             }
         }
-
-        connectionPool.<span class="function">close</span>();   <span class="comment">// release pooled connections rather than leaving them open</span>
     }
 }</code></pre>
             </section>
@@ -388,8 +396,8 @@ server:
 
                 <p>Session cookie hardening here follows the exact same reasoning as
                     <a href="../security/session-mgmt.html">Session Management</a>; thread
-                    pool sizing and when to prefer Virtual Threads instead of raising
-                    <code>server.tomcat.threads.max</code> is covered in depth on
+                    pool sizing and when to prefer Virtual Threads (with which
+                    <code>server.tomcat.threads.max</code> no longer applies) is covered in depth on
                     <a href="app-server.html">What is an Application Server?</a>.</p>
             </section>
 
@@ -413,7 +421,7 @@ server:
                     <ul>
                         <li>Don't leave a background thread or a registered JDBC driver unreleased when a Context shuts down — it silently prevents that Context's entire classloader from ever being collected</li>
                         <li>Don't enable <code>reloadable="true"</code> anywhere near production traffic</li>
-                        <li>Don't assume a Tomcat-specific deployment strategy (parallel deployment, Manager-driven stop/start) applies to an embedded Spring Boot app in Kubernetes — the mechanisms are different and covered separately</li>
+                        <li>Don't assume a Tomcat-specific deployment strategy (parallel deployment, deploying through the Manager) applies to an embedded Spring Boot app in Kubernetes — the mechanisms are different and covered separately</li>
                         <li>Don't hardcode database credentials in a Context XML <code>&lt;Resource&gt;</code> — use environment variable placeholders or a secrets manager</li>
                     </ul>
                 </div>
@@ -448,8 +456,7 @@ server:
                         <p>It makes Tomcat continuously watch <code>WEB-INF/classes</code> and
                     <code>WEB-INF/lib</code> for file changes, adding constant CPU overhead,
                     and it risks classloader leaks from repeated reloads — real production
-                    deployments use one of the explicit strategies (stop/deploy/start,
-                    parallel deployment, blue-green) instead.</p>
+                    deployments use one of the explicit strategies (replacing the WAR, parallel deployment, blue-green) instead.</p>
                     </details>
                 </div>
 
@@ -463,8 +470,7 @@ server:
                     Context's own lifecycle still holds a live reference into it. The most
                     common culprits are a JDBC driver registered in
                     <code>DriverManager</code>'s JVM-wide static list and never
-                    deregistered, a non-daemon thread the application started that outlives
-                    the Context, or a <code>ThreadLocal</code> value set on a thread from the
+                    deregistered, a thread the application started that outlives the Context, or a <code>ThreadLocal</code> value set on a thread from the
                     container's shared pool and never cleared. Since Metaspace (where
                     classloader metadata itself lives) climbs rather than the object heap,
                     the fix is a <code>ServletContextListener.contextDestroyed()</code> that
@@ -478,8 +484,7 @@ server:
                         <p>Parallel deployment relies on the Context mechanism directly: Tomcat
                     treats each version suffix as a distinct Context sharing the same
                     context path, routing existing sessions to whichever version they
-                    started on while sending new sessions to the newest deployed version,
-                    within a single Tomcat instance. Blue-green deployment operates one level
+                    started on while sending requests without a session to the newest deployed version, within a single Tomcat instance. Blue-green deployment operates one level
                     up the stack — two entirely separate environments (potentially separate
                     server instances or containers), with traffic routing controlled
                     externally by a load balancer or reverse proxy switch. Parallel
@@ -497,9 +502,10 @@ server:
                     "multiple versions in one Context" isn't how the embedded model works at
                     all. The correct mechanism for that topology is Kubernetes' own rolling
                     deployment: new pods with the new version start and pass their readiness
-                    probe before old pods are terminated, and <code>server.shutdown=graceful</code>
-                    ensures a terminating pod finishes in-flight requests rather than dropping
-                    them — an entirely different mechanism achieving the same zero-downtime
+                    probe before old pods are terminated, a <code>preStop</code> pause gives the load
+                    balancer time to stop sending traffic to a terminating pod, and
+                    graceful shutdown (the default since Spring Boot 3.4) lets it finish
+                    the requests in flight — an entirely different mechanism achieving the same zero-downtime
                     goal at a different layer of the stack.</p>
                     </details>
                 </div>

@@ -6,6 +6,9 @@
     <title>What Is a Java Application Server? - JavaDev Bible</title>
     <meta name="description" content="The runtime that turns raw TCP bytes into a method call on your code — server taxonomy, the request lifecycle, and how Virtual Threads changed tuning.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/servers/app-server.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/app-server.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/app-server.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/app-server.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="What Is a Java Application Server?">
@@ -76,6 +79,7 @@
             </nav>
             <h1>What is an Application Server?</h1>
             <p class="topic-subtitle">The runtime that turns raw TCP bytes into a method call on your code — the taxonomy, the request lifecycle, and how Virtual Threads just changed its oldest tuning problem</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Tomcat 11 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#servers" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -160,15 +164,16 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>The Taxonomy — Web Server, Servlet Container, Application Server</h2>
-                <p>These three terms get used loosely, but they describe genuinely
-                    different scopes of responsibility, each a superset of the previous
-                    one.</p>
+                <p>These three terms get used loosely, but they describe different scopes of
+                    responsibility. The last two are cumulative: an application server
+                    contains a servlet container.</p>
 
-                <h3>Web Server — static content only</h3>
-                <pre><code><span class="comment">// Reads a file from disk, sends it over HTTP. No code execution involved.</span>
+                <h3>Web Server — static content and proxying</h3>
+                <pre><code><span class="comment">// Reads a file from disk and sends it over HTTP, or forwards the request to</span>
+<span class="comment">// another server (reverse proxy), often after terminating TLS.</span>
 <span class="comment">// GET /index.html  →  reads /var/www/index.html  →  sends bytes back</span>
-<span class="comment">// Examples: Nginx, Apache HTTP Server (httpd), IIS serving static files</span>
-<span class="comment">// Extremely fast for exactly this job — and structurally unable to run your Java code</span></code></pre>
+<span class="comment">// Examples: Nginx, Apache HTTP Server (httpd), IIS</span>
+<span class="comment">// It does not run your Java code: for that it forwards to a servlet container</span></code></pre>
 
                 <h3>Servlet Container — adds the ability to run Java code</h3>
                 <pre><code><span class="comment">// Implements the Jakarta Servlet specification: parses the request into an
@@ -248,7 +253,7 @@
                         <tr><th>Aspect</th><th>External server (traditional WAR)</th><th>Embedded server (Spring Boot)</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Deployment artifact</td><td><code>shop.war</code>, copied into <code>/opt/tomcat/webapps/</code></td><td><code>shop.jar</code>, self-contained, includes Tomcat/Netty inside</td></tr>
+                        <tr><td>Deployment artifact</td><td><code>shop.war</code>, copied into <code>/opt/tomcat/webapps/</code></td><td><code>shop.jar</code>, self-contained, includes Tomcat inside</td></tr>
                         <tr><td>Run command</td><td>Server already running as its own process; deploying just drops in the WAR</td><td><code>java -jar shop.jar</code> — the server starts <em>with</em> the app</td></tr>
                         <tr><td>Server version</td><td>Whatever's installed on the shared server</td><td>Pinned in your build file, versioned with the app itself</td></tr>
                         <tr><td>Multiple apps per server</td><td>Common — several WARs share one Tomcat instance</td><td>One application per process, by design</td></tr>
@@ -295,11 +300,11 @@ spring:
 // configured once in the server, and application code looks it up by name —
 // this is what JNDI is actually for, and it's specific to that deployment
 // model, not something a Spring Boot embedded app typically does.</span>
-<span class="annotation">@Resource</span>(name = <span class="string">"jdbc/productionDB"</span>)
+<span class="annotation">@Resource</span>(name = <span class="string">"jdbc/shopDB"</span>)
 <span class="keyword">private</span> <span class="class-name">DataSource</span> dataSource;
-<span class="comment">// Same WAR, deployed to a dev server or a prod server, each configured with
-// its OWN jdbc/productionDB binding pointing at a different database — the
-// application code never changes, only the server-side JNDI configuration.</span></code></pre>
+<span class="comment">// Same WAR, deployed to a dev server or a prod server, each configured with</span>
+<span class="comment">// its OWN jdbc/shopDB binding pointing at a different database — the</span>
+<span class="comment">// application code never changes, only the server-side JNDI configuration.</span></code></pre>
 
                 <h3>Thread management</h3>
                 <p>Every incoming request needs a thread to execute on. The traditional
@@ -313,9 +318,9 @@ spring:
                     runs at all. Both topics have dedicated, far deeper coverage in
                     <a href="../security/session-mgmt.html">Session Management</a> and
                     <a href="../security/auth-vs-authz.html">Authentication vs
-                    Authorization</a> — this page only needs you to know that the
-                    container, not your application code, is where these concerns are
-                    enforced.</p>
+                    Authorization</a> — what matters here is where each one runs: the session belongs to the container, while
+                    security in a Spring application is a filter chain that travels
+                    inside your application and runs before your controllers.</p>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -327,62 +332,70 @@ spring:
                 <h3>Virtual Threads (Java 21+) rewrite the oldest Tomcat tuning problem</h3>
                 <pre><code><span class="comment">/*
  * The traditional model: Tomcat's default connector caps at maxThreads=200
- * platform threads. Each platform thread costs real OS resources (megabytes
- * of stack, kernel scheduling overhead), so 200 is a genuine ceiling — the
- * 201st concurrent request queues and waits, even if every one of those 200
- * threads is just IDLE, blocked waiting on a slow database call or a remote
- * HTTP call to another service. This is the single most common capacity
- * bottleneck in traditional blocking Java web applications: the app isn't
- * CPU-bound at all, it's thread-pool-bound while doing nothing but waiting.
+ * platform threads. Each one reserves about 1 MB of stack and is scheduled by
+ * the operating system, so the number has to be bounded. The 201st concurrent
+ * request waits, even if every one of those 200 threads is just IDLE, blocked
+ * on a slow database call or a remote HTTP call to another service. This is a
+ * very common capacity bottleneck in blocking Java web applications: the app
+ * isn't CPU-bound, it runs out of threads that do nothing but wait.
  *
  * Virtual threads (Project Loom, standard since Java 21) are cheap enough —
- * kilobytes, not megabytes, and scheduled by the JVM rather than the OS —
- * that you can run hundreds of thousands of them. A blocking call on a
- * virtual thread doesn't tie up an OS thread while it waits; the JVM parks
- * the virtual thread and frees the underlying "carrier" platform thread to
- * run other work in the meantime.
+ * their stack starts at a few hundred bytes on the heap, and the JVM schedules
+ * them rather than the OS — that you can run hundreds of thousands of them. A
+ * blocking call on a virtual thread doesn't tie up an OS thread while it waits;
+ * the JVM parks the virtual thread and frees the underlying "carrier" platform
+ * thread to run other work in the meantime.
  */</span>
 
 <span class="comment"># application.properties — enable virtual threads for the embedded Tomcat's
 # request-handling executor (Spring Boot 3.2+, requires Java 21+)</span>
 spring.threads.virtual.enabled=<span class="keyword">true</span>
 
-<span class="comment">// No code changes required — @RestController methods run exactly as before.
-// The capacity conversation changes from "how many platform threads can we
-// afford" to "how many blocking I/O calls can our downstream dependencies
-// (database, other services) actually sustain" — which was the real
-// constraint all along.</span></code></pre>
+<span class="comment">// No code changes required — @RestController methods run exactly as before.</span>
+<span class="comment">// server.tomcat.threads.max no longer applies. What still limits the load is</span>
+<span class="comment">// server.tomcat.max-connections (8192 by default) and, much earlier, what your</span>
+<span class="comment">// downstream dependencies can sustain: a pool of 10 database connections still</span>
+<span class="comment">// serves 10 queries at a time, however many threads are waiting for one.</span></code></pre>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">Virtual threads help blocking I/O, not CPU-bound work — and pinning is a real caveat</div>
+                    <div class="info-box-title">Virtual threads help blocking I/O, not CPU-bound work</div>
                     <p>If a request is slow because it's doing heavy in-JVM computation
                         (image processing, complex serialization, cryptographic hashing),
                         virtual threads don't help at all — that work still consumes a real
                         CPU core for its full duration regardless of which kind of thread
                         runs it. Virtual threads specifically address the case where a
-                        thread is blocked <em>waiting</em>, not computing. There's also a
-                        known caveat: a virtual thread that executes inside a
-                        <code>synchronized</code> block gets "pinned" to its carrier platform
-                        thread for that block's duration, temporarily losing the scalability
-                        benefit — this matters if your code (or a library you depend on)
-                        relies heavily on <code>synchronized</code> rather than
-                        <code>java.util.concurrent</code> locks around blocking calls.</p>
+                        thread is blocked <em>waiting</em>, not computing. On Java 21 to 23 there is one more caveat: a virtual thread that blocks inside a
+                    <code>synchronized</code> block stays "pinned" to its carrier
+                    thread, which cancels the benefit. Java 24 removed that limitation
+                    (JEP 491), so on Java 25 the only common cases left are calls that
+                    block inside native code.</p>
                 </div>
 
                 <h3>Graceful shutdown — the difference that decides whether a rolling deploy drops requests</h3>
-                <pre><code><span class="comment">// Kubernetes sends SIGTERM to a pod before killing it during a rolling
-// deployment. Without graceful shutdown, the JVM exits immediately —
-// in-flight requests get connection-reset errors, right in the middle of a
-// routine deploy.</span>
-<span class="comment"># application.properties</span>
+                <pre><code><span class="comment">// Kubernetes sends SIGTERM to a pod before killing it. With graceful shutdown,</span>
+<span class="comment">// the server stops accepting NEW requests and lets the ones in flight finish,</span>
+<span class="comment">// up to the configured timeout, before the process exits.</span>
+<span class="comment"># application.properties
+# graceful is the default since Spring Boot 3.4; before that it was immediate,
+# and every rolling deploy cut off the requests in flight</span>
 server.shutdown=graceful
-spring.lifecycle.timeout-per-shutdown-phase=<span class="number">20</span>s
-<span class="comment">// On SIGTERM: the connector stops accepting NEW requests immediately, but
-// requests already in flight are allowed to finish (up to the configured
-// timeout) before the process actually exits. Combined with a Kubernetes
-// readiness probe that flips to "not ready" during this window, the load
-// balancer stops routing new traffic to this pod while it finishes existing
-// work — the standard shape of a zero-downtime rolling deploy.</span></code></pre>
+<span class="comment"># 30s by default</span>
+spring.lifecycle.timeout-per-shutdown-phase=20s</code></pre>
+
+                <p>Graceful shutdown covers the requests in flight, not the ones still on
+                    their way. Kubernetes sends <code>SIGTERM</code> and removes the pod from
+                    the load balancer in parallel, so for a moment new requests reach a server
+                    that no longer accepts them. A <code>preStop</code> pause delays
+                    <code>SIGTERM</code> until that traffic has stopped:</p>
+                <pre><code><span class="comment"># deployment.yaml — the other half of a deploy without errors</span>
+spec:
+  terminationGracePeriodSeconds: 45   <span class="comment"># longer than sleep + shutdown timeout</span>
+  containers:
+    - name: shop
+      lifecycle:
+        preStop:
+          sleep:
+            seconds: 10               <span class="comment"># Kubernetes 1.32+; before: exec "sleep 10"</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -419,8 +432,11 @@ spring.lifecycle.timeout-per-shutdown-phase=<span class="number">20</span>s
                     <ul>
                         <li>Default to an embedded server for new projects unless there's a specific reason not to</li>
                         <li>Configure connection pool sizing (HikariCP) based on measured concurrent database load, not a copy-pasted default</li>
-                        <li>Enable Virtual Threads (<code>spring.threads.virtual.enabled=true</code>) on Java 21+ for I/O-heavy, blocking workloads before reaching for a reactive rewrite</li>
-                        <li>Configure graceful shutdown and a Kubernetes readiness probe together — one without the other still drops in-flight requests during deploys</li>
+                        <li>Enable Virtual Threads (<code>spring.threads.virtual.enabled=true</code>) on Java 21+ (better
+                    25, without <code>synchronized</code> pinning) for I/O-heavy, blocking workloads before reaching for a reactive rewrite</li>
+                        <li>On Kubernetes, combine graceful shutdown (the default since Spring Boot 3.4) with a
+                    <code>preStop</code> sleep on the outgoing pod and a readiness probe
+                    on the incoming one — each covers a different moment of the deploy</li>
                         <li>Size the thread pool (or evaluate virtual threads) based on what your actual downstream dependencies can sustain, not an arbitrary round number</li>
                     </ul>
 
@@ -428,7 +444,10 @@ spring.lifecycle.timeout-per-shutdown-phase=<span class="number">20</span>s
                     <ul>
                         <li>Don't reach for a full Jakarta EE application server "just in case" — it's real operational overhead for services you may never use</li>
                         <li>Don't assume Virtual Threads speed up CPU-bound work — they specifically address blocking I/O wait time</li>
-                        <li>Don't deploy to Kubernetes without graceful shutdown configured — routine rolling deploys will intermittently drop live requests</li>
+                        <li>Don't set <code>server.shutdown=immediate</code> on a service that receives traffic, and
+                    don't rely on graceful shutdown alone on Kubernetes — requests that
+                    arrive while the pod is being removed from the load balancer still
+                    fail</li>
                         <li>Don't use JNDI resource lookups in a Spring Boot application that was never deployed to an external container — it's solving a problem that setup doesn't have</li>
                         <li>Don't raise <code>maxThreads</code> as a first response to thread-pool exhaustion without checking whether the real bottleneck is a slow downstream dependency</li>
                     </ul>
@@ -445,8 +464,8 @@ spring.lifecycle.timeout-per-shutdown-phase=<span class="number">20</span>s
                     <div class="info-box-title">🎓 Junior level</div>
                     <details class="qa">
                         <summary>What's the difference between a Web Server and a Servlet Container?</summary>
-                        <p>A Web Server serves static content — HTML, CSS, images — and cannot
-                    execute Java code. A Servlet Container implements the Jakarta Servlet
+                        <p>A Web Server serves static content — HTML, CSS, images — or forwards requests to other
+                    servers, and does not execute Java code. A Servlet Container implements the Jakarta Servlet
                     specification and can run your Java code to generate dynamic responses.
                     Every Servlet Container also serves static content; a plain Web Server
                     cannot do what a Servlet Container does.</p>
@@ -484,12 +503,11 @@ spring.lifecycle.timeout-per-shutdown-phase=<span class="number">20</span>s
                     all 200 are occupied waiting, additional requests queue regardless of how
                     idle the CPU actually is. Enabling
                     <code>spring.threads.virtual.enabled=true</code> on Java 21+ replaces
-                    that bounded platform-thread pool with virtual threads, which are cheap
-                    enough to allocate one per request without a practical ceiling; a
-                    virtual thread blocked on I/O releases its carrier platform thread rather
+                    that bounded platform-thread pool with virtual threads, which are cheap enough to allocate one per request; a virtual thread blocked on I/O releases its carrier platform thread rather
                     than occupying a scarce pooled resource. This doesn't make the downstream
-                    call any faster — it removes the artificial thread-count ceiling that was
-                    turning a downstream latency problem into an application-wide outage.</p>
+                    call any faster — it stops a slow dependency from blocking the requests that do not need it. The waiting
+                    moves to the next limit, usually the connection pool, so timeouts on
+                    the slow call are still necessary.</p>
                     </details>
 
                     <details class="qa">
@@ -511,18 +529,20 @@ spring.lifecycle.timeout-per-shutdown-phase=<span class="number">20</span>s
 
                     <details class="qa">
                         <summary>A rolling Kubernetes deployment of a Spring Boot service causes a brief spike in 5xx errors on every deploy, even though the new pods pass their health checks quickly. What's the most likely misconfiguration?</summary>
-                        <p>Almost certainly missing or misconfigured graceful shutdown on the
-                    outgoing pods, the readiness probe timing on the incoming ones, or both.
-                    Without <code>server.shutdown=graceful</code>, a pod receiving
-                    <code>SIGTERM</code> terminates immediately, dropping any request still
-                    in flight rather than finishing it — that's the direct source of dropped
-                    requests during the exact window a pod is being replaced. The fix pairs
-                    two settings: <code>server.shutdown=graceful</code> with a reasonable
-                    <code>spring.lifecycle.timeout-per-shutdown-phase</code> so in-flight
-                    requests get a real chance to complete, and a Kubernetes readiness probe
-                    that flips to not-ready as soon as shutdown begins, so the load balancer
-                    stops sending new traffic to that pod during its drain window rather than
-                    continuing to route to a pod that's already refusing new connections.</p>
+                        <p>The outgoing pods. When Kubernetes deletes a pod, it sends <code>SIGTERM</code> and
+                    removes the pod from the load balancer at the same time, with no
+                    order between the two. For a second or more, new requests still
+                    reach a pod that has already stopped accepting them. Graceful
+                    shutdown does not help with those: it only protects the requests
+                    already in flight. The fix is a <code>preStop</code> sleep of a few
+                    seconds, which delays <code>SIGTERM</code> until the traffic has
+                    stopped arriving. Then check two more things: that the version is
+                    Spring Boot 3.4 or later, or has
+                    <code>server.shutdown=graceful</code> set explicitly, and that
+                    <code>terminationGracePeriodSeconds</code> (30 by default) is longer
+                    than the sleep plus the shutdown timeout, because at that point the
+                    process is killed. The readiness probe is for the incoming pods: it
+                    keeps traffic away until they can serve it.</p>
                     </details>
                 </div>
             </section>

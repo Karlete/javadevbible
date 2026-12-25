@@ -4,12 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Servlet Containers: Lifecycle &amp; Thread Safety - JavaDev Bible</title>
-    <meta name="description" content="The Servlet contract every Java web framework sits on — lifecycle, thread safety, filters, and how async servlets and Virtual Threads solve blocking.">
+    <meta name="description" content="The Servlet contract most Java web frameworks sit on — lifecycle, thread safety, filters, and how async servlets and Virtual Threads solve blocking.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/servlet-container.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Servlet Containers: Lifecycle &amp; Thread Safety">
-    <meta property="og:description" content="The Servlet contract every Java web framework sits on — lifecycle, thread safety, filters, and how async servlets and Virtual Threads solve blocking.">
+    <meta property="og:description" content="The Servlet contract most Java web frameworks sit on — lifecycle, thread safety, filters, and how async servlets and Virtual Threads solve blocking.">
     <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html">
     <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
     <meta property="og:image:width" content="1200">
@@ -28,7 +31,7 @@
               "@type": "TechArticle",
               "headline": "Servlet Containers",
               "name": "Servlet Containers: Lifecycle & Thread Safety",
-              "description": "The Servlet contract every Java web framework sits on — lifecycle, thread safety, filters, and how async servlets and Virtual Threads solve blocking.",
+              "description": "The Servlet contract most Java web frameworks sit on — lifecycle, thread safety, filters, and how async servlets and Virtual Threads solve blocking.",
               "url": "https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html",
               "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
               "inLanguage": "en",
@@ -75,7 +78,8 @@
                 Servlet Containers
             </nav>
             <h1>Servlet Containers</h1>
-            <p class="topic-subtitle">The Servlet contract every Java web framework sits on top of — lifecycle, thread safety, filters, and how async servlets solved the problem Virtual Threads now solve differently</p>
+            <p class="topic-subtitle">The Servlet contract most Java web frameworks sit on top of — lifecycle, thread safety, filters, and how async servlets solved the problem Virtual Threads now solve differently</p>
+            <p class="reviewed-stamp">Checked against Servlet 6.1 (Jakarta EE 11) · Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#servers" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -100,18 +104,18 @@
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>What is a Servlet Container — and Why Does it Exist?</h2>
-                <p>The previous page described a servlet container from the outside — what
-                    it accepts, routes, and executes. This page goes one level deeper: a
+                <p><a href="app-server.html">What is an Application Server?</a> describes a servlet
+                    container from the outside — what it accepts, routes, and executes.
+                    This page goes one level deeper: a
                     <strong>Servlet Container</strong> is, specifically, the runtime that
                     implements the <strong>Jakarta Servlet specification</strong> — a
                     contract defining exactly what a <code>Servlet</code> is, how the
                     container must call its lifecycle methods, and what objects
                     (<code>HttpServletRequest</code>, <code>HttpServletResponse</code>,
-                    <code>HttpSession</code>) it must hand your code. Every Java web
-                    framework you'll ever use — Spring MVC, Spring Boot, JAX-RS
-                    implementations — is, underneath its annotations, a layer of code that
-                    itself runs as a <code>Servlet</code> and delegates down to your
-                    handler methods. Understanding this contract is what lets you reason
+                    <code>HttpSession</code>) it must hand your code. Spring MVC and most JAX-RS implementations are, underneath their annotations, a layer of
+                    code that runs as a <code>Servlet</code> and delegates down to your
+                    handler methods. (Not every Java web stack does: Spring WebFlux on
+                    Netty and Quarkus REST have no servlets underneath.) Understanding this contract is what lets you reason
                     about what a framework is actually doing when its abstractions leak.</p>
 
                 <figure class="code-file is-before">
@@ -157,16 +161,15 @@
                         <tr><th>Phase</th><th>Method</th><th>Called</th><th>Typical use</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>1</td><td><code>init()</code></td><td>Once, when the servlet is first loaded</td><td>Acquire resources — database connections, load configuration</td></tr>
+                        <tr><td>1</td><td><code>init()</code></td><td>Once, when the servlet is first loaded</td><td>Prepare what every request will share — load configuration, look up a DataSource</td></tr>
                         <tr><td>2</td><td><code>service()</code> → <code>doGet()</code>/<code>doPost()</code></td><td>Once per request, on whichever thread the container assigns</td><td>Handle the actual request — this is where your logic runs</td></tr>
-                        <tr><td>3</td><td><code>destroy()</code></td><td>Once, when the servlet is being unloaded</td><td>Release resources — close connections, stop background work</td></tr>
+                        <tr><td>3</td><td><code>destroy()</code></td><td>Once, when the servlet is being unloaded</td><td>Release what <code>init()</code> acquired, stop background work</td></tr>
                     </tbody>
                 </table>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Critical: one instance, many threads — servlets must be thread-safe</div>
-                    <p>The container creates exactly <strong>one instance</strong> of each
-                        servlet class and calls its <code>service()</code> method from
+                    <p>The container creates exactly <strong>one instance</strong> per declared servlet and calls its <code>service()</code> method from
                         <strong>multiple threads simultaneously</strong> as concurrent
                         requests arrive. An instance field on a servlet is shared mutable
                         state across every concurrent request being handled — this is the
@@ -223,7 +226,7 @@
 
         <span class="keyword">long</span> start = <span class="class-name">System</span>.<span class="function">currentTimeMillis</span>();
         <span class="keyword">try</span> {
-            chain.<span class="function">doFilter</span>(request, response);   <span class="comment">// pass control down the chain — every filter must call this</span>
+            chain.doFilter(request, response);  <span class="comment">// pass control on; without this call the servlet never runs</span>
         } <span class="keyword">finally</span> {
             <span class="keyword">long</span> duration = <span class="class-name">System</span>.<span class="function">currentTimeMillis</span>() - start;
             log.<span class="function">info</span>(<span class="string">"Request completed in {}ms"</span>, duration);   <span class="comment">// finally — runs even if the chain throws</span>
@@ -264,8 +267,8 @@
                 <p>Before Java 21, a servlet handling a long-running operation — waiting on
                     a slow downstream call, holding a connection open for Server-Sent Events
                     — tied up one of the container's limited platform threads for the
-                    entire duration, exactly the scaling problem described on the previous
-                    page. <strong>Servlet 3.0</strong> introduced asynchronous processing
+                    entire duration, exactly the scaling problem described on <a href="app-server.html">What is an Application
+                    Server?</a>. <strong>Servlet 3.0</strong> introduced asynchronous processing
                     specifically to work around this: the servlet thread hands the request
                     off and returns immediately, freeing itself to serve other requests,
                     while the actual work completes elsewhere and finishes the response
@@ -276,17 +279,20 @@
 
     <span class="annotation">@Override</span>
     <span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> resp) {
-        <span class="class-name">AsyncContext</span> asyncContext = req.<span class="function">startAsync</span>();   <span class="comment">// releases the container thread NOW</span>
+        <span class="class-name">AsyncContext</span> asyncContext = req.startAsync();  <span class="comment">// the container thread is released when doGet() returns</span>
+        asyncContext.setTimeout(60_000);                <span class="comment">// without this, 30 seconds by default</span>
 
-        reportingExecutor.<span class="function">submit</span>(() -> {
+        reportingExecutor.submit(() -&gt; {
             <span class="comment">// Runs on a SEPARATE thread pool, not the container's request thread</span>
-            <span class="class-name">Report</span> report = reportService.<span class="function">generateSlowReport</span>();   <span class="comment">// takes several seconds</span>
             <span class="keyword">try</span> {
-                asyncContext.<span class="function">getResponse</span>().<span class="function">getWriter</span>().<span class="function">write</span>(report.<span class="function">toJson</span>());
-            } <span class="keyword">catch</span> (<span class="class-name">IOException</span> e) {
-                <span class="comment">// handle appropriately</span>
-            } <span class="keyword">finally</span> {
-                asyncContext.<span class="function">complete</span>();   <span class="comment">// signals the container the response is finished</span>
+                <span class="class-name">Report</span> report = reportService.generateSlowReport();  <span class="comment">// takes several seconds</span>
+                asyncContext.getResponse().setContentType(<span class="string">"application/json"</span>);
+                asyncContext.getResponse().getWriter().write(report.toJson());
+            } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
+                log.error(<span class="string">"Report failed"</span>, e);
+                ((<span class="class-name">HttpServletResponse</span>) asyncContext.getResponse()).setStatus(<span class="number">500</span>);
+            } finally {
+                asyncContext.complete();  <span class="comment">// on EVERY path, or the request hangs until the timeout</span>
             }
         });
         <span class="comment">// doGet() returns here — the request thread is immediately free for other work</span>
@@ -300,7 +306,8 @@
                         executor — at the cost of real complexity: callback-style code,
                         careful exception handling across thread boundaries, and losing the
                         straightforward request-scoped context that synchronous code gets for
-                        free. Virtual threads (covered on the previous page) solve the same
+                        free. Every filter in front of the servlet must also declare
+                    <code>asyncSupported</code>. Virtual threads solve the same
                         underlying scarcity problem differently: since a virtual thread
                         blocked on I/O doesn't tie up a scarce platform thread at all, plain
                         synchronous, blocking code — <code>doGet()</code> that just calls a
@@ -323,10 +330,12 @@
                         <tr><th>Container</th><th>Type</th><th>Best for</th><th>Notable characteristic</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td><strong>Apache Tomcat</strong></td><td>Servlet container</td><td>Most Java web apps — Spring Boot's default</td><td>Reference-grade, extensively documented, covered in depth next</td></tr>
+                        <tr><td><strong>Apache Tomcat</strong></td><td>Servlet container</td><td>Most Java web apps — Spring Boot's default</td><td>Extensively documented, covered in depth on <a href="tomcat.html">Tomcat Overview</a></td></tr>
                         <tr><td><strong>Eclipse Jetty</strong></td><td>Servlet container</td><td>Embedded scenarios, fast startup</td><td>Small footprint, popular for embedding in tooling</td></tr>
-                        <tr><td><strong>Undertow</strong></td><td>Servlet container</td><td>High-concurrency, non-blocking workloads</td><td>Built on NIO from the ground up; powers WildFly. Spring Boot 4 dropped its Undertow support (no Servlet 6.1)</td></tr>
-                        <tr><td><strong>GlassFish</strong></td><td>Full application server</td><td>Jakarta EE reference implementation</td><td>The specification's own reference platform</td></tr>
+                        <tr><td><strong>Undertow</strong></td><td>Servlet container</td><td>High-concurrency, non-blocking workloads</td><td>Built on NIO from the ground up; powers WildFly. Spring Boot 4.0 removed its support because Undertow had no Servlet 6.1
+                    version then; Undertow 2.4 added it, and Spring Boot 4.2 still does
+                    not include it</td></tr>
+                        <tr><td><strong>GlassFish</strong></td><td>Full application server</td><td>Trying new Jakarta EE versions early</td><td>An Eclipse project, often among the first compatible with a new Jakarta EE version</td></tr>
                         <tr><td><strong>WildFly</strong></td><td>Full application server</td><td>Enterprise Jakarta EE applications</td><td>Modular, Undertow-based, Jakarta EE certified</td></tr>
                     </tbody>
                 </table>
@@ -340,13 +349,12 @@
                 <p>Oracle transferred Java EE governance to the Eclipse Foundation in 2017,
                     and the project was renamed Jakarta EE. The package rename that trips
                     people up, however, didn't happen at that moment — it came later, with
-                    <strong>Jakarta EE 9</strong> in December 2020, when a trademark
-                    restriction on the <code>javax</code>/"Java" naming forced every
-                    specification package to move from <code>javax.servlet</code> to
-                    <code>jakarta.servlet</code>. Any code, tutorial, or dependency written
+                    <strong>Jakarta EE 9</strong> in December 2020, because Oracle keeps the Java trademarks and the <code>javax</code> packages could not
+                    be modified without an agreement: every specification package moved,
+                    <code>javax.servlet</code> to <code>jakarta.servlet</code> among
+                    them. Any code, tutorial, or dependency written
                     before that point uses the old namespace; anything targeting Tomcat 10+,
-                    Spring Boot 3+, or Jakarta EE 9+ uses the new one — the two are
-                    source-incompatible, not just a version bump.</p>
+                    Spring Boot 3+, or Jakarta EE 9+ uses the new one — the two are incompatible in source and in compiled code, not just a version bump.</p>
 
                 <table>
                     <thead>
@@ -381,7 +389,10 @@
                     <h3>✅ Do</h3>
                     <ul>
                         <li>Treat every servlet (and every default-scoped Spring controller) as a singleton shared across concurrent requests — keep request-specific data in local variables or method parameters, never instance fields</li>
-                        <li>Always call <code>chain.doFilter()</code> in a filter, in a <code>finally</code> block if you need code to run regardless of downstream exceptions</li>
+                        <li>Call <code>chain.doFilter()</code> in every filter path that does not reject the
+                    request, and put the code that must run afterwards in a
+                    <code>finally</code> block, so it also runs when something
+                    downstream throws</li>
                         <li>Release resources acquired in <code>init()</code> inside the matching <code>destroy()</code>, or in a <code>ServletContextListener</code>'s <code>contextDestroyed()</code></li>
                         <li>Prefer plain synchronous blocking code on Java 21+ with Virtual Threads over manual async servlet restructuring, unless the pattern is asynchronous by nature (SSE, long polling)</li>
                         <li>Audit every dependency's package namespace (<code>javax.*</code> vs <code>jakarta.*</code>) before a Tomcat 10+/Spring Boot 3+ upgrade — not just your own code</li>
@@ -407,7 +418,8 @@
                     <div class="info-box-title">🎓 Junior level</div>
                     <details class="qa">
                         <summary>How many instances of a servlet class does the container create, and what does that mean for thread safety?</summary>
-                        <p>Exactly one. The container calls that single instance's
+                        <p>Exactly one per declaration (the same class mapped twice in <code>web.xml</code> under
+                    two names gives two). The container calls that single instance's
                     <code>service()</code> method from multiple threads concurrently as
                     requests arrive, which means any instance field is shared, mutable state
                     across every concurrent request. Request-specific data must be kept in
@@ -448,9 +460,8 @@
                     namespace can still compile successfully against your own code (since
                     your code doesn't reference that library's servlet-related classes
                     directly) but fails at runtime the moment the container tries to load a
-                    class that depends on a `javax.servlet` type that no longer exists on the
-                    Jakarta EE 9+ classpath. The fix is to find a `jakarta`-compatible
-                    version of that specific dependency, not to look for a bug in your own
+                    class that depends on a <code>javax.servlet</code> type that no longer exists on the
+                    Jakarta EE 9+ classpath. The fix is to find a <code>jakarta</code>-compatible version of that specific dependency, not to look for a bug in your own
                     migrated code.</p>
                     </details>
 

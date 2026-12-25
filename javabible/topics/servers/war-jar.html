@@ -6,6 +6,9 @@
     <title>WAR vs JAR vs Fat JAR in Spring Boot - JavaDev Bible</title>
     <meta name="description" content="WAR versus JAR packaging — what a Spring Boot fat JAR really contains, how it differs from a Maven Shade jar, and how layered JARs speed up Docker builds.">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/servers/war-jar.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/war-jar.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/war-jar.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/war-jar.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="WAR vs JAR vs Fat JAR in Spring Boot">
@@ -76,6 +79,7 @@
             </nav>
             <h1>WAR vs JAR Files</h1>
             <p class="topic-subtitle">The two packaging formats — what a fat JAR actually contains, why Spring Boot's isn't the same thing as a Maven Shade jar, and how layered JARs speed up Docker builds</p>
+            <p class="reviewed-stamp">Checked against Spring Boot 4.2 · Tomcat 11 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#servers" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -143,17 +147,17 @@ jar -xf shop.jar        <span class="comment"># extract contents</span></code></
                 <pre><code>shop.jar
 ├── <span class="keyword">META-INF/</span>
 │   └── MANIFEST.MF          <span class="comment"># metadata: entry point, classpath, version</span>
-├── <span class="keyword">com/shop/</span>
-│   ├── Main.class
-│   ├── ProductService.class
-│   └── util/Helper.class
+├── <span class="keyword">com/javadevbible/shop/</span>
+│   ├── ShopApplication.class
+│   ├── catalog/ProductService.class
+│   └── order/OrderService.class
 ├── application.properties
 └── static/logo.png</code></pre>
 
                 <pre><code><span class="comment"># META-INF/MANIFEST.MF</span>
 Manifest-Version: 1.0
-Main-Class: com.javadevbible.shop.Main
-Class-Path: lib/gson-2.9.0.jar lib/commons-lang3-3.12.0.jar
+Main-Class: com.javadevbible.shop.ShopApplication
+Class-Path: lib/gson-2.13.2.jar lib/commons-lang3-3.20.0.jar
 Implementation-Title: Shop Catalog Service
 Implementation-Version: 1.0.0</code></pre>
 
@@ -191,9 +195,9 @@ Implementation-Version: 1.0.0</code></pre>
         &lt;/execution&gt;
     &lt;/executions&gt;
 &lt;/plugin&gt;
-<span class="comment">// Every dependency's .class files are extracted and merged directly into
-// ONE flat package namespace inside the final JAR — as if you'd manually
-// unzipped every dependency JAR into the same directory.</span></code></pre>
+<span class="comment">&lt;!-- Every dependency's .class files are extracted and merged into ONE single
+     tree inside the final JAR, as if you had unzipped every dependency into
+     the same directory --&gt;</span></code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Shading's real risk: resource collisions, not just class collisions</div>
@@ -201,17 +205,21 @@ Implementation-Version: 1.0.0</code></pre>
                         <code>META-INF/</code> — a common occurrence with SPI registration
                         files, or with Spring's own <code>META-INF/spring.factories</code> /
                         <code>META-INF/spring/*.imports</code> auto-configuration
-                        registrations — a naive shade merge keeps only one of them,
-                        silently. The symptom is a dependency that works perfectly in
+                        registrations — a shade merge without configuration keeps only one of them, and the only
+                    sign is a warning about overlapping resources in the build log. The
+                    symptom is a dependency that works perfectly in
                         isolation but mysteriously stops auto-configuring itself once shaded
                         alongside others. Maven Shade supports transformers
                         (<code>ServicesResourceTransformer</code> and similar) specifically
-                        to merge rather than overwrite these files correctly — but only if
-                        you configure them; the default behavior silently picks one.</p>
+                        to merge rather than overwrite these files correctly, but only if they are configured.
+                    <code>spring-boot-starter-parent</code> brings that configuration
+                    for the Spring files; a project that does not use that parent has to
+                    write it.</p>
                 </div>
 
                 <h3>Spring Boot repackage — nested JARs, not a flattened merge</h3>
-                <pre><code><span class="comment">&lt;!-- pom.xml — this is what spring-boot-starter-parent wires up by default --&gt;</span>
+                <pre><code><span class="comment">&lt;!-- pom.xml — with spring-boot-starter-parent, the groupId and the artifactId are
+     enough: the parent already binds the repackage goal --&gt;</span>
 &lt;plugin&gt;
     &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
     &lt;artifactId&gt;spring-boot-maven-plugin&lt;/artifactId&gt;
@@ -227,16 +235,15 @@ shop.jar
 ├── <span class="keyword">org/springframework/boot/loader/</span>   <span class="comment"># Spring Boot's own bootstrap classloader</span>
 ├── <span class="keyword">BOOT-INF/classes/</span>                  <span class="comment"># YOUR compiled classes, untouched</span>
 └── <span class="keyword">BOOT-INF/lib/</span>                      <span class="comment"># every dependency, as WHOLE, UNMODIFIED jars</span>
-    ├── spring-web-6.1.0.jar
-    ├── gson-2.9.0.jar
+    ├── spring-web-7.1.0.jar
+    ├── tomcat-embed-core-11.0.27.jar
     └── ...</code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">Why this matters: no resource-merge risk, at the cost of a custom classloader</div>
                     <p>Because every dependency stays intact as its own nested JAR rather
                         than being merged into one namespace, the
-                        <code>META-INF/spring.factories</code> collision problem described
-                        above simply doesn't arise — Spring Boot's own
+                        collision problem described above simply doesn't arise — Spring Boot's own
                         <code>JarLauncher</code> (declared as <code>Main-Class</code> in the
                         outer manifest) sets up a classloader that reads each nested JAR
                         independently at startup. The trade-off is that this JAR can no
@@ -257,8 +264,8 @@ shop.jar
 │   └── MANIFEST.MF
 ├── <span class="keyword">WEB-INF/</span>                    <span class="comment"># PROTECTED — never served directly over HTTP</span>
 │   ├── web.xml                 <span class="comment"># deployment descriptor</span>
-│   ├── <span class="keyword">classes/</span>com/shop/ProductServlet.class
-│   └── <span class="keyword">lib/</span>gson-2.9.0.jar, mysql-connector-8.0.jar
+│   ├── <span class="keyword">classes/</span> com/javadevbible/shop/ProductServlet.class
+│   └── <span class="keyword">lib/</span> gson-2.13.2.jar, commons-lang3-3.20.0.jar
 ├── index.html                  <span class="comment"># PUBLIC — /mywebapp/index.html</span>
 └── css/style.css                <span class="comment"># PUBLIC — /mywebapp/css/style.css</span></code></pre>
 
@@ -272,8 +279,8 @@ http://localhost:8080/mywebapp/WEB-INF/classes/  ✗ 404
 
 <span class="comment"># This is enforced by the servlet specification itself, not a configurable
 # option — every compliant container treats WEB-INF/ as off-limits to direct
-# requests. That's precisely why compiled code, configuration with database
-# credentials, and dependency JARs all belong inside it.</span></code></pre>
+# requests. It does not make it a place for secrets: anyone who has the WAR can
+# open it. Database credentials belong in the server's environment.</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">Anything meant to be rendered but not directly linkable also belongs under WEB-INF</div>
@@ -291,7 +298,7 @@ http://localhost:8080/mywebapp/WEB-INF/classes/  ✗ 404
     &lt;dependency&gt;
         &lt;groupId&gt;jakarta.servlet&lt;/groupId&gt;
         &lt;artifactId&gt;jakarta.servlet-api&lt;/artifactId&gt;
-        &lt;version&gt;6.0.0&lt;/version&gt;
+        &lt;version&gt;6.1.0&lt;/version&gt;
         &lt;scope&gt;provided&lt;/scope&gt;   <span class="comment">&lt;!-- the container supplies this — never bundle it --&gt;</span>
     &lt;/dependency&gt;
 &lt;/dependencies&gt;</code></pre>
@@ -312,7 +319,9 @@ http://localhost:8080/mywebapp/WEB-INF/classes/  ✗ 404
                         <tr><td>Structure</td><td><code>META-INF/</code> + classes + resources</td><td><code>WEB-INF/</code> (protected) + public resources</td></tr>
                         <tr><td>Run/deploy</td><td><code>java -jar</code>, or added to another project's classpath</td><td>Deployed into a servlet container, which extracts and manages it</td></tr>
                         <tr><td>Dependencies</td><td>External classpath, or bundled (fat JAR — two different mechanisms, see above)</td><td>Always in <code>WEB-INF/lib/</code></td></tr>
-                        <tr><td>Hot deployment</td><td>N/A — restart the process</td><td>Supported by the container without restarting the whole server</td></tr>
+                        <tr><td>Hot deployment</td><td>N/A — restart the process</td><td>Supported by the container without restarting the whole server, with a risk of
+                    classloader leaks — see <a href="context.html">Context &amp;
+                    Deployment</a></td></tr>
                     </tbody>
                 </table>
             </section>
@@ -442,10 +451,14 @@ java -Djarmode=tools -jar shop.jar extract --layers --destination extracted
                 <pre><code><span class="comment">$ java -jar shop.jar
 no main manifest attribute, in shop.jar</span>
 
-<span class="comment">// Cause: the manifest has no Main-Class entry. Fix in pom.xml:</span>
-&lt;manifest&gt;
-    &lt;mainClass&gt;com.javadevbible.shop.Main&lt;/mainClass&gt;
-&lt;/manifest&gt;</code></pre>
+<span class="comment">// Cause: the manifest has no Main-Class entry.
+// Spring Boot: the spring-boot-maven-plugin is missing from the pom, so the JAR
+// was never repackaged. In a plain JAR, configure the maven-jar-plugin:</span>
+&lt;archive&gt;
+    &lt;manifest&gt;
+        &lt;mainClass&gt;com.javadevbible.shop.ShopApplication&lt;/mainClass&gt;
+    &lt;/manifest&gt;
+&lt;/archive&gt;</code></pre>
 
                 <h3><code>ClassNotFoundException</code> in what should be a fat JAR</h3>
                 <pre><code><span class="comment"># Verify what actually got bundled:</span>
@@ -470,7 +483,8 @@ jar -tf shop.jar | grep gson
                 <div class="best-practices">
                     <h3>✅ Do</h3>
                     <ul>
-                        <li>Use <code>spring-boot-maven-plugin</code>'s <code>repackage</code> goal for Spring Boot applications — it's already wired up by <code>spring-boot-starter-parent</code> and avoids the resource-collision risk of a shaded jar</li>
+                        <li>Use <code>spring-boot-maven-plugin</code>'s <code>repackage</code> goal for Spring Boot applications — <code>spring-boot-starter-parent</code> already configures it, so declaring the plugin
+                    is enough, and it avoids the resource-collision risk of a shaded jar</li>
                         <li>Configure Maven Shade's resource transformers explicitly (e.g. <code>ServicesResourceTransformer</code>) whenever shading a project that includes SPI-registering dependencies</li>
                         <li>Place JSP templates and anything not meant to be requested directly under <code>WEB-INF/</code>, relying on the container's own protection rather than application-level checks</li>
                         <li>Use layered JAR extraction in multi-stage Dockerfiles to keep CI/CD builds fast and image layers cache-friendly</li>
@@ -480,7 +494,9 @@ jar -tf shop.jar | grep gson
                     <h3>❌ Don't</h3>
                     <ul>
                         <li>Don't assume "fat JAR" means one specific mechanism — a Maven Shade jar and a Spring Boot repackaged jar have fundamentally different internal structures and different failure modes</li>
-                        <li>Don't shade a Spring Boot project with Maven Shade instead of the Boot plugin's own repackage goal — you'll very likely lose auto-configuration registrations to silent resource-file collisions</li>
+                        <li>Don't shade a Spring Boot project with Maven Shade instead of the Boot plugin's own repackage goal — without the right transformers you lose auto-configuration registrations to
+                    resource-file collisions, and nothing fails until the application
+                    starts</li>
                         <li>Don't copy a single monolithic fat JAR into a Docker image as one layer — you lose the build-cache benefit that layered extraction was specifically built to provide</li>
                         <li>Don't try to protect a JSP or config file with only application-level logic when placing it under <code>WEB-INF/</code> gives you a specification-guaranteed 404 for free</li>
                     </ul>
@@ -525,16 +541,19 @@ jar -tf shop.jar | grep gson
                 <div class="info-box important">
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
-                        <summary>A team shades a Spring Boot application with maven-shade-plugin instead of using spring-boot-maven-plugin, and several auto-configured starters silently stop working. Explain the mechanism.</summary>
+                        <summary>A team shades a Spring Boot application with maven-shade-plugin instead of using spring-boot-maven-plugin, without <code>spring-boot-starter-parent</code>, and several auto-configured starters
+                    stop working. Explain the mechanism.</summary>
                         <p>Spring Boot's auto-configuration relies on registration files under
                     <code>META-INF/</code> (such as <code>spring.factories</code> or the
                     newer <code>META-INF/spring/*.imports</code> files) — and multiple
                     starter dependencies each ship their own copy of these files at the
                     exact same path. Maven Shade's default merge behavior, when it encounters
                     two files at an identical path across different source JARs, keeps only
-                    one and silently discards the rest — there's no build failure, no
-                    warning, just missing auto-configuration for whichever starters lost
-                    that collision. Spring Boot's own repackage mechanism avoids this
+                    one and discards the rest — the build does not fail, and only a warning in its log
+                    mentions the overlap. What is missing is the auto-configuration of
+                    whichever starters lost that collision. The fix within Shade is an
+                    <code>AppendingTransformer</code> for each of those files, which is
+                    what <code>spring-boot-starter-parent</code> configures for you. Spring Boot's own repackage mechanism avoids this
                     entirely by never merging dependency contents in the first place — each
                     dependency stays a whole, separate JAR nested under
                     <code>BOOT-INF/lib/</code>, so there's no shared namespace for these
@@ -571,8 +590,7 @@ jar -tf shop.jar | grep gson
                     <code>COPY</code> instructions, ordered from least to most frequently
                     changing — dependencies first, your own compiled application last. Docker
                     then only needs to rebuild and re-push the small, fast-changing
-                    application layer on a typical deploy, reusing its cache for every layer
-                    above it that didn't change.</p>
+                    application layer on a typical deploy, reusing its cache for every earlier layer that didn't change.</p>
                     </details>
                 </div>
             </section>

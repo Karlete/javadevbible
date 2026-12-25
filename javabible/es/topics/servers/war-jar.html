@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WAR frente a JAR y fat JAR en Spring Boot - JavaDev Bible</title>
+    <meta name="description" content="Empaquetar en WAR o en JAR: qué contiene un fat JAR de Spring Boot, en qué se diferencia de uno de Maven Shade y cómo los JAR por capas aceleran Docker.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/war-jar.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/war-jar.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/war-jar.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/war-jar.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="WAR frente a JAR y fat JAR en Spring Boot">
+    <meta property="og:description" content="Empaquetar en WAR o en JAR: qué contiene un fat JAR de Spring Boot, en qué se diferencia de uno de Maven Shade y cómo los JAR por capas aceleran Docker.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/servers/war-jar.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Ficheros WAR frente a JAR",
+              "name": "WAR frente a JAR y fat JAR en Spring Boot",
+              "description": "Empaquetar en WAR o en JAR: qué contiene un fat JAR de Spring Boot, en qué se diferencia de uno de Maven Shade y cómo los JAR por capas aceleran Docker.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/war-jar.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Servidores de aplicaciones y despliegue",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Servidores de aplicaciones y despliegue",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#servers"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Ficheros WAR frente a JAR",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/war-jar.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#servers">Servidores de aplicaciones y despliegue</a> / Ficheros WAR frente a JAR
+            </nav>
+            <h1>Ficheros WAR frente a JAR</h1>
+            <p class="topic-subtitle">Los dos formatos de empaquetado: qué contiene en realidad un fat JAR, por qué el de Spring Boot no es lo mismo que uno de Maven Shade y cómo los JAR por capas aceleran los builds de Docker</p>
+            <p class="reviewed-stamp">Comprobado con Spring Boot 4.2 · Tomcat 11 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#servers" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué son JAR y WAR, y por qué empaquetar?</h2>
+                <p>Una aplicación Java compilada es, físicamente, cientos de ficheros <code>.class</code> sueltos más recursos y configuración: nada que quieras copiar fichero a fichero a un servidor ni entregar a un entorno de contenedores. Un <strong>JAR (Java Archive)</strong> es un fichero ZIP con una estructura y unos metadatos propios de Java que permiten a la JVM ejecutar código directamente desde él; un <strong>WAR (Web Application Archive)</strong> es un JAR con una estructura de directorios adicional y estandarizada que un contenedor de servlets (explicado en las dos páginas anteriores) sabe extraer y desplegar como aplicación web.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">desplegar copiando ficheros</span></figcaption>
+                    <pre><code><span class="comment">// Deploying an application as loose files</span>
+<span class="comment">$ scp -r target/classes/ user@server:/opt/shop/
+$ scp -r target/dependency/ user@server:/opt/shop/lib/
+$ ssh user@server "cd /opt/shop && java -cp classes:lib/* com.javadevbible.shop.ShopApplication"</span>
+<span class="comment">// Every file transferred individually, no single artifact to version, no
+// manifest describing what this even is or how to run it correctly</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">desplegar un artefacto</span></figcaption>
+                    <pre><code><span class="comment">// One artifact, self-describing, single command to run</span>
+<span class="comment">$ scp target/shop.jar user@server:/opt/shop/
+$ ssh user@server "java -jar /opt/shop/shop.jar"</span>
+<span class="comment">// One file. The manifest inside it already declares the entry point —
+// java -jar reads META-INF/MANIFEST.MF to find Main-Class automatically.</span></code></pre>
+                </figure>
+
+                <pre><code><span class="comment"># A JAR/WAR is a real ZIP file underneath — this always works:</span>
+unzip shop.jar -d extracted/
+jar -tf shop.jar        <span class="comment"># list contents</span>
+jar -xf shop.jar        <span class="comment"># extract contents</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — JAR STRUCTURE AND MANIFEST
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Ficheros JAR: estructura y manifiesto</h2>
+                <pre><code>shop.jar
+├── <span class="keyword">META-INF/</span>
+│   └── MANIFEST.MF          <span class="comment"># metadata: entry point, classpath, version</span>
+├── <span class="keyword">com/javadevbible/shop/</span>
+│   ├── ShopApplication.class
+│   ├── catalog/ProductService.class
+│   └── order/OrderService.class
+├── application.properties
+└── static/logo.png</code></pre>
+
+                <pre><code><span class="comment"># META-INF/MANIFEST.MF</span>
+Manifest-Version: 1.0
+Main-Class: com.javadevbible.shop.ShopApplication
+Class-Path: lib/gson-2.13.2.jar lib/commons-lang3-3.20.0.jar
+Implementation-Title: Shop Catalog Service
+Implementation-Version: 1.0.0</code></pre>
+
+                <table>
+                    <thead>
+                        <tr><th>Tipo</th><th>Descripción</th><th>Cómo se ejecuta</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><strong>JAR de librería</strong></td><td>Código reutilizable, sin <code>Main-Class</code></td><td>Se añade al classpath de otro proyecto</td></tr>
+                        <tr><td><strong>JAR ejecutable</strong></td><td>Tiene <code>Main-Class</code> en el manifiesto</td><td><code>java -jar app.jar</code></td></tr>
+                        <tr><td><strong>Fat/Uber JAR</strong></td><td>Incluye también las dependencias; se explica en detalle abajo, porque «incluir» significa algo distinto según la herramienta</td><td><code>java -jar app.jar</code></td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — FAT JARS: SHADE vs SPRING BOOT REPACKAGE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Fat JAR: dos mecanismos realmente distintos detrás de la misma palabra</h2>
+                <p>«Fat JAR» se usa como si describiera una sola técnica. No es así: los dos enfoques habituales producen artefactos con estructuras distintas, y confundirlos es una fuente real de bugs en producción, no una simple cuestión de terminología.</p>
+
+                <h3>Maven Shade: lo aplana todo en un único espacio</h3>
+                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;plugin&gt;
+    &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
+    &lt;artifactId&gt;maven-shade-plugin&lt;/artifactId&gt;
+    &lt;executions&gt;
+        &lt;execution&gt;
+            &lt;phase&gt;package&lt;/phase&gt;
+            &lt;goals&gt;&lt;goal&gt;shade&lt;/goal&gt;&lt;/goals&gt;
+        &lt;/execution&gt;
+    &lt;/executions&gt;
+&lt;/plugin&gt;
+<span class="comment">&lt;!-- Every dependency's .class files are extracted and merged into ONE single
+     tree inside the final JAR, as if you had unzipped every dependency into
+     the same directory --&gt;</span></code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">El riesgo real de Shade: las colisiones de recursos, no solo las de clases</div>
+                    <p>Cuando dos dependencias traen un fichero en la misma ruta dentro de <code>META-INF/</code> (algo habitual con los ficheros de registro SPI o con los registros de autoconfiguración de Spring, <code>META-INF/spring.factories</code> / <code>META-INF/spring/*.imports</code>), una fusión de Shade sin configurar conserva solo uno, y la única señal es un aviso de recursos solapados en el log del build. El síntoma es una dependencia que funciona perfectamente por separado, pero que deja misteriosamente de autoconfigurarse al empaquetarla con otras. Maven Shade admite transformers (<code>ServicesResourceTransformer</code> y similares) precisamente para fusionar bien estos ficheros en lugar de sobrescribirlos, pero solo si están configurados. <code>spring-boot-starter-parent</code> trae esa configuración para los ficheros de Spring; un proyecto que no use ese parent tiene que escribirla.</p>
+                </div>
+
+                <h3>Repackage de Spring Boot: JAR anidados, no una fusión aplanada</h3>
+                <pre><code><span class="comment">&lt;!-- pom.xml — with spring-boot-starter-parent, the groupId and the artifactId are
+     enough: the parent already binds the repackage goal --&gt;</span>
+&lt;plugin&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-maven-plugin&lt;/artifactId&gt;
+    &lt;executions&gt;
+        &lt;execution&gt;
+            &lt;goals&gt;&lt;goal&gt;repackage&lt;/goal&gt;&lt;/goals&gt;
+        &lt;/execution&gt;
+    &lt;/executions&gt;
+&lt;/plugin&gt;
+
+<span class="comment">// The resulting structure is deliberately NOT flattened:</span>
+shop.jar
+├── <span class="keyword">org/springframework/boot/loader/</span>   <span class="comment"># Spring Boot's own bootstrap classloader</span>
+├── <span class="keyword">BOOT-INF/classes/</span>                  <span class="comment"># YOUR compiled classes, untouched</span>
+└── <span class="keyword">BOOT-INF/lib/</span>                      <span class="comment"># every dependency, as WHOLE, UNMODIFIED jars</span>
+    ├── spring-web-7.1.0.jar
+    ├── tomcat-embed-core-11.0.27.jar
+    └── ...</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Por qué importa: sin riesgo de fusión de recursos, a cambio de un classloader propio</div>
+                    <p>Como cada dependencia se conserva intacta como un JAR anidado en lugar de fusionarse en un único espacio, el problema de colisión de arriba sencillamente no se da: el <code>JarLauncher</code> de Spring Boot (declarado como <code>Main-Class</code> en el manifiesto exterior) prepara en el arranque un classloader que lee cada JAR anidado por separado. La contrapartida es que este JAR ya no se puede añadir directamente al classpath de otro proyecto como uno de Shade: su estructura es específica para lanzarlo con <code>java -jar</code> a través del loader de Spring Boot, no para usarlo como una dependencia genérica.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — WAR STRUCTURE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Ficheros WAR: estructura y la frontera de <code>WEB-INF</code></h2>
+                <pre><code>mywebapp.war
+├── <span class="keyword">META-INF/</span>
+│   └── MANIFEST.MF
+├── <span class="keyword">WEB-INF/</span>                    <span class="comment"># PROTECTED — never served directly over HTTP</span>
+│   ├── web.xml                 <span class="comment"># deployment descriptor</span>
+│   ├── <span class="keyword">classes/</span> com/javadevbible/shop/ProductServlet.class
+│   └── <span class="keyword">lib/</span> gson-2.13.2.jar, commons-lang3-3.20.0.jar
+├── index.html                  <span class="comment"># PUBLIC — /mywebapp/index.html</span>
+└── css/style.css                <span class="comment"># PUBLIC — /mywebapp/css/style.css</span></code></pre>
+
+                <pre><code><span class="comment"># Reachable directly:</span>
+http://localhost:8080/mywebapp/index.html        ✓
+http://localhost:8080/mywebapp/css/style.css     ✓
+
+<span class="comment"># NEVER reachable directly — the container itself refuses to serve it:</span>
+http://localhost:8080/mywebapp/WEB-INF/web.xml   ✗ 404
+http://localhost:8080/mywebapp/WEB-INF/classes/  ✗ 404
+
+<span class="comment"># This is enforced by the servlet specification itself, not a configurable
+# option — every compliant container treats WEB-INF/ as off-limits to direct
+# requests. It does not make it a place for secrets: anyone who has the WAR can
+# open it. Database credentials belong in the server's environment.</span></code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Lo que se renderiza pero no debe enlazarse directamente también va en WEB-INF</div>
+                    <p>Las plantillas JSP a las que solo se debe llegar mediante un forward desde un servlet, nunca pidiéndolas directamente por URL, se colocan por convención dentro de <code>WEB-INF/</code> (p. ej., <code>WEB-INF/views/product.jsp</code>) justo por esto: la protección del propio contenedor garantiza que ningún cliente pueda saltarse la lógica de tu controlador y acceder directamente a la plantilla.</p>
+                </div>
+
+                <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
+&lt;packaging&gt;war&lt;/packaging&gt;
+&lt;dependencies&gt;
+    &lt;dependency&gt;
+        &lt;groupId&gt;jakarta.servlet&lt;/groupId&gt;
+        &lt;artifactId&gt;jakarta.servlet-api&lt;/artifactId&gt;
+        &lt;version&gt;6.1.0&lt;/version&gt;
+        &lt;scope&gt;provided&lt;/scope&gt;   <span class="comment">&lt;!-- the container supplies this — never bundle it --&gt;</span>
+    &lt;/dependency&gt;
+&lt;/dependencies&gt;</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — JAR vs WAR COMPARISON
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>JAR frente a WAR, en paralelo</h2>
+                <table>
+                    <thead>
+                        <tr><th>Aspecto</th><th>JAR</th><th>WAR</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Nombre completo</td><td>Java Archive</td><td>Web Application Archive</td></tr>
+                        <tr><td>Propósito</td><td>Aplicaciones y librerías Java en general</td><td>Aplicaciones web desplegadas en un contenedor de servlets</td></tr>
+                        <tr><td>Estructura</td><td><code>META-INF/</code> + clases + recursos</td><td><code>WEB-INF/</code> (protegido) + recursos públicos</td></tr>
+                        <tr><td>Ejecución/despliegue</td><td><code>java -jar</code>, o añadido al classpath de otro proyecto</td><td>Se despliega en un contenedor de servlets, que lo extrae y lo gestiona</td></tr>
+                        <tr><td>Dependencias</td><td>En un classpath externo o incluidas (fat JAR: dos mecanismos distintos, arriba)</td><td>Siempre en <code>WEB-INF/lib/</code></td></tr>
+                        <tr><td>Despliegue en caliente</td><td>No aplica: se reinicia el proceso</td><td>Lo admite el contenedor sin reiniciar todo el servidor, con riesgo de fugas de classloader; consulta <a href="context.html">Contexto y despliegue</a></td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — SPRING BOOT: JAR OR WAR?
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Spring Boot: ¿JAR o WAR?</h2>
+
+                <h3>JAR: la opción por defecto y recomendada</h3>
+                <pre><code>&lt;packaging&gt;jar&lt;/packaging&gt;
+<span class="comment"># java -jar shop-1.0.0.jar — embedded Tomcat included, no external
+# container to install or configure, natural fit for a Docker image</span></code></pre>
+
+                <h3>WAR: solo cuando un contenedor externo es un requisito ineludible</h3>
+                <pre><code>&lt;packaging&gt;war&lt;/packaging&gt;
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-tomcat&lt;/artifactId&gt;
+    &lt;scope&gt;provided&lt;/scope&gt;   <span class="comment">&lt;!-- the target container supplies its own Tomcat --&gt;</span>
+&lt;/dependency&gt;
+
+<span class="annotation">@SpringBootApplication</span>
+<span class="keyword">public class</span> <span class="class-name">ShopApplication</span> <span class="keyword">extends</span> <span class="class-name">SpringBootServletInitializer</span> {
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected</span> <span class="class-name">SpringApplicationBuilder</span> <span class="function">configure</span>(<span class="class-name">SpringApplicationBuilder</span> app) {
+        <span class="keyword">return</span> app.<span class="function">sources</span>(<span class="class-name">ShopApplication</span>.<span class="keyword">class</span>);
+        <span class="comment">// This bridge is what lets the SAME application also start correctly
+        // when deployed as a WAR to an external Tomcat, which calls this
+        // instead of your own main() method.</span>
+    }
+}</code></pre>
+
+                <table>
+                    <thead>
+                        <tr><th>Caso de uso</th><th>Recomendado</th><th>Motivo</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Aplicación Spring Boot nueva</td><td><strong>JAR</strong></td><td>Más sencillo, autocontenido, sin un paso de instalación aparte</td></tr>
+                        <tr><td>Despliegue en la nube o en contenedores</td><td><strong>JAR</strong></td><td>Un proceso por contenedor es el encaje natural con Docker/Kubernetes</td></tr>
+                        <tr><td>Estándar corporativo que exige WildFly/WebLogic</td><td><strong>WAR</strong></td><td>Inversión en infraestructura existente, no un requisito técnico de Spring Boot</td></tr>
+                        <tr><td>Librería reutilizable</td><td><strong>JAR</strong></td><td>No es una aplicación web desplegable</td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — PRODUCTION: LAYERED JARS FOR DOCKER
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>En producción: JAR por capas y la caché de builds de Docker</h2>
+                <p>Copiar un fat JAR monolítico en una imagen Docker funciona, pero desaprovecha la caché de capas: cualquier cambio de código, aunque sea una línea, invalida toda la capa que contiene el JAR y obliga a Docker a volver a subir todas las dependencias en cada despliegue, aunque casi nunca cambien entre builds. Desde Spring Boot 2.3, el JAR ejecutable se puede dividir en <strong>capas</strong> justo por esa frontera. La extracción la hace el jar mode <code>tools</code>; el modo anterior, <code>layertools</code>, quedó obsoleto en la 3.3 y se eliminó en Spring Boot 4.1.</p>
+
+                <pre><code><span class="comment"># Extract the JAR into its constituent layers</span>
+java -Djarmode=tools -jar shop.jar extract --layers --destination extracted
+<span class="comment"># Produces extracted/dependencies/, spring-boot-loader/,
+# snapshot-dependencies/, application/ — ordered from LEAST to MOST
+# frequently changing</span></code></pre>
+
+                <pre><code><span class="comment"># Multi-stage Dockerfile using the extracted layers</span>
+<span class="keyword">FROM</span> eclipse-temurin:25-jre <span class="keyword">AS</span> builder
+<span class="keyword">WORKDIR</span> /builder
+<span class="keyword">COPY</span> target/shop.jar application.jar
+<span class="keyword">RUN</span> java -Djarmode=tools -jar application.jar extract --layers --destination extracted
+
+<span class="keyword">FROM</span> eclipse-temurin:25-jre
+<span class="keyword">WORKDIR</span> /application
+<span class="comment"># Copied in order: layers that rarely change first, so Docker can reuse
+# these cached layers across builds where only your own code changed</span>
+<span class="keyword">COPY</span> --from=builder /builder/extracted/dependencies/ ./
+<span class="keyword">COPY</span> --from=builder /builder/extracted/spring-boot-loader/ ./
+<span class="keyword">COPY</span> --from=builder /builder/extracted/snapshot-dependencies/ ./
+<span class="keyword">COPY</span> --from=builder /builder/extracted/application/ ./
+<span class="comment"># The tools mode leaves a thin application.jar whose manifest points at the
+# extracted dependency JARs, so plain java -jar works — no launcher class name
+# to hard-code, and none to break when Boot moves it between versions</span>
+<span class="keyword">ENTRYPOINT</span> [<span class="string">"java"</span>, <span class="string">"-jar"</span>, <span class="string">"application.jar"</span>]</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">El orden de las dependencias es la clave de todo</div>
+                    <p>Un despliegue típico cambia <code>application/</code> (tu código compilado) con mucha más frecuencia que <code>dependencies/</code> (librerías de terceros, que solo cambian cuando subes una versión). Si copias primero las capas que cambian poco, Docker las sirve desde la caché en casi todos los despliegues rutinarios, y solo hay que reconstruir y subir la pequeña capa <code>application/</code>: un pipeline de CI/CD bastante más rápido y ligero que enviar cada vez un JAR indivisible como una sola capa.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — EAR FILES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Ficheros EAR: Enterprise Archive, por completitud</h2>
+                <pre><code>enterprise-app.ear
+├── META-INF/application.xml   <span class="comment"># declares which modules this EAR bundles</span>
+├── web-module.war
+├── ejb-module.jar
+└── lib/shared-utils.jar</code></pre>
+                <p>Un EAR agrupa varios WAR y JAR, normalmente una capa web más una capa EJB, en una única unidad desplegable para un servidor de aplicaciones Jakarta EE completo. Era habitual en la época de Java EE y sus despliegues empresariales monolíticos; hoy el objetivo equivalente (varios módulos coordinados desplegados juntos) se consigue mucho más a menudo con microservicios independientes, cada uno con su JAR o su imagen de contenedor, que con un único EAR que lo reúne todo en una unidad de despliegue.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — TROUBLESHOOTING
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Problemas comunes</h2>
+
+                <h3>«no main manifest attribute»</h3>
+                <pre><code><span class="comment">$ java -jar shop.jar
+no main manifest attribute, in shop.jar</span>
+
+<span class="comment">// Cause: the manifest has no Main-Class entry.
+// Spring Boot: the spring-boot-maven-plugin is missing from the pom, so the JAR
+// was never repackaged. In a plain JAR, configure the maven-jar-plugin:</span>
+&lt;archive&gt;
+    &lt;manifest&gt;
+        &lt;mainClass&gt;com.javadevbible.shop.ShopApplication&lt;/mainClass&gt;
+    &lt;/manifest&gt;
+&lt;/archive&gt;</code></pre>
+
+                <h3><code>ClassNotFoundException</code> en lo que debería ser un fat JAR</h3>
+                <pre><code><span class="comment"># Verify what actually got bundled:</span>
+jar -tf shop.jar | grep gson
+<span class="comment"># Nothing printed → dependencies were never included. Check that the
+# repackage/shade execution actually ran during the build (mvn package,
+# not mvn compile), and that the plugin is bound to the "package" phase.</span></code></pre>
+
+                <h3>Desajuste entre los paquetes <code>javax</code> y <code>jakarta</code></h3>
+                <pre><code>java.lang.NoClassDefFoundError: javax/servlet/Servlet
+<span class="comment">// A javax.servlet-based WAR deployed to Tomcat 10+. Full explanation of
+// this migration is on Servlet Containers and Tomcat Overview — the fix
+// here is updating every affected import and dependency to jakarta.*.</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Usa el goal <code>repackage</code> de <code>spring-boot-maven-plugin</code> en las aplicaciones Spring Boot: <code>spring-boot-starter-parent</code> ya lo configura, así que basta con declarar el plugin, y evita el riesgo de colisión de recursos de un JAR de Shade</li>
+                        <li>Configura de forma explícita los transformers de recursos de Maven Shade (p. ej., <code>ServicesResourceTransformer</code>) siempre que empaquetes con Shade un proyecto con dependencias que registran servicios SPI</li>
+                        <li>Coloca las plantillas JSP y todo lo que no deba pedirse directamente en <code>WEB-INF/</code>, y confía en la protección del propio contenedor en lugar de en comprobaciones de la aplicación</li>
+                        <li>Extrae el JAR por capas en Dockerfiles multi-stage para que los builds de CI/CD sean rápidos y las capas de la imagen aprovechen la caché</li>
+                        <li>Marca la dependencia de la API de Servlet como <code>provided</code> en un proyecto WAR: la aporta el contenedor; si incluyes tu propia copia, te arriesgas a un conflicto de versiones con las clases del contenedor</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No des por hecho que «fat JAR» es un mecanismo concreto: un JAR de Maven Shade y uno de repackage de Spring Boot tienen estructuras internas y modos de fallo totalmente distintos</li>
+                        <li>No empaquetes un proyecto Spring Boot con Maven Shade en lugar del goal repackage del plugin de Boot: sin los transformers adecuados pierdes registros de autoconfiguración por colisiones de ficheros de recursos, y nada falla hasta que arranca la aplicación</li>
+                        <li>No copies un único fat JAR monolítico en una imagen Docker como una sola capa: pierdes la ventaja de caché para la que se creó precisamente la extracción por capas</li>
+                        <li>No intentes proteger un JSP o un fichero de configuración solo con lógica de la aplicación cuando colocarlo en <code>WEB-INF/</code> te da gratis un 404 garantizado por la especificación</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 10 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué diferencia hay entre un fichero JAR y un WAR?</summary>
+                        <p>Los dos son formatos de archivo de Java (ficheros ZIP con estructura y metadatos adicionales), pero un JAR es de uso general (librerías o aplicaciones ejecutables independientes), mientras que un WAR tiene una estructura adicional y estandarizada (<code>WEB-INF/</code>) para que un contenedor de servlets sepa desplegarlo como aplicación web.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué un cliente no puede pedir <code>WEB-INF/web.xml</code> directamente por URL?</summary>
+                        <p>La propia especificación Servlet exige que todo contenedor compatible trate <code>WEB-INF/</code> como inaccesible para las peticiones HTTP directas. Eso impide que los ficheros de configuración, las clases compiladas y los JAR de dependencias se sirvan nunca como contenido, esté como esté escrita la aplicación.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Para qué sirve la entrada <code>Main-Class</code> del manifiesto?</summary>
+                        <p>Indica a <code>java -jar</code> qué clase contiene el método <code>public static void main</code> que debe ejecutar. Sin ella, ejecutar <code>java -jar</code> sobre ese archivo falla con «no main manifest attribute».</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un equipo empaqueta una aplicación Spring Boot con maven-shade-plugin en lugar de spring-boot-maven-plugin, sin <code>spring-boot-starter-parent</code>, y varios starters autoconfigurados dejan de funcionar. Explica el mecanismo.</summary>
+                        <p>La autoconfiguración de Spring Boot se apoya en ficheros de registro en <code>META-INF/</code> (como <code>spring.factories</code> o los más nuevos <code>META-INF/spring/*.imports</code>), y cada starter trae su propia copia de esos ficheros exactamente en la misma ruta. El comportamiento por defecto de Maven Shade, cuando encuentra dos ficheros en la misma ruta en JAR distintos, es conservar uno y descartar el resto: el build no falla, y solo un aviso en su log menciona el solapamiento. Lo que falta es la autoconfiguración de los starters que perdieron esa colisión. La solución dentro de Shade es un <code>AppendingTransformer</code> para cada uno de esos ficheros, que es lo que configura por ti <code>spring-boot-starter-parent</code>. El repackage de Spring Boot lo evita por completo porque nunca fusiona el contenido de las dependencias: cada una se conserva como un JAR entero y separado dentro de <code>BOOT-INF/lib/</code>, así que no hay un espacio compartido en el que puedan chocar esos ficheros.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué el JAR ejecutable de Spring Boot necesita su propio classloader (<code>JarLauncher</code>) en lugar del mecanismo de classpath estándar de la JVM?</summary>
+                        <p>Tanto el classpath estándar de la JVM como el atributo <code>Class-Path</code> del manifiesto esperan que los JAR referenciados existan como ficheros separados en el sistema de ficheros o que sus clases estén directamente en el mismo archivo: ninguno entiende «un JAR anidado dentro de otro JAR» como una entrada válida del classpath. Como la estructura de Spring Boot conserva a propósito cada dependencia como un JAR intacto y separado en <code>BOOT-INF/lib/</code> en lugar de aplanarlas, algo tiene que enseñar a la JVM a cargar clases de esos archivos anidados en ejecución. Eso es justo lo que hace <code>org.springframework.boot.loader.launch.JarLauncher</code> (declarado como <code>Main-Class</code> exterior): construye un <code>ClassLoader</code> propio capaz de leer los bytes de las clases directamente de cada JAR anidado, antes de ceder el control al método main real de tu aplicación.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Construir una imagen Docker tarda lo mismo en cada despliegue aunque solo haya cambiado el código de la aplicación y no las dependencias. El Dockerfile copia un fat JAR con una única instrucción <code>COPY</code>. ¿Cuál es la solución y por qué importa el orden de las instrucciones?</summary>
+                        <p>Docker guarda en caché las capas de la imagen y solo reconstruye una capa (y todo lo que viene después) cuando cambian sus propias entradas. Un único <code>COPY</code> de un JAR monolítico hace que un cambio de una sola línea invalide toda la capa, dependencias incluidas, porque Docker no puede ver «dentro» del JAR para saber que solo ha cambiado una pequeña parte. La solución es extraer el JAR con la estructura por capas de Spring Boot (<code>java -Djarmode=tools -jar app.jar extract --layers</code>) y copiar cada capa resultante en la imagen con instrucciones <code>COPY</code> separadas, ordenadas de la que menos cambia a la que más: primero las dependencias y al final tu código compilado. Así, en un despliegue típico, Docker solo tiene que reconstruir y subir la capa de la aplicación, pequeña y cambiante, y reutiliza la caché de todas las capas anteriores que no han cambiado.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="app-server.html" class="related-link"><span class="related-icon">🖥️</span>¿Qué es un servidor de aplicaciones?</a> <a href="servlet-container.html" class="related-link"><span class="related-icon">📦</span>Contenedores de servlets</a> <a href="tomcat.html" class="related-link"><span class="related-icon">🐱</span>Visión general de Tomcat</a> <a href="web-xml.html" class="related-link"><span class="related-icon">📄</span>Descriptores de despliegue</a> <a href="context.html" class="related-link"><span class="related-icon">🚀</span>Contexto y despliegue</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

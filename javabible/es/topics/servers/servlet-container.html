@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contenedores de servlets: ciclo de vida e hilos - JavaDev Bible</title>
+    <meta name="description" content="El contrato Servlet que sustenta casi todos los frameworks web de Java: ciclo de vida, seguridad entre hilos, filtros, servlets asíncronos e hilos virtuales.">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/servlet-container.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/servlet-container.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/servlet-container.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Contenedores de servlets: ciclo de vida e hilos">
+    <meta property="og:description" content="El contrato Servlet que sustenta casi todos los frameworks web de Java: ciclo de vida, seguridad entre hilos, filtros, servlets asíncronos e hilos virtuales.">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/servers/servlet-container.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Contenedores de servlets",
+              "name": "Contenedores de servlets: ciclo de vida e hilos",
+              "description": "El contrato Servlet que sustenta casi todos los frameworks web de Java: ciclo de vida, seguridad entre hilos, filtros, servlets asíncronos e hilos virtuales.",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/servlet-container.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Servidores de aplicaciones y despliegue",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Servidores de aplicaciones y despliegue",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#servers"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Contenedores de servlets",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/servlet-container.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#servers">Servidores de aplicaciones y despliegue</a> / Contenedores de servlets
+            </nav>
+            <h1>Contenedores de servlets</h1>
+            <p class="topic-subtitle">El contrato Servlet sobre el que se apoya la mayoría de los frameworks web de Java: ciclo de vida, seguridad entre hilos, filtros y cómo los servlets asíncronos resolvían el problema que hoy resuelven de otra forma los hilos virtuales</p>
+            <p class="reviewed-stamp">Comprobado con Servlet 6.1 (Jakarta EE 11) · Java 25 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#servers" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es un contenedor de servlets y por qué existe?</h2>
+                <p><a href="app-server.html">¿Qué es un servidor de aplicaciones?</a> describe un contenedor de servlets desde fuera: qué acepta, cómo enruta y qué ejecuta. Esta página baja un nivel: un <strong>contenedor de servlets</strong> es, en concreto, el entorno que implementa la <strong>especificación Jakarta Servlet</strong>, un contrato que define con exactitud qué es un <code>Servlet</code>, cómo debe llamar el contenedor a los métodos de su ciclo de vida y qué objetos (<code>HttpServletRequest</code>, <code>HttpServletResponse</code>, <code>HttpSession</code>) debe entregar a tu código. Spring MVC y la mayoría de las implementaciones de JAX-RS son, por debajo de sus anotaciones, una capa de código que se ejecuta como un <code>Servlet</code> y delega en tus métodos. (No todas las opciones web de Java funcionan así: Spring WebFlux sobre Netty y Quarkus REST no tienen servlets debajo.) Entender este contrato es lo que te permite razonar sobre lo que hace de verdad un framework cuando sus abstracciones tienen fugas.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">order/OrderStatusServlet.java</span></figcaption>
+                    <pre><code><span class="comment">// Implementing the Servlet contract directly</span>
+<span class="keyword">public class</span> <span class="class-name">OrderStatusServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> resp)
+            <span class="keyword">throws</span> <span class="class-name">ServletException</span>, <span class="class-name">IOException</span> {
+        <span class="class-name">String</span> orderId = req.<span class="function">getParameter</span>(<span class="string">"orderId"</span>);
+        <span class="class-name">Order</span> order = orderService.<span class="function">findById</span>(<span class="class-name">Long</span>.<span class="function">valueOf</span>(orderId));
+
+        resp.<span class="function">setContentType</span>(<span class="string">"application/json"</span>);
+        resp.<span class="function">getWriter</span>().<span class="function">write</span>(objectMapper.<span class="function">writeValueAsString</span>(order));
+        <span class="comment">// You are directly responsible for parsing the parameter, choosing the
+        // content type, and serializing the response body by hand.</span>
+    }
+}</code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">order/OrderController.java</span></figcaption>
+                    <pre><code><span class="comment">// Spring MVC's DispatcherServlet is ITSELF a Servlet that implements
+// this exact contract, and delegates down to your annotated method</span>
+<span class="annotation">@GetMapping</span>(<span class="string">"/orders/{orderId}"</span>)
+<span class="keyword">public</span> <span class="class-name">OrderStatusResponse</span> <span class="function">getOrderStatus</span>(<span class="annotation">@PathVariable</span> <span class="class-name">Long</span> orderId) {
+    <span class="keyword">return</span> orderService.<span class="function">statusOf</span>(orderId);   <span class="comment">// a record, never the entity</span>
+    <span class="comment">// Same servlet lifecycle underneath — init/service/destroy still happen,
+    // parameter binding and JSON serialization are handled by the framework
+    // layer sitting on top of that same contract, not by a different mechanism.</span>
+}</code></pre>
+                </figure>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — THE SERVLET LIFECYCLE
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El ciclo de vida de un servlet: una instancia, tres métodos</h2>
+                <table>
+                    <thead>
+                        <tr><th>Fase</th><th>Método</th><th>Cuándo se llama</th><th>Uso típico</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>1</td><td><code>init()</code></td><td>Una vez, cuando se carga el servlet por primera vez</td><td>Preparar lo que compartirán todas las peticiones: cargar configuración, buscar un DataSource</td></tr>
+                        <tr><td>2</td><td><code>service()</code> → <code>doGet()</code>/<code>doPost()</code></td><td>Una vez por petición, en el hilo que asigne el contenedor</td><td>Atender la petición: aquí se ejecuta tu lógica</td></tr>
+                        <tr><td>3</td><td><code>destroy()</code></td><td>Una vez, cuando se descarga el servlet</td><td>Liberar lo que adquirió <code>init()</code>, detener el trabajo en segundo plano</td></tr>
+                    </tbody>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Crítico: una instancia, muchos hilos; los servlets deben ser seguros entre hilos</div>
+                    <p>El contenedor crea exactamente <strong>una instancia</strong> por servlet declarado y llama a su método <code>service()</code> desde <strong>varios hilos a la vez</strong> según llegan peticiones concurrentes. Un campo de instancia de un servlet es estado mutable compartido entre todas las peticiones concurrentes: es la fuente más habitual de bugs que solo aparecen con carga concurrente real y no al probar en local con una única petición.</p>
+                </div>
+
+                <pre><code><span class="comment">// BAD — instance field shared across every concurrent request</span>
+<span class="keyword">public class</span> <span class="class-name">UnsafeOrderServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+    <span class="keyword">private</span> <span class="class-name">String</span> currentCustomer;   <span class="comment">// ONE field, shared by every thread calling doGet concurrently</span>
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> resp) <span class="keyword">throws</span> <span class="class-name">IOException</span> {
+        currentCustomer = req.<span class="function">getParameter</span>(<span class="string">"customer"</span>);   <span class="comment">// Thread A sets "alice"...</span>
+        <span class="comment">// ...Thread B overwrites it with "bob" before Thread A reads it back below...</span>
+        resp.<span class="function">getWriter</span>().<span class="function">println</span>(<span class="string">"Orders for: "</span> + currentCustomer);   <span class="comment">// could print the WRONG customer</span>
+    }
+}
+
+<span class="comment">// GOOD — local variable, scoped to this single request/thread invocation</span>
+<span class="keyword">public class</span> <span class="class-name">SafeOrderServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> resp) <span class="keyword">throws</span> <span class="class-name">IOException</span> {
+        <span class="class-name">String</span> currentCustomer = req.<span class="function">getParameter</span>(<span class="string">"customer"</span>);   <span class="comment">// local — each thread gets its own</span>
+        resp.<span class="function">getWriter</span>().<span class="function">println</span>(<span class="string">"Orders for: "</span> + currentCustomer);
+    }
+}</code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Por esto importa la inyección con scope de petición en Spring</div>
+                    <p>Un <code>@RestController</code> de Spring es, por defecto, un <strong>singleton</strong>: la misma instancia atiende todas las peticiones concurrentes, igual que en el modelo de servlets de arriba. Cualquier campo que inyectes o asignes en un controlador se comparte del mismo modo que un campo de instancia en un servlet a pelo. Esa es la razón mecánica de fondo por la que los controladores no deben tener estado y deben recibir todo lo específico de la petición como parámetros del método y no en campos.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — FILTERS AND LISTENERS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Filtros y listeners: lógica transversal en el contenedor</h2>
+
+                <h3>Filtros: interceptar antes y después</h3>
+                <pre><code><span class="annotation">@WebFilter</span>(<span class="string">"/*"</span>)
+<span class="keyword">public class</span> <span class="class-name">RequestTimingFilter</span> <span class="keyword">implements</span> <span class="class-name">Filter</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">doFilter</span>(<span class="class-name">ServletRequest</span> request, <span class="class-name">ServletResponse</span> response, <span class="class-name">FilterChain</span> chain)
+            <span class="keyword">throws</span> <span class="class-name">IOException</span>, <span class="class-name">ServletException</span> {
+
+        <span class="keyword">long</span> start = <span class="class-name">System</span>.<span class="function">currentTimeMillis</span>();
+        <span class="keyword">try</span> {
+            chain.doFilter(request, response);  <span class="comment">// pass control on; without this call the servlet never runs</span>
+        } <span class="keyword">finally</span> {
+            <span class="keyword">long</span> duration = <span class="class-name">System</span>.<span class="function">currentTimeMillis</span>() - start;
+            log.<span class="function">info</span>(<span class="string">"Request completed in {}ms"</span>, duration);   <span class="comment">// finally — runs even if the chain throws</span>
+        }
+    }
+}</code></pre>
+
+                <p>Usos habituales: comprobar la autenticación antes de llegar a un recurso protegido, comprimir la respuesta, normalizar la codificación de caracteres y añadir cabeceras CORS, todos con su propia página en esta Biblia (<a href="../security/auth-vs-authz.html">Autenticación frente a autorización</a>, <a href="../web-concepts/cors.html">CORS</a>).</p>
+
+                <h3>Listeners: reaccionar a los eventos del ciclo de vida del contenedor</h3>
+                <pre><code><span class="annotation">@WebListener</span>
+<span class="keyword">public class</span> <span class="class-name">InventorySyncListener</span> <span class="keyword">implements</span> <span class="class-name">ServletContextListener</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">contextInitialized</span>(<span class="class-name">ServletContextEvent</span> event) {
+        <span class="comment">// Runs once when the application starts — start a background scheduler,
+        // warm a cache, verify required configuration is present</span>
+    }
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">contextDestroyed</span>(<span class="class-name">ServletContextEvent</span> event) {
+        <span class="comment">// Runs once during shutdown — stop background threads cleanly before
+        // the container finishes tearing down, so nothing is left running
+        // against resources that are about to disappear</span>
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — ASYNC SERVLETS AND VIRTUAL THREADS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Servlets asíncronos: el problema que los hilos virtuales resuelven hoy de otra forma</h2>
+                <p>Antes de Java 21, un servlet que atendía una operación larga (esperar una llamada lenta, mantener abierta una conexión para Server-Sent Events) ocupaba uno de los hilos de plataforma limitados del contenedor durante todo ese tiempo, exactamente el problema de escalado que se describe en <a href="app-server.html">¿Qué es un servidor de aplicaciones?</a>. <strong>Servlet 3.0</strong> introdujo el procesamiento asíncrono precisamente para evitarlo: el hilo del servlet entrega la petición y vuelve de inmediato, con lo que queda libre para atender otras, mientras el trabajo real termina en otro sitio y completa la respuesta más tarde.</p>
+
+                <pre><code><span class="annotation">@WebServlet</span>(urlPatterns = <span class="string">"/orders/*"</span>, asyncSupported = <span class="keyword">true</span>)
+<span class="keyword">public class</span> <span class="class-name">SlowReportServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">protected void</span> <span class="function">doGet</span>(<span class="class-name">HttpServletRequest</span> req, <span class="class-name">HttpServletResponse</span> resp) {
+        <span class="class-name">AsyncContext</span> asyncContext = req.startAsync();  <span class="comment">// the container thread is released when doGet() returns</span>
+        asyncContext.setTimeout(60_000);                <span class="comment">// without this, 30 seconds by default</span>
+
+        reportingExecutor.submit(() -&gt; {
+            <span class="comment">// Runs on a SEPARATE thread pool, not the container's request thread</span>
+            <span class="keyword">try</span> {
+                <span class="class-name">Report</span> report = reportService.generateSlowReport();  <span class="comment">// takes several seconds</span>
+                asyncContext.getResponse().setContentType(<span class="string">"application/json"</span>);
+                asyncContext.getResponse().getWriter().write(report.toJson());
+            } <span class="keyword">catch</span> (<span class="class-name">Exception</span> e) {
+                log.error(<span class="string">"Report failed"</span>, e);
+                ((<span class="class-name">HttpServletResponse</span>) asyncContext.getResponse()).setStatus(<span class="number">500</span>);
+            } finally {
+                asyncContext.complete();  <span class="comment">// on EVERY path, or the request hangs until the timeout</span>
+            }
+        });
+        <span class="comment">// doGet() returns here — the request thread is immediately free for other work</span>
+    }
+}</code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Por qué hace menos falta, aunque no está obsoleto, desde los hilos virtuales</div>
+                    <p>Los servlets asíncronos resuelven la escasez de hilos de plataforma moviendo a mano el trabajo del hilo de la petición a un executor aparte, a costa de una complejidad real: código con callbacks, gestión cuidadosa de las excepciones entre hilos y pérdida del contexto de la petición que el código síncrono tiene gratis. Además, todos los filtros que haya delante del servlet deben declarar también <code>asyncSupported</code>. Los hilos virtuales resuelven la misma escasez de otra forma: como un hilo virtual bloqueado en E/S no ocupa un hilo de plataforma, el código síncrono y bloqueante normal (un <code>doGet()</code> que llama directamente a un servicio lento) ya no necesita reescribirse como asíncrono para escalar. Los servlets asíncronos siguen siendo útiles en patrones asíncronos por naturaleza, al margen del coste de los hilos, como conexiones de Server-Sent Events muy largas o patrones cercanos a WebSocket, pero «mi código síncrono bloquea un pool de hilos» ya no es, por sí solo, un motivo para recurrir a esta API en Java 21+.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — POPULAR SERVLET CONTAINERS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Implementaciones populares de contenedores de servlets</h2>
+                <table>
+                    <thead>
+                        <tr><th>Contenedor</th><th>Tipo</th><th>Ideal para</th><th>Característica destacada</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><strong>Apache Tomcat</strong></td><td>Contenedor de servlets</td><td>La mayoría de las aplicaciones web Java; el predeterminado de Spring Boot</td><td>Muy documentado, explicado a fondo en <a href="tomcat.html">Visión general de Tomcat</a></td></tr>
+                        <tr><td><strong>Eclipse Jetty</strong></td><td>Contenedor de servlets</td><td>Escenarios embebidos, arranque rápido</td><td>Consumo reducido, popular para embeberlo en herramientas</td></tr>
+                        <tr><td><strong>Undertow</strong></td><td>Contenedor de servlets</td><td>Cargas no bloqueantes con mucha concurrencia</td><td>Construido sobre NIO desde el principio; es la base de WildFly. Spring Boot 4.0 retiró su soporte porque Undertow no tenía entonces una versión con Servlet 6.1; Undertow 2.4 la añadió, y Spring Boot 4.2 sigue sin incluirlo</td></tr>
+                        <tr><td><strong>GlassFish</strong></td><td>Servidor de aplicaciones completo</td><td>Probar pronto las versiones nuevas de Jakarta EE</td><td>Un proyecto de Eclipse, a menudo de los primeros compatibles con cada versión nueva de Jakarta EE</td></tr>
+                        <tr><td><strong>WildFly</strong></td><td>Servidor de aplicaciones completo</td><td>Aplicaciones empresariales con Jakarta EE</td><td>Modular, basado en Undertow, certificado para Jakarta EE</td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — THE JAVAX TO JAKARTA MIGRATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>La migración de paquetes de <code>javax</code> a <code>jakarta</code></h2>
+                <p>Oracle traspasó la gobernanza de Java EE a la Eclipse Foundation en 2017, y el proyecto pasó a llamarse Jakarta EE. Sin embargo, el cambio de nombre de los paquetes, que es lo que confunde a la gente, no ocurrió entonces: llegó después, con <strong>Jakarta EE 9</strong> en diciembre de 2020, porque Oracle conserva las marcas registradas de Java y los paquetes <code>javax</code> no se podían modificar sin un acuerdo. Se movieron los paquetes de todas las especificaciones, entre ellos <code>javax.servlet</code> a <code>jakarta.servlet</code>. Cualquier código, tutorial o dependencia escritos antes de ese momento usan el nombre antiguo; lo que se dirige a Tomcat 10+, Spring Boot 3+ o Jakarta EE 9+ usa el nuevo. Los dos son incompatibles en código fuente y en código compilado: no es un simple cambio de versión.</p>
+
+                <table>
+                    <thead>
+                        <tr><th>Versión de la especificación Servlet</th><th>Paquete</th><th>Entorno típico</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>4.0 y anteriores</td><td><code>javax.servlet</code></td><td>Tomcat 9 y anteriores, Spring Boot 2.x</td></tr>
+                        <tr><td><strong>5.0 y posteriores</strong></td><td><strong><code>jakarta.servlet</code></strong></td><td>Tomcat 10+, Spring Boot 3 (Tomcat 10.1) y 4 (Tomcat 11)</td></tr>
+                    </tbody>
+                </table>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Es una migración de verdad, no un simple buscar y reemplazar de imports</div>
+                    <p>Todas las dependencias del classpath, no solo tu código, necesitan una versión compatible con <code>jakarta.*</code>. Una sola librería de terceros basada en <code>javax.servlet</code> que se quede en una actualización a Tomcat 10+/Spring Boot 3+ falla en ejecución con <code>ClassNotFoundException</code> o con servlets que no se registran, sin avisar, y no con un error de compilación que detectarías pronto: revisa el árbol de dependencias completo, no solo tus imports, antes de intentar esta actualización.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Trata cada servlet (y cada controlador de Spring con el scope por defecto) como un singleton compartido entre peticiones concurrentes: guarda los datos de la petición en variables locales o parámetros, nunca en campos de instancia</li>
+                        <li>Llama a <code>chain.doFilter()</code> en todos los caminos del filtro que no rechacen la petición, y pon el código que deba ejecutarse después en un bloque <code>finally</code>, para que se ejecute también cuando algo posterior lance una excepción</li>
+                        <li>Libera los recursos adquiridos en <code>init()</code> en el <code>destroy()</code> correspondiente, o en el <code>contextDestroyed()</code> de un <code>ServletContextListener</code></li>
+                        <li>En Java 21+ con hilos virtuales, prefiere código síncrono y bloqueante normal a reescribir a mano servlets asíncronos, salvo que el patrón sea asíncrono por naturaleza (SSE, long polling)</li>
+                        <li>Audita el paquete que usa cada dependencia (<code>javax.*</code> o <code>jakarta.*</code>) antes de actualizar a Tomcat 10+/Spring Boot 3+, no solo tu propio código</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No guardes estado de una petición o de un usuario en los campos de instancia de un servlet (ni de un controlador singleton): es estado mutable compartido entre todas las peticiones concurrentes</li>
+                        <li>No recurras a <code>AsyncContext</code> solo para «no bloquear un hilo» en Java 21+: los hilos virtuales resuelven ese problema concreto con un código mucho más sencillo</li>
+                        <li>No des por hecho que pasar de <code>javax</code> a <code>jakarta</code> es un cambio mecánico de imports: comprueba antes que todas las dependencias de terceros admiten el nombre nuevo</li>
+                        <li>No olvides llamar a <code>asyncContext.complete()</code> en todos los caminos de un servlet asíncrono: si falta una llamada, la petición se queda colgada hasta que vence el timeout</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Cuántas instancias de una clase servlet crea el contenedor y qué implica para la seguridad entre hilos?</summary>
+                        <p>Exactamente una por declaración (la misma clase declarada dos veces en <code>web.xml</code> con dos nombres da dos). El contenedor llama al método <code>service()</code> de esa única instancia desde varios hilos a la vez según llegan las peticiones, así que cualquier campo de instancia es estado mutable compartido entre todas las peticiones concurrentes. Los datos específicos de una petición deben guardarse en variables locales dentro del método, nunca en campos de instancia.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cuáles son los tres métodos del ciclo de vida de un servlet y cuándo se llama a cada uno?</summary>
+                        <p><code>init()</code> se llama una vez, cuando se carga el servlet por primera vez: es el sitio para adquirir recursos. <code>service()</code> (que reparte a <code>doGet</code>/<code>doPost</code>/etc.) se llama una vez por petición, quizá desde muchos hilos a la vez. <code>destroy()</code> se llama una vez, cuando se descarga el servlet: es el sitio para liberar los recursos adquiridos en <code>init()</code>.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Qué es un filtro y en qué se diferencia de un servlet?</summary>
+                        <p>Un filtro intercepta la petición antes de que llegue a un servlet y la respuesta después de que el servlet la genere, y está pensado para la lógica transversal (logging, comprobaciones de autenticación, compresión) que se aplica a muchas URL y no a un método concreto. A diferencia de un servlet, un filtro no genera el contenido de la respuesta: llama a <code>chain.doFilter()</code> para ceder el control (o corta la cadena a propósito, por ejemplo, para rechazar una petición sin autenticar).</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Un equipo que migra de Spring Boot 2.x a 3.x informa de que una librería de terceros lanza <code>ClassNotFoundException</code> en ejecución, sin errores de compilación. ¿Cuál es la causa más probable?</summary>
+                        <p>Casi con toda seguridad, la librería sigue usando el paquete <code>javax.servlet</code>, mientras que Spring Boot 3 y 4 funcionan sobre Tomcat 10.1 y 11, que implementan <code>jakarta.servlet</code>. Como <code>javax.*</code> y <code>jakarta.*</code> son paquetes completamente distintos, no versiones distintas del mismo paquete, una dependencia compilada contra el nombre antiguo puede compilar sin problemas junto a tu código (que no hace referencia directa a sus clases relacionadas con servlets), pero falla en ejecución en cuanto el contenedor intenta cargar una clase que depende de un tipo <code>javax.servlet</code> que ya no existe en el classpath de Jakarta EE 9+. La solución es buscar una versión compatible con <code>jakarta</code> de esa dependencia concreta, no un bug en tu código migrado.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué existían los servlets asíncronos antes de Java 21 y por qué los hilos virtuales reducen, pero no eliminan, la necesidad de esa API?</summary>
+                        <p>Antes de los hilos virtuales, cada petición en curso, incluida la que solo esperaba una llamada lenta, ocupaba uno de los hilos de plataforma limitados del contenedor durante toda la llamada. Los servlets asíncronos (<code>AsyncContext</code>) lo evitaban haciendo que el hilo de la petición entregara el trabajo a un executor aparte y volviera de inmediato, a costa de código con callbacks y de gestionar a mano el ciclo de vida (hay que llamar a <code>complete()</code> en todos los caminos). Los hilos virtuales eliminan la escasez que motivó este patrón: un hilo virtual bloqueado en E/S libera automáticamente su hilo de plataforma, así que el código síncrono y bloqueante normal escala como lo hacía el asíncrono, sin la complejidad añadida. Lo que no sustituyen son los patrones asíncronos por naturaleza (una conexión de Server-Sent Events abierta indefinidamente, o un callback que dispara un evento externo y no una llamada bloqueante), donde el modelo asíncrono no es un parche para la escasez de hilos, sino la forma correcta del propio problema.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un <code>@RestController</code> de Spring tiene un campo de instancia mutable que guarda el «último pedido procesado» entre peticiones y, bajo carga, a veces aparece en la respuesta un pedido equivocado. Explica la causa de fondo con el modelo de servlets.</summary>
+                        <p>Un bean de Spring con el scope por defecto, incluido un controlador, es un singleton: una única instancia atiende todas las peticiones HTTP concurrentes, igual que el propio contenedor de servlets crea una única instancia de cada clase servlet. Un campo de instancia en ese singleton es, por tanto, estado mutable compartido entre todos los hilos que el contenedor usa en ese momento para atender peticiones concurrentes distintas: el hilo de una petición puede sobrescribir el campo antes de que el de otra lo lea, y produce justo el síntoma descrito de datos cruzados. La solución es idéntica a la del servlet a pelo: mover el dato a una variable local limitada a la petición que se atiende o, si de verdad hay que conservar el estado más allá de una llamada, a un bean con scope explícito de petición o de sesión, no a un campo de un singleton.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="app-server.html" class="related-link"><span class="related-icon">🖥️</span>¿Qué es un servidor de aplicaciones?</a> <a href="tomcat.html" class="related-link"><span class="related-icon">🐱</span>Visión general de Tomcat</a> <a href="war-jar.html" class="related-link"><span class="related-icon">🗜️</span>Ficheros WAR frente a JAR</a> <a href="web-xml.html" class="related-link"><span class="related-icon">📄</span>Descriptores de despliegue</a> <a href="context.html" class="related-link"><span class="related-icon">🚀</span>Contexto y despliegue</a> <a href="../jakarta-ee/servlets-jsp.html" class="related-link"><span class="related-icon">☕</span>Servlets y JSP</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>

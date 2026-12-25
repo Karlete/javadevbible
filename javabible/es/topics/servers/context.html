@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contexto de servlets, classloaders y despliegue - JavaDev Bible</title>
+    <meta name="description" content="La frontera de aislamiento de una aplicación desplegada: classloaders, estrategias de despliegue y la fuga que causa la falta de contextDestroyed().">
+    <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/context.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/servers/context.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/servers/context.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/servers/context.html">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="JavaDev Bible">
+    <meta property="og:title" content="Contexto de servlets, classloaders y despliegue">
+    <meta property="og:description" content="La frontera de aislamiento de una aplicación desplegada: classloaders, estrategias de despliegue y la fuga que causa la falta de contextDestroyed().">
+    <meta property="og:url" content="https://karlete.github.io/javadevbible/javabible/es/topics/servers/context.html">
+    <meta property="og:image" content="https://karlete.github.io/javadevbible/javabible/img/og-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="JavaDev Bible — base de conocimiento para desarrolladores Java">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../../../favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../../../css/main.css?v=5beb2ef5">
+    <link rel="stylesheet" href="../../../css/syntax-highlighting.css?v=6c3a910b">
+    <link rel="stylesheet" href="../../../css/toc.css?v=feacd462">
+    <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "TechArticle",
+              "headline": "Contexto y despliegue",
+              "name": "Contexto de servlets, classloaders y despliegue",
+              "description": "La frontera de aislamiento de una aplicación desplegada: classloaders, estrategias de despliegue y la fuga que causa la falta de contextDestroyed().",
+              "url": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/context.html",
+              "image": "https://karlete.github.io/javadevbible/javabible/img/og-card.jpg",
+              "inLanguage": "es",
+              "articleSection": "Servidores de aplicaciones y despliegue",
+              "isPartOf": {
+                "@type": "WebSite",
+                "name": "JavaDev Bible",
+                "url": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Inicio",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Servidores de aplicaciones y despliegue",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/index.html#servers"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Contexto y despliegue",
+                  "item": "https://karlete.github.io/javadevbible/javabible/es/topics/servers/context.html"
+                }
+              ]
+            }
+          ]
+        }
+    </script>
+</head>
+<body class="topic-page">
+    <header class="topic-header">
+        <div class="header-content">
+            <nav class="breadcrumb">
+                <a href="../../index.html">Inicio</a> / <a href="../../index.html#servers">Servidores de aplicaciones y despliegue</a> / Contexto y despliegue
+            </nav>
+            <h1>Contexto y despliegue</h1>
+            <p class="topic-subtitle">La frontera de aislamiento dentro de la que vive una aplicación en marcha: cómo funcionan los classloaders, estrategias de despliegue y la fuga de memoria que causa la falta de contextDestroyed()</p>
+            <p class="reviewed-stamp">Comprobado con Tomcat 11.0 · Spring Boot 4.2 — <time datetime="2026-12-25">diciembre de 2026</time></p>
+            <a href="../../index.html#servers" class="back-btn">&larr; Volver al índice</a>
+        </div>
+    </header>
+
+    <div class="topic-layout">
+
+        <aside class="toc-sidebar" id="toc-sidebar" aria-label="Índice de contenidos">
+            <div class="toc-header">
+                <span class="toc-title">En esta página</span>
+                <button class="toc-toggle" id="toc-toggle" aria-expanded="true" aria-controls="toc-nav"
+                    aria-label="Contraer el índice de contenidos" title="Contraer / Expandir">
+                    <span class="toc-icon" aria-hidden="true">▲</span>
+                </button>
+            </div>
+            <nav class="toc-nav" id="toc-nav" aria-label="Navegación por la página"></nav>
+        </aside>
+
+        <main class="topic-content">
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 0 — WHAT IS THIS AND WHY
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>¿Qué es un contexto y por qué lo necesita el despliegue?</h2>
+                <p>Las páginas anteriores de este tema describen piezas de la maquinaria: el contenedor, el formato del archivo, la configuración XML. Un <strong>contexto</strong> es donde todo eso se convierte en una aplicación en marcha, aislada y con su propia dirección: es la representación que tiene el contenedor en ejecución de un único WAR desplegado, con su propio espacio de URL, su propio classloader y su propio objeto <code>ServletContext</code>. Sin un contexto, una aplicación compilada no es más que bytes en un directorio: nada le da una URL, nada aísla sus clases de las de otra aplicación y nada gestiona su arranque y su parada con independencia del resto del servidor.</p>
+
+                <figure class="code-file is-before">
+                    <figcaption><span class="code-label">Antes</span> <span class="code-path">target/ — antes del despliegue</span></figcaption>
+                    <pre><code><span class="comment">// Compiled classes and a WAR file, addressable by nothing</span>
+target/shop.war
+<span class="comment">// This file has no URL, no running classloader, no lifecycle. It's inert.</span></code></pre>
+                </figure>
+
+                <figure class="code-file is-after">
+                    <figcaption><span class="code-label">Después</span> <span class="code-path">Tomcat — después del despliegue</span></figcaption>
+                    <pre><code><span class="comment">// The container creates a Context from it</span>
+<span class="comment">$ cp target/shop.war /opt/tomcat/webapps/</span>
+<span class="comment">// The container now maintains, for this one application specifically:
+//   - a context path:      /shop
+//   - an isolated classloader: WEB-INF/classes and WEB-INF/lib resolve
+//     here first, independent of any other deployed application
+//   - a live ServletContext object your code can query at runtime
+//   - a start/stop/reload lifecycle independent of every other Context
+// http://localhost:8080/shop/products/list is now a real, addressable request</span></code></pre>
+                </figure>
+
+                <h3>Leer la ruta de contexto en una URL</h3>
+                <pre><code>http://localhost:8080/shop/products/list
+       └─────┬──────┘└─┬─┘└─────┬──────┘
+         Host:Port  Context  Path within
+                    path     the application
+
+<span class="comment"># shop.war → context path /shop (the WAR's filename determines this by default)</span></code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 1 — THE SERVLETCONTEXT OBJECT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>El objeto <code>ServletContext</code></h2>
+                <pre><code><span class="keyword">public class</span> <span class="class-name">CatalogServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">init</span>() <span class="keyword">throws</span> <span class="class-name">ServletException</span> {
+        <span class="class-name">ServletContext</span> ctx = <span class="function">getServletContext</span>();
+
+        <span class="class-name">String</span> adminEmail = ctx.<span class="function">getInitParameter</span>(<span class="string">"admin.email"</span>);          <span class="comment">// from web.xml &lt;context-param&gt;</span>
+        ctx.<span class="function">setAttribute</span>(<span class="string">"catalogCache"</span>, <span class="keyword">new</span> <span class="class-name">CatalogCache</span>());        <span class="comment">// shared across every servlet in this Context</span>
+        <span class="class-name">String</span> imagesDir = ctx.getRealPath(<span class="string">"/images"</span>);                  <span class="comment">// path on disk, or null if the WAR is not unpacked</span>
+        <span class="comment">// never store uploads there: the next deploy deletes the directory</span>
+        ctx.<span class="function">log</span>(<span class="string">"CatalogServlet initialized"</span>);                              <span class="comment">// writes to this Context's own log</span>
+    }
+}</code></pre>
+
+                <table>
+                    <thead>
+                        <tr><th>Scope</th><th>Objeto</th><th>Duración</th><th>Úsalo para</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><strong>Aplicación</strong></td><td><code>ServletContext</code></td><td>Toda la vida del contexto</td><td>Configuración, cachés compartidas, recursos visibles para todas las peticiones</td></tr>
+                        <tr><td><strong>Sesión</strong></td><td><code>HttpSession</code></td><td>La sesión de un usuario</td><td>Estado del login, carrito de la compra; consulta <a href="../security/session-mgmt.html">Gestión de sesiones</a></td></tr>
+                        <tr><td><strong>Petición</strong></td><td><code>HttpServletRequest</code></td><td>Una única petición</td><td>Datos de formularios, parámetros de la petición</td></tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 2 — DEPLOYMENT METHODS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Métodos de despliegue</h2>
+
+                <h3>Copiar el WAR (lo más habitual con una única instancia)</h3>
+                <pre><code>cp shop.war <span class="string">$CATALINA_HOME</span>/webapps/
+<span class="comment"># Detected, extracted to webapps/shop/, deployed, live at /shop</span></code></pre>
+
+                <h3>Directorio descomprimido (comodidad para desarrollo)</h3>
+                <pre><code>webapps/shop/
+├── WEB-INF/{web.xml, classes/, lib/}
+├── index.html
+└── css/
+<span class="comment"># Edit files directly without rebuilding the WAR — faster iteration locally,
+# not a pattern to rely on for any real deployment</span></code></pre>
+
+                <h3>Fichero XML de contexto (configuración por aplicación, fuera de <code>web.xml</code>)</h3>
+                <pre><code><span class="comment">&lt;!-- $CATALINA_BASE/conf/Catalina/localhost/shop.xml --&gt;</span>
+&lt;<span class="keyword">Context</span> docBase=<span class="string">"/path/to/shop.war"</span> reloadable=<span class="string">"false"</span>&gt;
+    &lt;<span class="keyword">Resource</span> name=<span class="string">"jdbc/shopDB"</span> auth=<span class="string">"Container"</span> type=<span class="string">"javax.sql.DataSource"</span>
+              driverClassName=<span class="string">"org.postgresql.Driver"</span>
+              url=<span class="string">"jdbc:postgresql://db.internal:5432/shop"</span>
+              username=<span class="string">"${DB_USER}"</span> password=<span class="string">"${DB_PASSWORD}"</span>
+              maxTotal=<span class="string">"100"</span> maxIdle=<span class="string">"30"</span>/&gt;
+    &lt;<span class="keyword">Environment</span> name=<span class="string">"maxUploadSize"</span> value=<span class="string">"10485760"</span> type=<span class="string">"java.lang.Integer"</span>/&gt;
+&lt;/Context&gt;</code></pre>
+
+                <h3>Tomcat Manager</h3>
+                <pre><code><span class="comment"># http://localhost:8080/manager/html — GUI deployment
+# Or the text interface, scriptable from CI:</span>
+curl -u deploy-bot:<span class="string">${MANAGER_PASSWORD}</span> \
+     -T shop.war \
+     <span class="string">"http://localhost:8080/manager/text/deploy?path=/shop&amp;update=true"</span>
+<span class="comment"># deploy-bot needs the manager-script role. Credential hardening for this
+# account is covered on Tomcat Overview — narrow role, hashed password, IP range</span></code></pre>
+
+                <div class="info-box note">
+                    <div class="info-box-title">Los plugins de Maven específicos para Tomcat son legacy</div>
+                    <p>Las guías antiguas mencionan <code>tomcat7-maven-plugin</code> (<code>mvn tomcat7:deploy</code>) para este mismo proceso. Ha tenido poco mantenimiento en los últimos años; los equivalentes más actuales son una imagen de contenedor con el WAR dentro o una llamada directa a la interfaz de texto del Manager desde CI, como se muestra arriba.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 3 — JNDI RESOURCES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buscar recursos JNDI</h2>
+                <p>El <code>&lt;Resource&gt;</code> declarado en el XML de contexto de arriba es exactamente el mecanismo que se menciona en <a href="app-server.html">¿Qué es un servidor de aplicaciones?</a>: el servidor es dueño de los datos reales de la conexión, y el código de la aplicación busca el recurso por su nombre en lugar de escribirlos a mano.</p>
+
+                <pre><code><span class="keyword">public class</span> <span class="class-name">CatalogServlet</span> <span class="keyword">extends</span> <span class="class-name">HttpServlet</span> {
+
+    <span class="keyword">private</span> <span class="class-name">DataSource</span> dataSource;
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">init</span>() <span class="keyword">throws</span> <span class="class-name">ServletException</span> {
+        <span class="keyword">try</span> {
+            <span class="class-name">Context</span> initCtx = <span class="keyword">new</span> <span class="class-name">InitialContext</span>();
+            <span class="class-name">Context</span> envCtx = (<span class="class-name">Context</span>) initCtx.<span class="function">lookup</span>(<span class="string">"java:comp/env"</span>);
+            dataSource = (<span class="class-name">DataSource</span>) envCtx.<span class="function">lookup</span>(<span class="string">"jdbc/shopDB"</span>);
+        } <span class="keyword">catch</span> (<span class="class-name">NamingException</span> e) {
+            <span class="keyword">throw new</span> <span class="class-name">ServletException</span>(<span class="string">"Cannot find DataSource"</span>, e);
+        }
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 4 — HOT DEPLOYMENT
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Despliegue en caliente</h2>
+                <pre><code><span class="comment">&lt;!-- context.xml or server.xml Host element --&gt;</span>
+&lt;<span class="keyword">Context</span> reloadable=<span class="string">"true"</span>&gt;   <span class="comment">&lt;!-- watches WEB-INF/classes and WEB-INF/lib for changes --&gt;</span>
+&lt;/Context&gt;</code></pre>
+
+                <div class="info-box warning">
+                    <div class="info-box-title">Nunca <code>reloadable="true"</code> en producción</div>
+                    <p>Provoca justo el riesgo de fuga de classloader que se explica por completo más adelante en esta página (el recolector no puede liberar un classloader antiguo mientras algo lo siga referenciando), añade un consumo de CPU constante por vigilar el sistema de ficheros y hace impredecible el momento de la recarga con tráfico real. Existe solo como comodidad para el desarrollo local.</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 5 — PRODUCTION DEPLOYMENT STRATEGIES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Estrategias de despliegue en producción</h2>
+
+                <h3>Sustituir la versión (sencillo, con un breve corte)</h3>
+                <pre><code><span class="comment"># update=true undeploys the running version, then deploys and starts the new one.
+# Between the two, requests to /shop get a 404</span>
+curl -u deploy-bot:${MANAGER_PASSWORD} -T shop.war \
+     <span class="string">"http://localhost:8080/manager/text/deploy?path=/shop&amp;update=true"</span></code></pre>
+
+                <h3>Despliegue en paralelo (sin cortes, específico de Tomcat)</h3>
+                <pre><code><span class="comment"># Version in the filename: appname##version.war
+shop##001.war   → the currently active version
+shop##002.war   → the new version, deployed alongside it
+
+# Existing sessions continue on their original version; requests without a
+# session go to the newest one. Versions are compared as text, not as numbers:
+# keep the leading zeros, because "10" sorts before "9".
+# The old version stays deployed unless the Host in server.xml says otherwise:</span>
+&lt;Host name=<span class="string">"localhost"</span> appBase=<span class="string">"webapps"</span> autoDeploy=<span class="string">"true"</span> undeployOldVersions=<span class="string">"true"</span>&gt;</code></pre>
+
+                <h3>Despliegue blue-green (dos entornos completos, rollback inmediato)</h3>
+                <pre><code><span class="comment"># BLUE (current) stays serving traffic while GREEN (new version) is deployed
+# and tested independently. A load balancer switch moves traffic to GREEN;
+# BLUE stays warm and ready for an instant rollback if GREEN misbehaves.</span></code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Si usas Spring Boot embebido con Kubernetes, esto ya lo tienes resuelto de otra forma</div>
+                    <p>Las tres estrategias de arriba son propias de una instancia de Tomcat tradicional, externa, que gestiona directamente los despliegues de WAR. Una aplicación Spring Boot embebida en Kubernetes consigue el mismo objetivo de cero cortes con un mecanismo completamente distinto: sustitución gradual de pods, una readiness probe, una pausa <code>preStop</code> y graceful shutdown (predeterminado desde Spring Boot 3.4), todo explicado en <a href="app-server.html">¿Qué es un servidor de aplicaciones?</a>. Qué modelo se aplica depende por completo de la topología de despliegue que use tu aplicación (servidor externo o contenedor embebido).</p>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 6 — CLASSLOADING AND ISOLATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Carga de clases y aislamiento, y la fuga de memoria que se deriva</h2>
+                <pre><code><span class="comment">Bootstrap ClassLoader
+    └── System ClassLoader
+        └── Common ClassLoader ($CATALINA_HOME/lib — shared across ALL apps)
+            ├── WebApp1 ClassLoader (WEB-INF/classes, WEB-INF/lib)
+            ├── WebApp2 ClassLoader (WEB-INF/classes, WEB-INF/lib)
+            └── WebApp3 ClassLoader (WEB-INF/classes, WEB-INF/lib)</span>
+
+<span class="comment">// Each Context gets its OWN classloader, which looks in the WAR before asking</span>
+<span class="comment">// the shared Common one (JDK classes and the Jakarta EE APIs always come from</span>
+<span class="comment">// above). Two apps can depend on conflicting versions of the same library</span>
+<span class="comment">// without interfering — the scenario described on Tomcat Overview.</span></code></pre>
+
+                <div class="info-box important">
+                    <div class="info-box-title">Por qué a veces el recolector nunca libera el classloader de un contexto retirado</div>
+                    <p>Al retirar un contexto, todo su classloader, con cada clase y cada campo estático cargados a través de él, debería quedar disponible para el recolector de basura. No ocurre si algo <em>fuera</em> de ese contexto conserva una referencia hacia dentro: un driver JDBC registrado en la lista estática de <code>DriverManager</code>, común a toda la JVM; un hilo que la aplicación arrancó y nunca detuvo (sea daemon o no); o un valor de <code>ThreadLocal</code> olvidado en un hilo que pertenece al pool compartido del contenedor y no solo a este contexto. Cualquiera de ellos mantiene viva una cadena de referencias hasta el classloader antiguo, y la JVM no puede liberar un classloader mientras algo apunte a él: los redespliegues en caliente repetidos lo agravan hasta agotar el Metaspace. Tomcat repara parte de esto al detener un contexto: da de baja los drivers JDBC olvidados y registra un aviso por cada fuga que encuentra. Trata esos avisos como bugs que hay que corregir. Es exactamente la misma causa de fondo que la fuga del <code>static Set&lt;Session&gt;</code> descrita en <a href="../web-concepts/websocket.html">WebSockets</a>: algo externo al ciclo de vida del contexto ha sobrevivido al propio contexto.</p>
+                </div>
+
+                <pre><code><span class="annotation">@WebListener</span>
+<span class="keyword">public class</span> <span class="class-name">CleanupListener</span> <span class="keyword">implements</span> <span class="class-name">ServletContextListener</span> {
+
+    <span class="annotation">@Override</span>
+    <span class="keyword">public void</span> <span class="function">contextDestroyed</span>(<span class="class-name">ServletContextEvent</span> event) {
+        executorService.shutdownNow();   <span class="comment">// stop any thread this Context started</span>
+        connectionPool.close();          <span class="comment">// before removing the driver it uses</span>
+
+        <span class="comment">// Deregister the JDBC drivers THIS application loaded. DriverManager's</span>
+        <span class="comment">// list is JVM-wide: a driver in Tomcat's lib/ is shared with other</span>
+        <span class="comment">// applications, and removing it would break them, hence the check</span>
+        <span class="class-name">ClassLoader</span> mine = getClass().getClassLoader();
+        <span class="keyword">for</span> (<span class="class-name">Driver</span> driver : <span class="class-name">Collections</span>.list(<span class="class-name">DriverManager</span>.getDrivers())) {
+            <span class="keyword">if</span> (driver.getClass().getClassLoader() != mine) continue;
+            <span class="keyword">try</span> {
+                <span class="class-name">DriverManager</span>.deregisterDriver(driver);
+            } <span class="keyword">catch</span> (<span class="class-name">SQLException</span> e) {
+                log.warn(<span class="string">"Error deregistering driver"</span>, e);
+            }
+        }
+    }
+}</code></pre>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 7 — SPRING BOOT CONTEXT CONFIGURATION
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Configuración del contexto en Spring Boot</h2>
+                <pre><code><span class="comment"># application.yml</span>
+server:
+  port: <span class="number">8080</span>
+  servlet:
+    context-path: /shop
+    session:
+      timeout: 30m
+      cookie:
+        http-only: <span class="keyword">true</span>
+        secure: <span class="keyword">true</span>
+  tomcat:
+    threads:
+      max: <span class="number">200</span>
+      min-spare: <span class="number">10</span></code></pre>
+
+                <p>El refuerzo de la cookie de sesión sigue aquí el mismo razonamiento que en <a href="../security/session-mgmt.html">Gestión de sesiones</a>; el tamaño del pool de hilos y cuándo preferir los hilos virtuales (con los que <code>server.tomcat.threads.max</code> deja de aplicarse) se explican a fondo en <a href="app-server.html">¿Qué es un servidor de aplicaciones?</a>.</p>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 8 — BEST PRACTICES
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Buenas prácticas y errores comunes</h2>
+
+                <div class="best-practices">
+                    <h3>✅ Haz</h3>
+                    <ul>
+                        <li>Libera en <code>contextDestroyed()</code> todo lo que haya adquirido el código del propio contexto: hilos, registros de drivers JDBC, pools de conexiones</li>
+                        <li>Usa variables de entorno para las credenciales en los recursos del XML de contexto, nunca texto plano escrito a mano</li>
+                        <li>Elige una estrategia de despliegue acorde con tu topología real: en paralelo o blue-green para un Tomcat externo; gradual con graceful shutdown para Spring Boot embebido en Kubernetes</li>
+                        <li>Limita <code>reloadable="true"</code> estrictamente al desarrollo local</li>
+                        <li>En una aplicación Spring Boot, prefiere <code>server.servlet.context-path</code> en <code>application.yml</code> a cualquier configuración de contexto en XML</li>
+                    </ul>
+
+                    <h3>❌ No hagas</h3>
+                    <ul>
+                        <li>No dejes sin liberar un hilo en segundo plano o un driver JDBC registrado al cerrar un contexto: impide, sin avisar, que se libere todo el classloader de ese contexto</li>
+                        <li>No actives <code>reloadable="true"</code> en ningún sitio cercano al tráfico de producción</li>
+                        <li>No des por hecho que una estrategia de despliegue propia de Tomcat (en paralelo, desplegar a través del Manager) sirve para una aplicación Spring Boot embebida en Kubernetes: los mecanismos son distintos y se explican aparte</li>
+                        <li>No escribas credenciales de base de datos a mano en un <code>&lt;Resource&gt;</code> del XML de contexto: usa variables de entorno o un gestor de secretos</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- ═══════════════════════════════════════════
+                 SECTION 9 — INTERVIEW QUESTIONS
+            ════════════════════════════════════════════ -->
+            <section class="content-section">
+                <h2>Preguntas de entrevista</h2>
+
+                <div class="info-box note">
+                    <div class="info-box-title">🎓 Nivel junior</div>
+                    <details class="qa">
+                        <summary>¿Qué es un contexto y qué aísla?</summary>
+                        <p>Un contexto es la representación que tiene el contenedor en ejecución de una aplicación web desplegada: tiene su propia ruta de contexto en la URL, su propio classloader (que la aísla de las clases de otras aplicaciones) y su propio objeto <code>ServletContext</code>, y se puede arrancar, detener o recargar con independencia de las demás aplicaciones desplegadas.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Cómo determina el nombre de un WAR su ruta de contexto?</summary>
+                        <p>Por defecto, el nombre del fichero (sin la extensión <code>.war</code>) se convierte en la ruta de contexto. <code>shop.war</code> se despliega en <code>/shop</code>; <code>ROOT.war</code>, en la ruta raíz <code>/</code>.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué se desaconseja <code>reloadable="true"</code> en producción?</summary>
+                        <p>Hace que Tomcat vigile continuamente los cambios en <code>WEB-INF/classes</code> y <code>WEB-INF/lib</code>, lo que añade un consumo de CPU constante, y arriesga fugas de classloader por las recargas repetidas. Los despliegues de producción reales usan una de las estrategias explícitas (sustituir el WAR, despliegue en paralelo, blue-green).</p>
+                    </details>
+                </div>
+
+                <div class="info-box important">
+                    <div class="info-box-title">🔥 Nivel senior</div>
+                    <details class="qa">
+                        <summary>Una aplicación se ha redesplegado en caliente decenas de veces en un entorno de staging que lleva mucho tiempo en marcha, y el uso de Metaspace no deja de subir hasta un <code>OutOfMemoryError</code>. El heap de la aplicación parece estar bien. Diagnostica la causa probable.</summary>
+                        <p>Es la señal de una fuga de classloader: cada redespliegue en caliente debería dejar disponible para el recolector todo el classloader del contexto anterior, con cada clase cargada a través de él, pero algo ajeno al ciclo de vida de ese contexto conserva una referencia viva hacia él. Los culpables más habituales son un driver JDBC registrado en la lista estática de <code>DriverManager</code>, común a toda la JVM, y nunca dado de baja; un hilo arrancado por la aplicación que sobrevive al contexto; o un valor de <code>ThreadLocal</code> puesto en un hilo del pool compartido del contenedor y nunca borrado. Como lo que sube es Metaspace (donde viven los metadatos del classloader) y no el heap de objetos, la solución es un <code>ServletContextListener.contextDestroyed()</code> que libere de forma simétrica todo lo que adquirió <code>contextInitialized()</code>; un análisis del heap dump que muestre varias instancias retenidas de <code>WebappClassLoader</code> confirma directamente el diagnóstico.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>¿Por qué el despliegue en paralelo (<code>shop##001.war</code> / <code>shop##002.war</code>) consigue cero cortes sin un balanceador de carga, mientras que blue-green necesita uno?</summary>
+                        <p>El despliegue en paralelo se apoya directamente en el mecanismo de contextos: Tomcat trata cada sufijo de versión como un contexto distinto que comparte la misma ruta, dirige las sesiones existentes a la versión en la que empezaron y envía las peticiones sin sesión a la versión más reciente, todo dentro de una única instancia de Tomcat. El despliegue blue-green opera un nivel por encima: dos entornos completamente separados (quizá instancias de servidor o contenedores distintos), con el tráfico controlado desde fuera por el cambio en un balanceador de carga o proxy inverso. El despliegue en paralelo es el mecanismo propio de Tomcat, consciente de las sesiones, para una sola instancia; blue-green es un patrón de infraestructura que funciona igual sea lo que sea lo que se ejecute en cada entorno.</p>
+                    </details>
+
+                    <details class="qa">
+                        <summary>Un equipo pregunta si el despliegue en paralelo de Tomcat le ayudará a desplegar sin cortes su aplicación Spring Boot en Kubernetes. ¿Qué le dices?</summary>
+                        <p>El despliegue en paralelo es una característica de la gestión de Host/Context del propio Tomcat para varias versiones de un WAR dentro de una única instancia. No tiene equivalente en una aplicación Spring Boot embebida, donde cada pod de Kubernetes ejecuta exactamente una instancia de una única versión y «varias versiones en un contexto» no encaja con cómo funciona el modelo embebido. El mecanismo correcto para esa topología es el despliegue gradual de Kubernetes: los pods nuevos, con la versión nueva, arrancan y pasan su readiness probe antes de que se terminen los antiguos, una pausa <code>preStop</code> da tiempo al balanceador para dejar de enviar tráfico al pod que se cierra, y el graceful shutdown (predeterminado desde Spring Boot 3.4) le permite terminar las peticiones en curso. Es un mecanismo totalmente distinto que logra el mismo objetivo de cero cortes en otra capa de la pila.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- RELATED TOPICS -->
+            <section class="related-topics">
+                <h3>Temas relacionados</h3>
+                <p class="related-intro">Sigue tu camino por Java:</p>
+                <div class="related-links">
+                    <a href="app-server.html" class="related-link"><span class="related-icon">🖥️</span>¿Qué es un servidor de aplicaciones?</a> <a href="servlet-container.html" class="related-link"><span class="related-icon">📦</span>Contenedores de servlets</a> <a href="tomcat.html" class="related-link"><span class="related-icon">🐱</span>Visión general de Tomcat</a> <a href="war-jar.html" class="related-link"><span class="related-icon">🗜️</span>Ficheros WAR frente a JAR</a> <a href="web-xml.html" class="related-link"><span class="related-icon">📄</span>Descriptores de despliegue</a> <a href="../../project.html" class="related-link"><span class="related-icon">🛒</span>El proyecto de la tienda</a>
+                </div>
+            </section>
+
+        </main>
+
+    </div><!-- /.topic-layout -->
+
+    <footer class="site-footer">
+        <p>&copy; 2026 JavaDev Bible · <a href="../../about.html">Acerca de</a></p>
+    </footer>
+
+    <script src="../../../js/navigation.js?v=90c97049"></script>
+    <script src="../../../js/toc.js?v=3c37b7a9"></script>
+</body>
+</html>
