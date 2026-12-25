@@ -6,6 +6,9 @@
     <title>Java Version Compatibility &amp; Class File Versions - JavaDev Bible</title>
     <meta name="description" content="How the JVM actually enforces the class file version it will and won't load — the exact mechanism behind UnsupportedClassVersionError">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/java-versions/version-compatibility.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/java-versions/version-compatibility.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/java-versions/version-compatibility.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/java-versions/version-compatibility.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Version Compatibility &amp; Class File Versions">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Version Compatibility</h1>
             <p class="topic-subtitle">How the JVM actually enforces the class file version it will and won't load — the exact mechanism behind UnsupportedClassVersionError</p>
+            <p class="reviewed-stamp">Checked against Java 25 · Java 27 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#versions" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -107,33 +111,33 @@
                     some and rejects others. Every class file carries an explicit major
                     version number, and the rule the JVM enforces is strict and
                     one-directional — a JVM runs class files from its own version or
-                    <em>earlier</em>, never later. There's no negotiation, no partial
-                    compatibility, no "it might work" — the check happens at class-loading
-                    time, before a single instruction of your code executes.</p>
+                    <em>earlier</em>, never later. There's no negotiation and no partial compatibility. The check runs each time a class is
+                    loaded, before any code in <em>that class</em> executes.</p>
 
                 <figure class="code-file is-before">
                     <figcaption><span class="code-label">Before</span> <span class="code-path">deploying blind</span></figcaption>
                     <pre><code><span class="comment">// Deploying without checking the target JVM at all</span>
-<span class="comment">$ java -jar order-service.jar
-Error: A JNI error has occurred, please check your installation and try again
-Exception in thread "main" java.lang.UnsupportedClassVersionError:
-  com/javadevbible/shop/order/OrderService has been compiled by a more recent version of the
-  Java Runtime (class file version 65.0), this version of the Java Runtime
-  only recognizes class file versions up to 61.0</span>
-<span class="comment">// Compiled with --release 21 (class file major version 65), deployed to a
-// server still running Java 17 (which only accepts up to major version 61).
-// This fails at the exact moment the JVM tries to load the class — not on
-// the first line of actual application logic.</span></code></pre>
+$ java -cp shop.jar com.javadevbible.shop.<span class="class-name">ShopApplication</span>
+<span class="class-name">Error</span>: <span class="class-name">LinkageError</span> occurred <span class="keyword">while</span> loading main <span class="keyword">class</span> com.javadevbible.shop.<span class="class-name">ShopApplication</span>
+    java.lang.<span class="class-name">UnsupportedClassVersionError</span>: com/javadevbible/shop/<span class="class-name">ShopApplication</span> has been
+    compiled by a more recent version of the <span class="class-name">Java</span> <span class="class-name">Runtime</span> (<span class="keyword">class</span> file version <span class="number">65</span>.<span class="number">0</span>), <span class="keyword">this</span>
+    version of the <span class="class-name">Java</span> <span class="class-name">Runtime</span> only recognizes <span class="keyword">class</span> file versions up to <span class="number">61</span>.<span class="number">0</span>
+
+<span class="comment">// Compiled with --release 21 (class file major version 65), deployed to a</span>
+<span class="comment">// server still running Java 17 (which only accepts up to major version 61).</span>
+<span class="comment">// This fails at the exact moment the JVM tries to load the class — not on</span>
+<span class="comment">// the first line of actual application logic.</span></code></pre>
                 </figure>
 
                 <figure class="code-file is-after">
                     <figcaption><span class="code-label">After</span> <span class="code-path">checking the class file first</span></figcaption>
                     <pre><code><span class="comment">// Verifying the class file version BEFORE shipping</span>
-<span class="comment">$ javap -verbose OrderService.class | grep "major version"
-  major version: 65</span>
-<span class="comment">// 65 means Java 21+ only. Compare directly against `java -version` on the
-// actual target server before deploying — this one check would have caught
-// the mismatch in a five-second local command, not a production incident.</span></code></pre>
+$ javap -verbose <span class="class-name">ShopApplication</span>.<span class="keyword">class</span> | grep <span class="string">"major version"</span>
+  major version: <span class="number">65</span>
+
+<span class="comment">// 65 means Java 21+ only. Compare directly against `java -version` on the</span>
+<span class="comment">// actual target server before deploying — this one check would have caught</span>
+<span class="comment">// the mismatch in a five-second local command, not a production incident.</span></code></pre>
                 </figure>
 
                 <div class="info-box note">
@@ -177,16 +181,17 @@ Exception in thread "main" java.lang.UnsupportedClassVersionError:
                 </table>
 
                 <div class="info-box warning">
-                    <div class="info-box-title">Forward compatibility does not exist — and the JVM checks this before loading a single instruction</div>
+                    <div class="info-box-title">Forward compatibility does not exist — and the JVM checks it for every class it loads</div>
                     <p>A JVM accepts its own major version or lower, and nothing higher —
                         full stop. Java 17 (major version 61) cannot run a class compiled
                         for Java 21 (major version 65), regardless of whether the actual
                         code inside that class uses any Java 21-specific language feature at
-                        all. The check is purely numeric and happens during class loading,
-                        before verification, before linking, before <code>main()</code> ever
-                        runs — which is exactly why the failure in Section 0 happens
-                        instantly, with an empty stack trace pointing at nothing in your own
-                        business logic.</p>
+                        all. The check is purely numeric and happens while each class is being loaded, before it is
+                    verified or linked. When the main class is the problem, as in
+                    Section 0, the application never starts. When it is a dependency,
+                    the application starts normally and fails later, with an ordinary
+                    stack trace, the first time something uses that class: one newer JAR
+                    on the classpath can stay hidden until that code path runs.</p>
                 </div>
             </section>
 
@@ -235,13 +240,13 @@ java -version
                     library use a newer, better implementation automatically on newer JVMs
                     while still working correctly on older ones.</p>
 
-                <pre><code>catalog-utils.jar
+<pre><code>catalog-utils.jar
 ├── META-INF/
 │   ├── MANIFEST.MF              <span class="comment"># declares Multi-Release: true</span>
 │   └── versions/
-│       ├── 11/com/shop/Helper.class   <span class="comment"># used on Java 11+</span>
-│       └── 17/com/shop/Helper.class   <span class="comment"># used on Java 17+ — takes priority over the 11 version there</span>
-└── com/shop/Helper.class        <span class="comment"># base version — used on anything below 11</span></code></pre>
+│       ├── 11/com/javadevbible/shop/catalog/SkuParser.class   <span class="comment"># used on Java 11 to 16</span>
+│       └── 17/com/javadevbible/shop/catalog/SkuParser.class   <span class="comment"># used on Java 17+</span>
+└── com/javadevbible/shop/catalog/SkuParser.class   <span class="comment"># base version — used below 11</span></code></pre>
 
                 <pre><code><span class="comment">&lt;!-- pom.xml --&gt;</span>
 &lt;plugin&gt;
@@ -255,6 +260,12 @@ java -version
         &lt;/archive&gt;
     &lt;/configuration&gt;
 &lt;/plugin&gt;</code></pre>
+                <p>This only writes the manifest entry. The classes under
+                    <code>META-INF/versions/</code> come from extra
+                    <code>maven-compiler-plugin</code> executions, one per version, each with
+                    its own source folder, its own <code>&lt;release&gt;</code> and
+                    <code>&lt;multiReleaseOutput&gt;true&lt;/multiReleaseOutput&gt;</code>.
+                    Every version of a class must expose the same public API.</p>
 
                 <div class="info-box note">
                     <div class="info-box-title">A real caveat: not every tool understands Multi-Release JARs</div>
@@ -277,13 +288,19 @@ java -version
 
                 <h3>Removed APIs</h3>
                 <pre><code><span class="comment">// javax.xml.bind (JAXB) was removed from the JDK itself in Java 11</span>
-<span class="keyword">import</span> javax.xml.bind.JAXBContext;   <span class="comment">// won't compile on 11+ without an explicit dependency</span>
+<span class="keyword">import</span> javax.xml.bind.<span class="class-name">JAXBContext</span>;    <span class="comment">// won't compile on 11+ without an explicit dependency</span>
 
-<span class="comment">// Migration: add the Jakarta EE equivalent explicitly</span>
-<span class="comment">// &lt;dependency&gt;
-//     &lt;groupId&gt;jakarta.xml.bind&lt;/groupId&gt;
-//     &lt;artifactId&gt;jakarta.xml.bind-api&lt;/artifactId&gt;
-// &lt;/dependency&gt;</span></code></pre>
+<span class="comment">// Migration: add the API and an implementation, and import jakarta.xml.bind.*</span>
+<span class="comment">// &lt;dependency&gt;</span>
+<span class="comment">//     &lt;groupId&gt;jakarta.xml.bind&lt;/groupId&gt;</span>
+<span class="comment">//     &lt;artifactId&gt;jakarta.xml.bind-api&lt;/artifactId&gt;</span>
+<span class="comment">// &lt;/dependency&gt;</span>
+<span class="comment">// &lt;dependency&gt;</span>
+<span class="comment">//     &lt;groupId&gt;org.glassfish.jaxb&lt;/groupId&gt;</span>
+<span class="comment">//     &lt;artifactId&gt;jaxb-runtime&lt;/artifactId&gt;</span>
+<span class="comment">//     &lt;scope&gt;runtime&lt;/scope&gt;</span>
+<span class="comment">// &lt;/dependency&gt;</span>
+<span class="comment">// Spring Boot manages both versions; elsewhere, declare them yourself</span></code></pre>
 
                 <div class="info-box important">
                     <div class="info-box-title">The full removal timeline — not every API disappears the same way</div>
@@ -298,8 +315,10 @@ java -version
 
                 <h3>Reflective access under the module system (Java 9+)</h3>
                 <pre><code><span class="comment">// Worked without complaint on Java 8:</span>
-<span class="class-name">Field</span> field = <span class="class-name">SomeClass</span>.<span class="keyword">class</span>.getDeclaredField(<span class="string">"internalCache"</span>);
-field.setAccessible(<span class="keyword">true</span>);   <span class="comment">// may now fail — strong encapsulation restricts this by default</span>
+<span class="class-name">Field</span> field = <span class="class-name">String</span>.<span class="keyword">class</span>.getDeclaredField(<span class="string">"value"</span>);    <span class="comment">// a private field of a JDK class</span>
+field.setAccessible(<span class="keyword">true</span>);
+<span class="comment">// Java 9 to 15: works, with an "illegal reflective access" warning</span>
+<span class="comment">// Java 16+: throws InaccessibleObjectException</span>
 
 <span class="comment">// Explicit opt-in required:</span>
 <span class="comment">// --add-opens java.base/java.lang=ALL-UNNAMED</span></code></pre>
@@ -325,18 +344,20 @@ field.setAccessible(<span class="keyword">true</span>);   <span class="comment">
 &lt;/plugin&gt;</code></pre>
 
                 <h3>CI matrix testing — every LTS you actually claim to support</h3>
-                <pre><code><span class="comment"># GitHub Actions</span>
+<pre><code><span class="comment"># GitHub Actions</span>
 jobs:
   test:
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         java: [<span class="number">17</span>, <span class="number">21</span>, <span class="number">25</span>]
     steps:
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           java-version: <span class="string">${{ matrix.java }}</span>
           distribution: <span class="string">'temurin'</span>
-      - run: mvn test</code></pre>
+      - run: mvn --batch-mode verify</code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -360,7 +381,7 @@ jobs:
                         <li>Don't assume a successful local build guarantees the artifact will run on the production JVM — the class file version check happens independently, at deploy time, on a potentially different machine</li>
                         <li>Don't treat <code>UnsupportedClassVersionError</code> as a mysterious failure — it names the exact class file version and the exact maximum the running JVM supports, right in the message</li>
                         <li>Don't expect any forward compatibility whatsoever — an older JVM will never run a newer class file, regardless of what language features that class file's source actually used</li>
-                        <li>Don't rely on reflective access to internals across a Java 9+ upgrade without testing it explicitly — strong encapsulation changes real, working Java 8 code</li>
+                        <li>Don't rely on reflective access to internals across a Java 9+ upgrade without testing it explicitly — strong encapsulation breaks code that worked on Java 8</li>
                     </ul>
                 </div>
             </section>
@@ -377,8 +398,7 @@ jobs:
                         <summary>What does a class file's major version number represent, and who checks it?</summary>
                         <p>It identifies which Java version's bytecode format the class was
                     compiled to. The JVM checks it against its own maximum supported version
-                    the moment it attempts to load the class — before verification, before
-                    linking, before any of the class's own code executes.</p>
+                    the moment it attempts to load the class — before verifying or linking it, and before any of the class's own code executes.</p>
                     </details>
 
                     <details class="qa">
@@ -400,17 +420,22 @@ jobs:
                 <div class="info-box important">
                     <div class="info-box-title">🔥 Senior level</div>
                     <details class="qa">
-                        <summary>A deployment fails instantly with <code>UnsupportedClassVersionError</code>, with no application stack trace at all. Explain precisely why the failure looks like this rather than a normal exception from inside the code.</summary>
-                        <p>The major version check happens during class loading, which is a JVM
-                    bootstrapping step that occurs before the class is verified, linked, or
-                    initialized — meaning before any application code, including static
-                    initializers, has run at all. There is no call stack inside your
-                    application to report, because your application never started
-                    executing; the failure is the JVM itself refusing to load the bytecode
-                    in the first place. This is why the error message names the specific
-                    class file version and the running JVM's own maximum, rather than
-                    pointing at any line of business logic — there's no business logic
-                    context to point at yet.</p>
+                        <summary>One deployment fails instantly with <code>UnsupportedClassVersionError</code> and no
+                    application stack trace. Another starts, runs for an hour, and then
+                    throws the same error from inside a service method. Explain both.</summary>
+                        <p>The major version is checked when each class is loaded, and the JVM loads classes
+                    lazily, when they are first needed. In the first case the rejected
+                    class is the main class: no application code has run, so there is no
+                    application call stack to print, only the launcher's message. In the
+                    second, the application itself was compiled correctly, but one
+                    dependency targets a newer Java. Nothing touches its classes until a
+                    request reaches that service method; the class is loaded there,
+                    rejected there, and the error carries a normal stack trace that
+                    shows which code asked for it. The practical consequence is that a
+                    successful start proves nothing about the rest of the classpath, so
+                    check the dependencies' class file versions in the build, for
+                    example with the <code>enforceBytecodeVersion</code> rule of the
+                    Maven Enforcer extra rules.</p>
                     </details>
 
                     <details class="qa">

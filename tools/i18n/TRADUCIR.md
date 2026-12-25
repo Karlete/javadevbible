@@ -135,6 +135,14 @@ commitear y volver a ejecutar `tools/sitemap.sh`.
 | embedded server / application server | servidor embebido / servidor de aplicaciones |
 | cross-cutting concerns | lógica transversal |
 | compensating transaction | transacción de compensación |
+| backward / forward compatibility | compatibilidad hacia atrás / hacia delante |
+| binary / source / behavioral compatibility | compatibilidad binaria / de código fuente / de comportamiento |
+| compile time / runtime (fase) | tiempo de compilación / tiempo de ejecución |
+| class file / major version / minor version | fichero de clase / versión mayor / versión menor |
+| deprecated / deprecation warning | obsoleto / aviso de obsolescencia |
+| compact object headers | cabeceras de objeto compactas |
+| strong encapsulation | encapsulación fuerte |
+| preview (feature), toolchain, text block, sealed, record pattern, multi-release, classloader | igual (en inglés) |
 | two-phase commit | commit en dos fases |
 | graceful shutdown, readiness probe, pod, fat JAR, classloader, blue-green, connector | igual (en inglés) |
 | rolling deploy | despliegue gradual |

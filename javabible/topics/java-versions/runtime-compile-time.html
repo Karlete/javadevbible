@@ -6,6 +6,9 @@
     <title>Java Compile Time vs Runtime Errors - JavaDev Bible</title>
     <meta name="description" content="Which phase actually catches which mistake — and the foundational distinction the next page, Source/Target Compatibility, builds directly on">
     <link rel="canonical" href="https://karlete.github.io/javadevbible/javabible/topics/java-versions/runtime-compile-time.html">
+    <link rel="alternate" hreflang="en" href="https://karlete.github.io/javadevbible/javabible/topics/java-versions/runtime-compile-time.html">
+    <link rel="alternate" hreflang="es" href="https://karlete.github.io/javadevbible/javabible/es/topics/java-versions/runtime-compile-time.html">
+    <link rel="alternate" hreflang="x-default" href="https://karlete.github.io/javadevbible/javabible/topics/java-versions/runtime-compile-time.html">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="JavaDev Bible">
     <meta property="og:title" content="Java Compile Time vs Runtime Errors">
@@ -76,6 +79,7 @@
             </nav>
             <h1>Runtime vs Compile Time</h1>
             <p class="topic-subtitle">Which phase actually catches which mistake — and the foundational distinction the next page, Source/Target Compatibility, builds directly on</p>
+            <p class="reviewed-stamp">Checked against Java 25 — <time datetime="2026-12-25">December 2026</time></p>
             <a href="../../index.html#versions" class="back-btn">&larr; Back to Index</a>
         </div>
     </header>
@@ -107,9 +111,8 @@
                     Knowing which phase catches which category of mistake isn't academic —
                     it determines whether a bug surfaces as a build failure your CI pipeline
                     stops on, or as an exception in production at 3 AM. Generics are the
-                    clearest example: they feel like a runtime safety net, but they are
-                    purely a compile-time construct — the type information is erased before
-                    the bytecode is ever generated, which is exactly why certain checks that
+                    clearest example: they feel like a runtime safety net, but the compiler checks them and then erases them — a list object does not record what its
+                    type argument was — which is exactly why certain checks that
                     look like they should be possible at runtime simply aren't.</p>
 
                 <figure class="code-file is-before">
@@ -147,31 +150,31 @@ addMethod.invoke(skus, <span class="number">12345</span>);   <span class="commen
             <section class="content-section">
                 <h2>Compile Time — What <code>javac</code> Actually Checks</h2>
                 <pre><code><span class="comment">// 1. Syntax checking</span>
-<span class="keyword">int</span> x = <span class="number">5</span>   <span class="comment">// Error: ';' expected</span>
+<span class="keyword">int</span> x = <span class="number">5</span>     <span class="comment">// Error: ';' expected</span>
 
 <span class="comment">// 2. Type checking</span>
-<span class="class-name">String</span> sku = <span class="number">42</span>;   <span class="comment">// Error: incompatible types</span>
+<span class="class-name">String</span> sku = <span class="number">42</span>;    <span class="comment">// Error: incompatible types: int cannot be converted to String</span>
 
 <span class="comment">// 3. Symbol resolution</span>
-<span class="class-name">System</span>.out.printn(<span class="string">"Hi"</span>);   <span class="comment">// Error: cannot find symbol 'printn'</span>
+<span class="class-name">System</span>.out.printn(<span class="string">"Hi"</span>);    <span class="comment">// Error: cannot find symbol (method printn)</span>
 
 <span class="comment">// 4. Access checking</span>
-<span class="keyword">private int</span> internalStock;
-product.internalStock = <span class="number">20</span>;   <span class="comment">// Error: internalStock has private access</span>
+<span class="keyword">private</span> <span class="keyword">int</span> internalStock;    <span class="comment">// declared in Product</span>
+product.internalStock = <span class="number">20</span>;   <span class="comment">// from another class — Error: internalStock has private access in Product</span>
 
 <span class="comment">// 5. Constant folding (an optimization, not just a check)</span>
-<span class="keyword">int</span> total = <span class="number">2</span> + <span class="number">3</span>;   <span class="comment">// compiled directly as: int total = 5;</span></code></pre>
+<span class="keyword">int</span> total = <span class="number">2</span> + <span class="number">3</span>;    <span class="comment">// compiled directly as: int total = 5;</span></code></pre>
 
                 <h3>Compile-time constants — inlined, not just evaluated</h3>
-                <pre><code><span class="keyword">public class</span> <span class="class-name">CatalogConstants</span> {
-    <span class="keyword">static final int</span> MAX_ITEMS_PER_ORDER = <span class="number">100</span>;         <span class="comment">// compile-time constant</span>
-    <span class="keyword">static final int</span> RANDOM_ID = <span class="keyword">new</span> <span class="class-name">Random</span>().nextInt();   <span class="comment">// NOT one — computed at runtime, every time</span>
-    <span class="keyword">static final int</span> ABSOLUTE_MAX = MAX_ITEMS_PER_ORDER * <span class="number">2</span>;   <span class="comment">// still a compile-time constant expression</span>
+                <pre><code><span class="keyword">public</span> <span class="keyword">class</span> <span class="class-name">CatalogConstants</span> {
+    <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">int</span> MAX_ITEMS_PER_ORDER = <span class="number">100</span>;          <span class="comment">// compile-time constant</span>
+    <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">int</span> INSTANCE_ID = <span class="keyword">new</span> <span class="class-name">Random</span>().nextInt();    <span class="comment">// NOT one — computed once, when the class is initialized</span>
+    <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">int</span> ABSOLUTE_MAX = MAX_ITEMS_PER_ORDER * <span class="number">2</span>;    <span class="comment">// still a compile-time constant expression</span>
 }
 
-<span class="comment">// Calling code doesn't reference CatalogConstants at runtime for this value —
-// the literal is inlined directly into the caller's own bytecode:</span>
-<span class="keyword">int</span> limit = <span class="class-name">CatalogConstants</span>.MAX_ITEMS_PER_ORDER;   <span class="comment">// compiled as: int limit = 100;</span></code></pre>
+<span class="comment">// Calling code doesn't reference CatalogConstants at runtime for this value —</span>
+<span class="comment">// the literal is inlined directly into the caller's own bytecode:</span>
+<span class="keyword">int</span> limit = <span class="class-name">CatalogConstants</span>.MAX_ITEMS_PER_ORDER;    <span class="comment">// compiled as: int limit = 100;</span></code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Inlining is why a compile-time constant needs a recompile to update, not just a redeploy of the constant's own class</div>
@@ -187,18 +190,17 @@ product.internalStock = <span class="number">20</span>;   <span class="comment">
 
                 <h3>Compile-time errors — these stop the build entirely</h3>
                 <pre><code><span class="comment">// Type mismatch on a generic</span>
-<span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; skus = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;<span class="class-name">Integer</span>&gt;();   <span class="comment">// Error!</span>
+<span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; skus = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;<span class="class-name">Integer</span>&gt;();    <span class="comment">// Error: incompatible types</span>
 
 <span class="comment">// Unhandled checked exception</span>
-<span class="keyword">public void</span> <span class="function">readCatalog</span>() {
-    <span class="keyword">new</span> <span class="class-name">FileReader</span>(<span class="string">"catalog.csv"</span>);   <span class="comment">// Error: unhandled IOException</span>
+<span class="keyword">public</span> <span class="keyword">void</span> readCatalog() {
+    <span class="keyword">new</span> <span class="class-name">FileReader</span>(<span class="string">"catalog.csv"</span>);    <span class="comment">// Error: unreported exception FileNotFoundException</span>
 }
 
 <span class="comment">// Missing return statement</span>
-<span class="keyword">public int</span> <span class="function">getStockLevel</span>() {
+<span class="keyword">public</span> <span class="keyword">int</span> getStockLevel() {
     <span class="keyword">int</span> level = <span class="number">5</span>;
-    <span class="comment">// Error: missing return statement</span>
-}</code></pre>
+}    <span class="comment">// Error: missing return statement</span></code></pre>
             </section>
 
             <!-- ═══════════════════════════════════════════
@@ -246,8 +248,10 @@ code.toUpperCase();
             ════════════════════════════════════════════ -->
             <section class="content-section">
                 <h2>Type Erasure — Where "Compile-Time-Only" Has Real Consequences</h2>
-                <p>Generics exist purely at compile time. By the time bytecode is
-                    generated, the type parameter is erased — this is precisely why the
+                <p>Generic type checks happen at compile time. In the bytecode,
+                    <code>List&lt;String&gt;</code> becomes a plain <code>List</code>
+                    and the compiler adds casts where values are read — this is
+                    precisely why the
                     Section 0 example above compiles and runs without a single warning until
                     the moment it actually reads a mistyped value back out.</p>
 
@@ -255,24 +259,31 @@ code.toUpperCase();
 <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; skus = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
 <span class="class-name">List</span>&lt;<span class="class-name">Integer</span>&gt; quantities = <span class="keyword">new</span> <span class="class-name">ArrayList</span>&lt;&gt;();
 
-<span class="comment">// At runtime — both are just "List". The type parameter is gone.</span>
-<span class="class-name">System</span>.out.println(skus.getClass() == quantities.getClass());   <span class="comment">// true!</span>
+<span class="comment">// At runtime — both are just ArrayList. The type argument is gone.</span>
+<span class="class-name">System</span>.out.println(skus.getClass() == quantities.getClass());    <span class="comment">// true!</span>
 
 <span class="comment">// This is exactly why you can't do this:</span>
-<span class="comment">// if (list instanceof List&lt;String&gt;) { }   // compile error — no type info left to check</span>
-<span class="keyword">if</span> (list <span class="keyword">instanceof</span> <span class="class-name">List</span>&lt;?&gt;) { }   <span class="comment">// OK — the unbounded wildcard makes no claim about the erased type</span></code></pre>
+<span class="class-name">Object</span> value = skus;
+<span class="comment">// if (value instanceof List&lt;String&gt;) { }   // compile error — nothing at runtime could confirm it</span>
+<span class="keyword">if</span> (value <span class="keyword">instanceof</span> <span class="class-name">List</span>&lt;?&gt;) { }    <span class="comment">// OK — the unbounded wildcard makes no claim about the erased type</span>
+
+<span class="comment">// Since Java 16 it is allowed when the declared type already proves the argument:</span>
+<span class="class-name">Collection</span>&lt;<span class="class-name">String</span>&gt; codes = skus;
+<span class="keyword">if</span> (codes <span class="keyword">instanceof</span> <span class="class-name">List</span>&lt;<span class="class-name">String</span>&gt; list) { }    <span class="comment">// OK — only "is it a List?" is left to check</span></code></pre>
 
                 <div class="info-box warning">
                     <div class="info-box-title">Practical implications</div>
-                    <p>Generic type parameters aren't available at runtime: you can't
-                        create a generic array (<code>new T[10]</code>), you can't
-                        <code>instanceof</code> against a parameterized type, and reflection
-                        can't recover the original type argument without extra machinery
-                        (like inspecting a subclass's own generic superclass signature —
-                        the "super type token" trick). Any framework that appears to "know"
+                    <p>An <em>object</em> doesn't know its type arguments: you can't create a generic array
+                    (<code>new T[10]</code>), and you can't ask an <code>Object</code>
+                    whether it is a <code>List&lt;String&gt;</code>.
+                    <em>Declarations</em> are different: the signatures of fields,
+                    methods and superclasses are kept in the class file, and reflection
+                    can read them (<code>Field.getGenericType()</code>,
+                    <code>Method.getGenericReturnType()</code>). Any framework that appears to "know"
                         your generic type at runtime (Jackson deserializing into
-                        <code>List&lt;Product&gt;</code>, for example) is doing exactly this
-                        kind of extra work, not defying erasure.</p>
+                        <code>List&lt;Product&gt;</code>, for example) reads one of those declarations: a field, a method parameter, or the
+                    superclass of an anonymous
+                    <code>TypeReference&lt;List&lt;Product&gt;&gt;() {}</code>.</p>
                 </div>
             </section>
 
@@ -313,26 +324,26 @@ code.toUpperCase();
 
     <span class="keyword">public static void</span> <span class="function">staticMethod</span>() { }    <span class="comment">// bound at compile time</span>
     <span class="keyword">private void</span> <span class="function">privateMethod</span>() { }    <span class="comment">// bound at compile time — can't be overridden at all</span>
-    <span class="keyword">public final void</span> <span class="function">finalMethod</span>() { }   <span class="comment">// bound at compile time — the compiler knows no override can exist</span>
+    <span class="keyword">public final void</span> <span class="function">finalMethod</span>() { }   <span class="comment">// no override can exist, so there is only one possible target</span>
 }</code></pre>
 
                 <h3>Dynamic binding — resolved at runtime</h3>
-                <pre><code><span class="keyword">class</span> <span class="class-name">Animal</span> {
-    <span class="keyword">public void</span> <span class="function">speak</span>() { <span class="class-name">System</span>.out.println(<span class="string">"Animal speaks"</span>); }
+                <pre><code><span class="keyword">class</span> <span class="class-name">PaymentMethod</span> {
+    <span class="keyword">public</span> <span class="class-name">String</span> receiptLabel() { <span class="keyword">return</span> <span class="string">"Payment"</span>; }
 }
 
-<span class="keyword">class</span> <span class="class-name">Dog</span> <span class="keyword">extends</span> <span class="class-name">Animal</span> {
+<span class="keyword">class</span> <span class="class-name">CardPayment</span> <span class="keyword">extends</span> <span class="class-name">PaymentMethod</span> {
     <span class="annotation">@Override</span>
-    <span class="keyword">public void</span> <span class="function">speak</span>() { <span class="class-name">System</span>.out.println(<span class="string">"Dog barks"</span>); }
+    <span class="keyword">public</span> <span class="class-name">String</span> receiptLabel() { <span class="keyword">return</span> <span class="string">"Card payment"</span>; }
 }
 
-<span class="class-name">Animal</span> animal = <span class="keyword">new</span> <span class="class-name">Dog</span>();
-animal.speak();   <span class="comment">// prints "Dog barks" — the ACTUAL runtime type decides which override runs,
-                  // regardless of the compile-time declared type (Animal)</span></code></pre>
+<span class="class-name">PaymentMethod</span> method = <span class="keyword">new</span> <span class="class-name">CardPayment</span>();
+<span class="class-name">System</span>.out.println(method.receiptLabel());    <span class="comment">// prints "Card payment" — the ACTUAL runtime type decides which override runs,</span>
+<span class="comment">// regardless of the compile-time declared type (PaymentMethod)</span></code></pre>
 
                 <div class="info-box note">
                     <div class="info-box-title">Sealed classes narrow this gap — partially back into compile time</div>
-                    <p>A <code>switch</code> over a <code>sealed</code> hierarchy (Java 17+)
+                    <p>A pattern-matching <code>switch</code> (Java 21+) over a <code>sealed</code> hierarchy (Java 17+)
                         lets the compiler verify exhaustiveness — every possible subtype is
                         known at compile time, so a missing <code>case</code> is now a
                         compile error rather than a silent runtime gap. Dynamic dispatch
@@ -384,7 +395,8 @@ apply.invoke(instance, order);
                         <tr><td>Method resolution</td><td>Overloading, static/private/final methods</td><td>Overriding (dynamic dispatch)</td></tr>
                         <tr><td>Typical errors</td><td>Syntax errors, type mismatches</td><td><code>NullPointerException</code>, <code>ArrayIndexOutOfBoundsException</code></td></tr>
                         <tr><td>Optimization</td><td>Constant folding, dead code elimination</td><td>JIT compilation, method inlining</td></tr>
-                        <tr><td>Information available</td><td>Full source, full generic type parameters</td><td>Bytecode only — generics erased</td></tr>
+                        <tr><td>Information available</td><td>Full source, full generic type parameters</td><td>Bytecode — objects don't carry their type arguments; declared signatures remain readable
+                    through reflection</td></tr>
                     </tbody>
                 </table>
             </section>
@@ -406,8 +418,13 @@ apply.invoke(instance, order);
 
                     <h3>❌ Don't</h3>
                     <ul>
-                        <li>Don't assume a generic type parameter is available at runtime for anything — reflection, logging, or serialization all only see the erased raw type</li>
-                        <li>Don't treat <code>@Deprecated(forRemoval = true)</code> or similar compile-time signals as optional style hints — some are enforced at compile time specifically so they can't be silently ignored</li>
+                        <li>Don't expect an object to know its own type arguments at runtime —
+                    <code>list.getClass()</code> says <code>ArrayList</code>, never
+                    <code>ArrayList&lt;String&gt;</code>; only declarations (fields,
+                    methods, superclasses) keep them</li>
+                        <li>Don't treat a <code>@Deprecated(forRemoval = true)</code> warning as a style hint — the
+                    code still compiles today, and stops compiling in the release that
+                    removes the API</li>
                         <li>Don't assume overloaded methods resolve the way you'd expect with autoboxing or <code>null</code> arguments — overload resolution is a compile-time decision based on the declared, not actual, argument types</li>
                         <li>Don't forget that a checked exception is a compile-time contract — it must be declared or handled, unlike an unchecked one that can silently propagate at runtime</li>
                     </ul>
@@ -433,18 +450,22 @@ apply.invoke(instance, order);
 
                     <details class="qa">
                         <summary>Why can't you check <code>if (list instanceof List&lt;String&gt;)</code>?</summary>
-                        <p>Generics are erased at runtime — by the time this check would execute,
-                    the JVM only sees a raw <code>List</code>, with no record of what type
-                    parameter it was declared with at compile time. There's nothing left to
-                    check against, which is why this specific form is a compile error rather
-                    than something that would simply always return false.</p>
+                        <p>Generics are erased: at runtime the object is just a <code>List</code>, with no record
+                    of its type argument. If <code>list</code> is declared as
+                    <code>Object</code> or <code>List&lt;?&gt;</code>, nothing could
+                    confirm the <code>String</code> part, so the compiler rejects the
+                    check. Since Java 16 the check is allowed when the declared type
+                    already guarantees it, for example testing a
+                    <code>Collection&lt;String&gt;</code> against
+                    <code>List&lt;String&gt;</code>. Before Java 16 every parameterized
+                    type was rejected.</p>
                     </details>
 
                     <details class="qa">
                         <summary>What determines which overridden method actually runs when you call a method through a superclass reference?</summary>
                         <p>The object's actual runtime type, not its compile-time declared type —
-                    this is dynamic binding. <code>Animal a = new Dog(); a.speak();</code>
-                    calls <code>Dog</code>'s override, because the JVM dispatches based on
+                    this is dynamic binding. <code>PaymentMethod m = new CardPayment(); m.receiptLabel();</code> calls
+                    <code>CardPayment</code>'s override, because the JVM dispatches based on
                     what the object actually is at the moment the call executes.</p>
                     </details>
                 </div>
@@ -471,9 +492,8 @@ apply.invoke(instance, order);
                         <p><code>Method.invoke(Object target, Object... args)</code> is itself
                     declared using raw <code>Object</code> types — the reflective API has no
                     way to express "this parameter must be a <code>String</code> because
-                    that's this specific list's erased-away type argument," since that
-                    information genuinely no longer exists in the bytecode by the time
-                    reflection operates on it. The compiler's generic type check only ever
+                    that's this specific list's erased-away type argument," since the list object holds no record of its type argument, and the erased method it
+                    invokes is <code>add(Object)</code>. The compiler's generic type check only ever
                     ran once, at the original compile time, against source code that
                     explicitly called <code>list.add(someString)</code>. A reflective call
                     is a completely different code path that was never subject to that
